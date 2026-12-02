@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.1
+
+- Quando a placa de vídeo não consegue decodificar a câmera, o log mostra as últimas mensagens do
+  ffmpeg (com a senha escondida), e não só a última ("Conversion failed!"), que não diz o motivo.
+
 ## 0.28.0
 
 - O App lê as câmeras RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (VAAPI),

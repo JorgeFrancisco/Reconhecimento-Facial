@@ -86,7 +86,7 @@ class _FfmpegMessages:
     def __init__(self) -> None:
         self.size: tuple[int, int] | None = None
         self.size_ready = threading.Event()
-        self.tail: deque[str] = deque(maxlen=12)
+        self.tail: deque[str] = deque(maxlen=25)
 
     def drain(self, stream) -> None:
         output = False
@@ -184,7 +184,9 @@ class Camera:
             detail = hide_password(messages[-1]) if messages else 'sem detalhe'
             if frames == 0 and self.hardware and hardware_failed(messages):
                 self.hardware = False  # tenta de novo já no processador
-                log(f'Placa de vídeo não decodificou a câmera; usando o processador ({detail})')
+                log('Placa de vídeo não decodificou a câmera; usando o processador. Últimas mensagens do ffmpeg:')
+                for line in messages:
+                    log(f'  ffmpeg: {hide_password(line)}')
                 continue
             if frames == 0:
                 self.status = f'Câmera indisponível, nova tentativa em {wait} s'
