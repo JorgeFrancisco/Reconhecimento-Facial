@@ -1,0 +1,106 @@
+"""Leitura da câmera pelo ffmpeg (placa de vídeo), sem câmera nem ffmpeg de verdade."""
+
+import io
+import time
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from facerec.vision import camera as c
+
+OUTPUT_LINE = ('  Stream #0:0: Video: rawvideo (BGR[24] / 0x18524742), bgr24(pc, gbr/unknown/unknown, '
+               'progressive), 4x2 [SAR 1:1 DAR 2:1], q=2-31, 5 fps, 5 tbn')
+
+
+class FakeProcess:
+    """ffmpeg falso: escreve as mensagens no stderr e as imagens no stdout, depois termina."""
+
+    def __init__(self, stderr_lines: list[str], frames: list[bytes]) -> None:
+        self.stderr = io.BytesIO(''.join(f'{line}\n' for line in stderr_lines).encode())
+        self.stdout = io.BufferedReader(io.BytesIO(b''.join(frames)))
+        self.killed = False
+
+    def poll(self):
+        return 0 if self.killed else None
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self):
+        return 0
+
+
+def camera_without_thread(**kwargs) -> c.Camera:
+    with mock.patch.object(c.threading.Thread, 'start'):
+        return c.Camera('rtsp://admin:segredo@cam/x', **kwargs)
+
+
+class CommandTest(unittest.TestCase):
+    def test_hardware_keeps_frames_on_the_video_card_until_the_end(self):
+        cmd = c.ffmpeg_command('rtsp://cam/x', 5)
+        self.assertIn('vaapi', cmd[cmd.index('-hwaccel') + 1])
+        video = cmd[cmd.index('-vf') + 1]
+        self.assertTrue(video.startswith('fps=5,scale_vaapi='))  # descarta quadros antes de reduzir
+        self.assertIn('min(iw\\,1920)', video)  # nunca aumenta a imagem
+        self.assertEqual(cmd[-5:], ['-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'])  # imagens cruas, sem recodificar
+
+    def test_processor_fallback_uses_the_plain_scaler(self):
+        cmd = c.ffmpeg_command('rtsp://cam/x', 5, hardware=False)
+        self.assertNotIn('-hwaccel', cmd)
+        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=5,scale=w=min(iw\\,1920):h=-2')
+
+    def test_rtsp_goes_over_tcp(self):
+        cmd = c.ffmpeg_command('rtsp://cam/x', 5)
+        self.assertEqual(cmd[cmd.index('-rtsp_transport') + 1], 'tcp')
+
+    def test_output_size_ignores_the_codec_tag(self):
+        self.assertEqual(c.output_size(OUTPUT_LINE), (4, 2))
+        self.assertIsNone(c.output_size('Stream #0:0: Video: hevc (Main), yuv420p'))
+
+    def test_hardware_failure_is_told_apart_from_a_camera_off_line(self):
+        self.assertTrue(c.hardware_failed(['Device creation failed: -22.', 'Failed to set value vaapi']))
+        self.assertFalse(c.hardware_failed(['rtsp://***@cam: Connection refused']))
+
+    def test_password_never_goes_to_the_log(self):
+        self.assertEqual(c.hide_password('rtsp://admin:p%40ss@cam:554/x: Connection timed out'),
+                         'rtsp://***@cam:554/x: Connection timed out')
+        self.assertEqual(c.hide_password('rtsp://172.30.32.1:8554/sala_ia'), 'rtsp://172.30.32.1:8554/sala_ia')
+
+
+class ReadTest(unittest.TestCase):
+    def test_frames_arrive_with_the_size_ffmpeg_reports(self):
+        cam = camera_without_thread()
+        first, second = bytes(range(24)), bytes(24 * [7])
+        proc = FakeProcess(['Input #0, rtsp', 'Output #0, rawvideo, to \'pipe:1\':', OUTPUT_LINE], [first, second])
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'):
+            frames, _ = cam._run_ffmpeg()
+        self.assertEqual(frames, 2)
+        frame, seq = cam.read()
+        self.assertEqual(seq, 2)
+        self.assertEqual(frame.shape, (2, 4, 3))
+        self.assertTrue(np.all(frame == 7))
+        frame[0, 0, 0] = 1  # o motor pode desenhar no quadro
+        self.assertTrue(proc.killed)
+
+    def test_no_output_size_means_no_frames(self):
+        cam = camera_without_thread()
+        proc = FakeProcess(['rtsp://admin:segredo@cam/x: Connection refused'], [])
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'):
+            start = time.time()
+            frames, messages = cam._run_ffmpeg()
+        self.assertEqual(frames, 0)
+        self.assertLess(time.time() - start, 2)  # o ffmpeg terminou: não espera o limite todo
+        self.assertIn('Connection refused', messages[-1])
+
+    def test_without_ffmpeg_or_for_a_webcam_opencv_is_used(self):
+        with mock.patch.object(c.shutil, 'which', return_value=None):
+            self.assertFalse(camera_without_thread().use_ffmpeg)
+        with mock.patch.object(c.shutil, 'which', return_value='/usr/bin/ffmpeg'), \
+                mock.patch.object(c.threading.Thread, 'start'):
+            self.assertTrue(c.Camera('rtsp://cam/x').use_ffmpeg)
+            self.assertFalse(c.Camera('0').use_ffmpeg)
+
+
+if __name__ == '__main__':
+    unittest.main()

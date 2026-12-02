@@ -3,14 +3,24 @@
 Sem isso, quando o processamento é mais lento que a câmera, os quadros se acumulam e a
 imagem analisada fica atrasada. Aceita câmera de rede (rtsp://...), webcam (índice "0")
 ou arquivo de vídeo.
+
+Câmera RTSP com o ffmpeg instalado (App do HA): o ffmpeg decodifica na placa de vídeo (VAAPI),
+reduz a imagem e o número de quadros por segundo e entrega as imagens prontas. Assim dá para
+ler a câmera direto, mesmo em HEVC de 3 MP a 30 quadros, sem pesar no processador e sem o atraso
+de uma conversão intermediária (o go2rtc convertendo para 5 quadros atrasava a imagem uns 3 s).
+Se a placa de vídeo falhar, o ffmpeg decodifica no processador; sem ffmpeg, fica o OpenCV.
 """
 
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
+from collections import deque
 
 import cv2
 import numpy as np
@@ -23,12 +33,83 @@ NO_FRAME_RECONNECT = 15.0  # s sem nenhum quadro bom: fecha e reconecta
 MAX_FAILED_READS = 100  # leituras seguidas com falha antes de reconectar
 FIRST_RETRY = 5  # s até tentar de novo; dobra a cada falha
 MAX_RETRY = 120  # s (não martela o go2rtc nem a câmera)
+MAX_WIDTH = 1920  # largura máxima das imagens entregues pelo ffmpeg (a câmera de 3 MP tem 2304)
+RENDER_DEVICE = '/dev/dri/renderD128'  # placa de vídeo para o ffmpeg (VAAPI)
+# a saída do ffmpeg ("Video: rawvideo (...), bgr24(...), 1920x1080 ..."): largura e altura das imagens
+OUTPUT_SIZE = re.compile(r'rawvideo\b.*?\b(\d{1,5})x(\d{1,5})\b')
+CREDENTIALS = re.compile(r'(\w+://)[^/@\s]*@')  # usuário e senha numa URL (rtsp://admin:senha@...)
+
+
+def hide_password(text: str) -> str:
+    """Tira usuário e senha das URLs antes de ir para o log (a URL direta da câmera tem a senha)."""
+    return CREDENTIALS.sub(r'\1***@', text)
+
+
+HARDWARE_ERROR = ('vaapi', 'hwaccel', 'hardware', 'va_', 'libva', 'hwdownload', 'device creation')
+
+
+def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware: bool = True,
+                   device: str = RENDER_DEVICE) -> list[str]:
+    """Linha de comando do ffmpeg: lê a câmera e entrega imagens BGR cruas, já reduzidas, na saída.
+
+    Na placa de vídeo, as imagens ficam nela até o fim: o filtro de quadros descarta as que
+    sobram antes de reduzir, e só as que o App usa voltam para a memória.
+    """
+    cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
+    if source.startswith('rtsp'):
+        cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000)]
+    cmd += ['-fflags', 'nobuffer', '-flags', 'low_delay']
+    width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
+    if hardware:
+        cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
+        video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12'
+    else:
+        video = f'fps={fps:g},scale=w={width}:h=-2'
+    return cmd + ['-i', source, '-an', '-vf', video, '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
+
+
+def output_size(line: str) -> tuple[int, int] | None:
+    """Largura e altura das imagens, da linha do ffmpeg que descreve a saída."""
+    match = OUTPUT_SIZE.search(line)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def hardware_failed(messages: list[str]) -> bool:
+    """O ffmpeg parou por causa da placa de vídeo (e não por câmera fora do ar)."""
+    text = ' '.join(messages).lower()
+    return any(word in text for word in HARDWARE_ERROR)
+
+
+class _FfmpegMessages:
+    """Lê as mensagens do ffmpeg (senão o cano enche e ele trava): o tamanho da saída e as últimas linhas."""
+
+    def __init__(self) -> None:
+        self.size: tuple[int, int] | None = None
+        self.size_ready = threading.Event()
+        self.tail: deque[str] = deque(maxlen=12)
+
+    def drain(self, stream) -> None:
+        output = False
+        for raw in iter(stream.readline, b''):
+            line = raw.decode(errors='replace').strip()
+            if not line:
+                continue
+            self.tail.append(line)
+            output = output or line.startswith('Output #0')
+            if output and self.size is None and (size := output_size(line)):
+                self.size = size
+                self.size_ready.set()
+        self.size_ready.set()  # o ffmpeg terminou: ninguém espera mais pelo tamanho
 
 
 class Camera:
-    def __init__(self, source: str, webcam_size: tuple[int, int] = (640, 480)) -> None:
+    def __init__(self, source: str, webcam_size: tuple[int, int] = (640, 480), max_fps: float = 5.0) -> None:
         self.source = source
         self.is_webcam = source.isdigit()
+        self.max_fps = max_fps  # só vale com o ffmpeg (o OpenCV entrega todos os quadros)
+        # câmera RTSP com ffmpeg instalado: ffmpeg na placa de vídeo, se houver uma
+        self.use_ffmpeg = source.startswith('rtsp') and shutil.which('ffmpeg') is not None
+        self.hardware = os.path.exists(RENDER_DEVICE)
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
         self.connected = False
@@ -61,6 +142,9 @@ class Camera:
         return None
 
     def _loop(self) -> None:
+        if self.use_ffmpeg:
+            self._ffmpeg_loop()
+            return
         wait = FIRST_RETRY
         while self.running:
             cap = self._open()
@@ -89,6 +173,74 @@ class Camera:
                 self.status = 'Vídeo parou, reconectando'
                 log(self.status)
                 time.sleep(wait)
+
+    def _ffmpeg_loop(self) -> None:
+        wait = FIRST_RETRY
+        while self.running:
+            frames, messages = self._run_ffmpeg()
+            self.connected = False
+            if not self.running:
+                return
+            detail = hide_password(messages[-1]) if messages else 'sem detalhe'
+            if frames == 0 and self.hardware and hardware_failed(messages):
+                self.hardware = False  # tenta de novo já no processador
+                log(f'Placa de vídeo não decodificou a câmera; usando o processador ({detail})')
+                continue
+            if frames == 0:
+                self.status = f'Câmera indisponível, nova tentativa em {wait} s'
+                log(f'{self.status} ({detail})')
+                time.sleep(wait)
+                wait = min(wait * 2, MAX_RETRY)
+                continue
+            wait = FIRST_RETRY
+            self.status = 'Vídeo parou, reconectando'
+            log(f'{self.status} ({detail})')
+            time.sleep(wait)
+
+    def _run_ffmpeg(self) -> tuple[int, list[str]]:
+        """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
+        cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware)
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        messages = _FfmpegMessages()
+        threading.Thread(target=messages.drain, args=(proc.stderr,), daemon=True).start()
+        last_ok = [time.time()]
+
+        def watchdog() -> None:  # câmera travada sem fechar a conexão: fecha e reconecta
+            while proc.poll() is None:
+                time.sleep(1.0)
+                if not self.running or time.time() - last_ok[0] > NO_FRAME_RECONNECT:
+                    proc.kill()
+
+        threading.Thread(target=watchdog, daemon=True).start()
+        frames = 0
+        try:
+            messages.size_ready.wait(OPEN_TIMEOUT_MS / 1000 + NO_FRAME_RECONNECT)
+            if messages.size is None:
+                return 0, list(messages.tail)
+            width, height = messages.size
+            size = width * height * 3
+            while self.running:
+                buf = bytearray(size)
+                view, got = memoryview(buf), 0
+                while got < size:
+                    n = proc.stdout.readinto(view[got:])
+                    if not n:
+                        return frames, list(messages.tail)
+                    got += n
+                frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
+                last_ok[0] = time.time()
+                if frames == 0:
+                    where = 'placa de vídeo' if self.hardware else 'processador'
+                    log(f'Câmera conectada (ffmpeg no {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
+                    self.status, self.connected = 'Conectado', True
+                frames += 1
+                with self.cond:
+                    self.frame, self.seq = frame, self.seq + 1
+                    self.cond.notify_all()
+            return frames, list(messages.tail)
+        finally:
+            proc.kill()
+            proc.wait()
 
     def read(self) -> tuple[np.ndarray | None, int]:
         """Quadro mais recente e o número dele, sem esperar."""

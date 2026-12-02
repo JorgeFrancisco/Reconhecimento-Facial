@@ -31,7 +31,7 @@ from facerec.log import log  # noqa: E402
 from facerec.models import limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
-from facerec.vision.camera import Camera  # noqa: E402
+from facerec.vision.camera import Camera, hide_password  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -99,7 +99,7 @@ class HomeAssistantApp:
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
-        log(f'Câmeras: {", ".join(f"{c.room} ({c.source})" for c in s.cameras)}')
+        log(f'Câmeras: {", ".join(f"{c.room} ({hide_password(c.source)})" for c in s.cameras)}')
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
             f'(qualidade mínima {s.learn_min_quality})')
         self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
@@ -156,7 +156,8 @@ class HomeAssistantApp:
         active = self.pub.room_active(room.entities)
         if active and room.video is None:
             log(f'Reconhecimento {room.camera.of_room}: abrindo o vídeo')
-            room.video, room.last_seq = Camera(room.camera.source), 0
+            # até um quadro a mais por segundo do que o App analisa: sempre há um quadro novo à mão
+            room.video, room.last_seq = Camera(room.camera.source, max_fps=self.settings.fps + 1), 0
         elif not active and room.video is not None:
             log(f'Reconhecimento {room.camera.of_room}: vídeo fechado')
             room.video.stop()

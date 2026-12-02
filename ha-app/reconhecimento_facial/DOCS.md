@@ -1,6 +1,6 @@
 # Reconhecimento Facial
 
-Lê uma ou mais câmeras RTSP (de preferência via go2rtc), reconhece rostos com o uniface e
+Lê uma ou mais câmeras RTSP (direto da câmera ou via go2rtc), reconhece rostos com o uniface e
 cria no Home Assistant, para cada cômodo, o sensor **Quem está na Sala**
 (`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
 "Desconhecido" ou "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
@@ -25,8 +25,15 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   article: o
 ```
 
-- `room`: nome do cômodo; `source`: endereço RTSP (de preferência um stream do go2rtc);
+- `room`: nome do cômodo; `source`: endereço RTSP, da própria câmera
+  (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
+  `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
   `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
+- O App lê o RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (Intel, VAAPI):
+  reduz a imagem para no máximo 1920 de largura e fica só com os quadros que analisa (um a mais
+  por segundo que a opção `fps`). Assim o stream principal da câmera, mesmo HEVC de 3 MP a 30
+  quadros, pesa pouco no processador e chega sem atraso. Se a placa de vídeo falhar, o ffmpeg
+  usa o processador (aviso no log). A senha nunca aparece no log.
 - O nome do cômodo vira o identificador das entidades no HA: sem acentos, em minúsculas e com
   `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um cômodo
   cujo identificador coincidiria com o de outro (o mesmo nome escrito de outro jeito, ou

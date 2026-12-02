@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.28.0
+
+- O App lê as câmeras RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (VAAPI),
+  e pode ler a câmera **direto**, sem passar pelo go2rtc. O ffmpeg reduz a imagem para até 1920
+  de largura e fica só com os quadros que o App analisa, entregando as imagens prontas.
+  - Motivo: o stream que o go2rtc convertia para 5 quadros por segundo chegava ao App uns 3 s
+    atrasado (o vídeo do painel não). Por isso o quadrado no rosto ficava para trás da pessoa.
+    Sem a conversão intermediária, o App vê a mesma imagem do painel.
+  - Com o stream principal da câmera (HEVC de 3 MP a 30 quadros) decodificado só no processador,
+    a CPU do App ia de ~20% para mais de 50%; na placa de vídeo, o trabalho pesado sai dele.
+  - Se a placa de vídeo falhar, o ffmpeg usa o processador, com aviso no log.
+  - A senha da URL da câmera nunca aparece no log.
+- O App passa a pedir acesso à placa de vídeo (`/dev/dri/renderD128`).
+
 ## 0.27.1
 
 - **Rostos no vídeo** é publicado de novo ao ligar ou desligar o interruptor e quando o HA
