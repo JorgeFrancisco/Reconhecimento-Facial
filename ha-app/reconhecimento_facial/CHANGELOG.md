@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.3
+
+- O *Juntar amostras* numa câmera fazia todas as câmeras reconhecerem de novo, em toda imagem,
+  quem já estava reconhecido: com ele na Sala, o Escritório reconheceu 205 vezes em 205 imagens
+  (`cadastro_guiado 205`) e a CPU do App foi a 139%. Agora só a câmera escolhida reconhece em toda
+  imagem (ou todas, enquanto ele ainda não achou o rosto, quando nenhuma câmera foi escolhida).
+
 ## 1.2.2
 
 - O infravermelho não era reconhecido: a conversão direta da imagem da placa de vídeo (nv12)

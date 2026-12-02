@@ -687,6 +687,20 @@ class EconomyTest(unittest.TestCase):
         self.assertEqual(self.engine.stats['followed'], 7)
         self.engine.enrollment.candidate = None
 
+    def test_guided_capture_in_another_room_does_not_stop_following(self):
+        # Juntar amostras em outro cômodo: aqui quem já foi reconhecido segue só acompanhado
+        guided = self.engine.guided
+        guided.start(self.engine.gallery.identities[0], self.now, 'no outro cômodo')
+        self.moving, ana = True, FakeFace(100, 100)
+        for _ in range(8):
+            self.frame([(ana, sample_of(self.ana))])
+        self.assertEqual((self.recognitions(), self.engine.stats['followed']), (1, 7))
+        guided.capture.where = self.engine.camera.in_room  # no cômodo desta câmera: reconhece sempre
+        for _ in range(3):
+            self.frame([(ana, sample_of(self.ana))])
+        self.assertEqual(self.recognitions(), 4)
+        guided.cancel()
+
     def test_followed_frames_count_in_the_passage(self):
         ana = FakeFace(100, 100)
         for _ in range(6):
