@@ -82,7 +82,7 @@ class ReadTest(unittest.TestCase):
         info = '[Parsed_showinfo_4 @ 0x55] n:   {} pts:      {} pts_time:{} duration: 1 fmt:bgr24'
         proc = FakeProcess(['Input #0, rtsp', 'Output #0, rawvideo, to \'pipe:1\':', OUTPUT_LINE,
                             info.format(0, 0, 0), info.format(1, 1, 0.2)], [first, second])
-        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'):
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'),                 mock.patch.object(c, 'WARMUP_FRAMES', 0):
             frames, messages = cam._run_ffmpeg()
         self.assertEqual(frames, 2)
         self.assertFalse(any('showinfo' in m for m in messages))  # não esconde as mensagens de erro
@@ -96,6 +96,19 @@ class ReadTest(unittest.TestCase):
         self.assertTrue(np.all(frame == 7))
         frame[0, 0, 0] = 1  # o motor pode desenhar no quadro
         self.assertTrue(proc.killed)
+
+    def test_first_frames_of_a_connection_are_dropped(self):
+        # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Pouca luz"
+        cam = camera_without_thread()
+        frames = [bytes(24 * [n]) for n in range(c.WARMUP_FRAMES + 2)]
+        proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE], frames)
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
+            count, _ = cam._run_ffmpeg()
+        self.assertEqual(count, c.WARMUP_FRAMES + 2)
+        frame, seq = cam.read()
+        self.assertEqual(seq, 2)  # só as duas depois do descarte
+        self.assertTrue(np.all(frame == c.WARMUP_FRAMES + 1))
+        self.assertEqual(sum('Câmera conectada' in str(call) for call in log.call_args_list), 1)
 
     def test_no_output_size_means_no_frames(self):
         cam = camera_without_thread()

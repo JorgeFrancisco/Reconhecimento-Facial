@@ -31,6 +31,9 @@ from ..log import log
 OPEN_TIMEOUT_MS = 10000  # limite para abrir o stream
 READ_TIMEOUT_MS = 10000  # limite para cada leitura (stream travado não prende a thread)
 NO_FRAME_RECONNECT = 15.0  # s sem nenhum quadro bom: fecha e reconecta
+# imagens descartadas no começo de cada conexão: antes da primeira imagem completa, o decodificador
+# entrega imagens verdes ou cinza, que davam "Pouca luz" falso por alguns segundos
+WARMUP_FRAMES = 5  # 1 s a 5 quadros/s
 MAX_FAILED_READS = 100  # leituras seguidas com falha antes de reconectar
 FIRST_RETRY = 5  # s até tentar de novo; dobra a cada falha
 MAX_RETRY = 120  # s (não martela o go2rtc nem a câmera)
@@ -318,7 +321,10 @@ class Camera:
                     self._delays.append(arrived - self.frame_time)
                 else:
                     self.frame_time = arrived
-                if frames == 0:
+                frames += 1
+                if frames <= WARMUP_FRAMES:  # primeiras imagens da conexão: podem vir verdes ou cinza
+                    continue
+                if frames == WARMUP_FRAMES + 1:
                     where = 'no processador'
                     if self.hardware:
                         where = 'na placa de vídeo, ' + ('reduzindo nela' if gpu_scale else 'reduzindo no processador')
@@ -326,7 +332,6 @@ class Camera:
                             where += f' (driver {self.scale_driver})'
                     log(f'Câmera conectada (ffmpeg decodificando {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
                     self.status, self.connected = 'Conectado', True
-                frames += 1
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
                     self.cond.notify_all()

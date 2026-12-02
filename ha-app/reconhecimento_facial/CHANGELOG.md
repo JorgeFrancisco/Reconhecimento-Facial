@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Lista e malha facial não recortam mais o rosto no lugar errado: com o stream principal atrasado
+  (picos da rede da câmera), a caixa do rosto (do secundário) e a imagem do principal eram de
+  momentos diferentes. Agora a lista e a malha ficam na última imagem em sincronia; o quadrado do
+  vídeo continua acompanhando o rosto normalmente.
+- As 5 primeiras imagens de cada conexão com a câmera são descartadas: vinham verdes ou cinza e
+  davam "Pouca luz" falso por alguns segundos ao ligar ou reconectar.
+- O App ganhou ícone e logo na lista de Apps do HA.
+
 ## 1.0.0
 
 Primeira versão estável: o App lê as câmeras direto (sem conversão do go2rtc), decodificando na

@@ -179,7 +179,10 @@ class HomeAssistantApp:
         result = room.engine.process(frame, detail=detail, detail_synced=synced)
         if result.detected:
             image = detail if detail is not None else frame  # os rostos estão nas coordenadas desta
-            room.frame, room.faces, room.faces_at = image, result.faces, time.time()
+            # lista e malha recortam o rosto desta imagem: com o principal atrasado, a caixa (do
+            # secundário) e a imagem seriam de momentos diferentes; fica a última em sincronia
+            if synced:
+                room.frame, room.faces, room.faces_at = image, result.faces, time.time()
             if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
                 room.entities.marks(face_boxes(result.marks, image.shape[1], image.shape[0]))
 
