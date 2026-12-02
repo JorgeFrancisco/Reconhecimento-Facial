@@ -829,3 +829,44 @@ class TwoRoomsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CameraMotionTest(unittest.TestCase):
+    """Sensor de movimento da própria câmera (do HA): acelera e economiza."""
+
+    setUp = EngineTest.setUp
+    tearDown = EngineTest.tearDown
+
+    def settings(self):
+        return Settings(cameras=[CameraConfig('Sala', 'a', motion_entity='binary_sensor.sala_motion_alarm')])
+
+    def empty_frames(self, seconds):
+        self.detector.faces = []
+        before = self.engine.stats['detections']
+        for _ in range(int(seconds / 0.25)):
+            self.now += 0.25
+            self.engine.process(FRAME, self.now)
+        return self.engine.stats['detections'] - before
+
+    def test_without_the_sensor_the_empty_room_is_checked_every_half_second(self):
+        self.empty_frames(10)
+        self.assertEqual(self.empty_frames(10), 20)
+
+    def test_quiet_camera_saves_detections(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(10)  # 5 s até começar a economizar
+        self.assertEqual(self.empty_frames(10), 4)  # uma a cada 2,5 s
+        self.assertIn('economia=', self.engine.stats_report(self.engine._stats_since + 61))
+
+    def test_camera_motion_speeds_up_at_once(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(10)
+        self.engine.set_camera_motion(True, self.now)  # alguém vindo pelo corredor, ainda pequeno
+        self.assertEqual(self.empty_frames(2), 8)  # todo quadro, mesmo sem a imagem mudar 4%
+        self.assertEqual(self.engine.stats['camera_motion'], 1)
+
+    def test_sensor_unavailable_goes_back_to_normal(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(10)
+        self.engine.set_camera_motion(None, self.now)
+        self.assertEqual(self.empty_frames(10), 20)

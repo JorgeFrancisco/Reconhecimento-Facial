@@ -1,7 +1,7 @@
 configuration:
   cameras:
     name: Câmeras
-    description: 'Uma por cômodo. room: nome do cômodo ("Sala"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada cômodo vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos.'
+    description: 'Uma por cômodo. room: nome do cômodo ("Sala"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada cômodo vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera na hora, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada").'
   names:
     name: Renomear IDs (opcional)
     description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. O mais fácil é renomear na aba Gerenciamento (botão "Renomear ID").
@@ -35,6 +35,9 @@ configuration:
   idle_interval:
     name: Intervalo com a sala vazia (segundos)
     description: Com ninguém na sala, procura rostos uma vez a cada este intervalo.
+  quiet_interval:
+    name: Intervalo com a câmera parada (segundos)
+    description: Só para câmeras com motion_entity. Com ninguém no cômodo e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar na hora.
   export_gallery:
     name: Exportar galeria para o /share
     description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. Deixe desligado no uso normal.

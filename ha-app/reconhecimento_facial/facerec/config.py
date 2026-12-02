@@ -29,7 +29,7 @@ SINGLE_CAMERA_KEYS = ('source', 'room')
 OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
     'threads',
-    'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'export_gallery', 'delete_ids',
+    'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
 }
 
 
@@ -58,6 +58,9 @@ class CameraConfig:
     room: str  # nome do cômodo ("Sala", "Escritório")
     source: str  # rtsp://..., índice da webcam ou arquivo de vídeo
     article: str = 'a'  # "a" (na Sala, vazia) ou "o" (no Escritório, vazio)
+    # sensor de movimento da própria câmera no HA (ex.: binary_sensor.<câmera>_motion_alarm), se ela
+    # tiver: acelera a busca por rostos quando ele liga e a deixa mais espaçada com tudo parado
+    motion_entity: str = ''
 
     @property
     def slug(self) -> str:
@@ -111,6 +114,8 @@ class Settings:
     min_enroll_face_size: int = 30  # px mínimos do rosto para amostra de pessoa nova
     motion_sensitivity: float = 0.04  # fração da imagem que precisa mudar para detectar na hora
     idle_interval: float = 0.5  # s entre detecções com o cômodo vazio
+    # s entre detecções com o cômodo vazio e o sensor de movimento da câmera desligado (economia)
+    quiet_interval: float = 2.5
     # pessoa já reconhecida com certeza: o reconhecimento só confere de novo depois desse tempo
     # (entre uma conferência e outra a trilha só acompanha a posição do rosto); 0 = em todo quadro
     recheck_interval: float = 2.0
@@ -129,7 +134,8 @@ class Settings:
                 setattr(settings, f.name, options[f.name])
         settings.fixed_names = parse_fixed_names(options.get('names', []))
         cameras = [
-            CameraConfig(str(c['room']).strip(), str(c['source']).strip(), 'o' if c.get('article') == 'o' else 'a')
+            CameraConfig(str(c['room']).strip(), str(c['source']).strip(), 'o' if c.get('article') == 'o' else 'a',
+                         str(c.get('motion_entity') or '').strip())
             for c in options.get('cameras') or []
             if str(c.get('room', '')).strip() and str(c.get('source', '')).strip()
         ]

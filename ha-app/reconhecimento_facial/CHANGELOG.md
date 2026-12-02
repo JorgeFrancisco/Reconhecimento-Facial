@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.26.0
+
+- Usa o sensor de movimento da própria câmera, quando ela tem um no HA (ex.: Motion Alarm da
+  integração ONVIF). Nova opção por câmera, `motion_entity`, com a entidade. Serve qualquer marca;
+  sem a opção, a câmera segue como antes.
+  - **Acelera:** quando o sensor liga, a busca por rostos passa para todo quadro na hora, mesmo com
+    pouca mudança na imagem. O detector da câmera é mais sensível que o do App (que pede 4% da
+    imagem): pega quem vem rápido do fundo do corredor, ainda pequeno, antes de chegar perto.
+  - **Economiza:** com ninguém no cômodo, o sensor desligado há 5 s e nada mudando na imagem, procura
+    rostos a cada 2,5 s em vez de 0,5 s (nova opção `quiet_interval`). Basta um dos dois detectores,
+    o da câmera ou o do App, ver movimento para voltar ao normal.
+  - Se o sensor fica indisponível, a câmera volta ao comportamento de antes.
+  - O log de minuto mostra `movimento_camera` (quantas vezes o sensor ligou) e `economia` (quadros no
+    ritmo econômico).
+- O App passa a pedir acesso à API do HA (`homeassistant_api`), para ler esses sensores.
+
 ## 0.25.7
 
 - *Juntar amostras - resultado* não fica mais "unknown". O HA recusa estado com mais de 255

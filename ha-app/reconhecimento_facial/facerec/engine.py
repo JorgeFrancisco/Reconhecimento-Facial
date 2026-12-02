@@ -45,6 +45,7 @@ IGNORE_MAX_SIM = 0.30
 IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
 IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
 STEADY_AFTER_MOTION = 2.0  # s sem movimento até a detecção entrar no ritmo calmo
+QUIET_AFTER = 5.0  # s com o sensor de movimento da câmera desligado (e nada mexendo) até economizar
 LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do cômodo mudar (ignora oscilações)
 
 
@@ -82,6 +83,9 @@ class Engine:
         self._active_until = 0.0
         self._last_detection = 0.0
         self._moved_at = 0.0
+        # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
+        self.camera_motion: bool | None = None
+        self._camera_quiet_since = 0.0
         self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
         self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
         self.light: str | None = None  # luz do cômodo para o HA (só muda depois de LIGHT_STABLE s igual)
@@ -96,7 +100,7 @@ class Engine:
         self.stats = {'frames': 0, 'detections': 0, 'ms_det': 0.0, 'faces': 0, 'ms_rec': 0.0, 'followed': 0,
                       'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
-                      'color_frames': 0, 'color_bright_part': 0.0}
+                      'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -123,6 +127,8 @@ class Engine:
             f"brilho_rosto={face_light} "
             f"referencia={f'{ref:.0f}' if ref else '-'} "
             f"pouca_luz={s['night_frames']}/{s['frames']}"
+            + (f" movimento_camera={s['camera_motion']} economia={s['quiet_frames']}/{s['frames']}"
+               if self.camera.motion_entity else '')
         )
         self._reset_stats(now)
         return line
@@ -165,6 +171,9 @@ class Engine:
         faces = []
         fast = now < self._active_until or bool(self.presence) or self.enrollment.candidate is not None
         interval = self.settings.idle_interval
+        if not fast and self._quiet(now):  # a câmera também não vê movimento: procura menos
+            interval = self.settings.quiet_interval
+            self.stats['quiet_frames'] += 1
         if fast:
             interval = self.settings.steady_interval if self._steady(now) else 0.0
         detected = now - self._last_detection >= interval
@@ -211,6 +220,27 @@ class Engine:
                      else f'brilho {self.brightness:.0f}, ainda sem referência')
             log(f'[{self.camera.room}] Luz: {mode} (cor {self.color:.1f}, {light})')
             self.light = mode
+
+    def set_camera_motion(self, moving: bool | None, now: float | None = None) -> None:
+        """Sensor de movimento da câmera (do HA): ligou acelera na hora; desligado permite economizar.
+
+        O detector do próprio App continua valendo: basta um dos dois ver movimento para acelerar.
+        Só o instante em que o sensor liga conta como movimento (com alguém parado na frente da
+        câmera ele fica ligando e desligando, e isso não pode impedir o ritmo calmo).
+        """
+        now = time.time() if now is None else now
+        if moving and self.camera_motion is not True:
+            self._moved_at = now
+            self._active_until = now + ACTIVE_AFTER_TRIGGER
+            self.stats['camera_motion'] += 1
+        if moving is False and self.camera_motion is not False:
+            self._camera_quiet_since = now
+        self.camera_motion = moving
+
+    def _quiet(self, now: float) -> bool:
+        """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto."""
+        return (self.camera_motion is False and now - self._camera_quiet_since >= QUIET_AFTER
+                and now - self._moved_at >= QUIET_AFTER)
 
     def _steady(self, now: float) -> bool:
         """Ritmo calmo: nada se mexendo e todo rosto à vista já reconhecido (ou ignorado)."""

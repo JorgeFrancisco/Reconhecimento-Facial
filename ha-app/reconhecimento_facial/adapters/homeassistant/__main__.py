@@ -32,6 +32,7 @@ from facerec.render import Row, empty_panel, face_live, gallery_panel, room_pane
 from facerec.vision.camera import Camera  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
+from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
@@ -95,6 +96,7 @@ class HomeAssistantApp:
         self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days())
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
+        self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(f"{c.room} ({c.source})" for c in s.cameras)}')
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
             f'(qualidade mínima {s.learn_min_quality})')
@@ -110,6 +112,9 @@ class HomeAssistantApp:
             self.hub.enroll_name = clean_name(self.pub.enroll_name)
             for room in self.rooms:
                 self.sync_video(room)
+            for room in self.rooms:
+                if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
+                    room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
             for room in self.rooms:  # um quadro de cada câmera por volta
                 frame, seq = room.video.read() if room.video is not None else (None, room.last_seq)
                 if frame is not None and seq != room.last_seq:

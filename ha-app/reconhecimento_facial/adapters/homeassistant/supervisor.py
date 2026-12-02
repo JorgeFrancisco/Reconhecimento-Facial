@@ -16,6 +16,15 @@ def _headers() -> dict:
     return {'Authorization': f'Bearer {os.environ["SUPERVISOR_TOKEN"]}'}
 
 
+def ha_state(entity_id: str) -> str | None:
+    """Estado de uma entidade do HA (pela API do HA, através do Supervisor); None se não deu."""
+    try:
+        answer = requests.get(f'{SUPERVISOR}/core/api/states/{entity_id}', headers=_headers(), timeout=3)
+        return answer.json().get('state') if answer.ok else None
+    except Exception:  # noqa: BLE001 - sem resposta, a câmera segue sem o sensor (como antes)
+        return None
+
+
 def mqtt_service() -> dict:
     """Host, porta, usuário e senha do broker MQTT (Mosquitto)."""
     return requests.get(f'{SUPERVISOR}/services/mqtt', headers=_headers(), timeout=10).json()['data']
