@@ -147,3 +147,44 @@ class GuidedPayloadTest(unittest.TestCase):
     def test_short_result_is_the_same_in_both(self):
         payload = json.loads(m.guided_payload('Ana: cancelado'))
         self.assertEqual(payload['resumo'], payload['texto'])
+
+
+class FaceMarksTest(unittest.TestCase):
+    """Quadrados no vídeo: caixas em % do quadro, publicadas só com o interruptor ligado e quando mudam."""
+
+    def room(self):
+        pub = object.__new__(m.Publisher)
+        pub.cli = FakeClient()
+        room = m.Room(pub, CameraConfig('Sala', 'x'))
+        return room, pub.cli
+
+    def marks_sent(self, cli):
+        return [json.loads(p) for t, p in cli.published if t == f'{m.PREFIX}/sala/rostos']
+
+    def test_boxes_are_percent_of_the_frame_and_clipped(self):
+        from types import SimpleNamespace
+
+        from facerec.render import face_boxes
+        from tests.helpers import FakeFace
+
+        faces = [SimpleNamespace(face=FakeFace(192, 108, side=96)), SimpleNamespace(face=FakeFace(1900, -20, side=60))]
+        self.assertEqual(face_boxes(faces, 1920, 1080), [[10.0, 10.0, 5.0, 8.9], [99.0, 0.0, 1.0, 3.7]])
+
+    def test_switch_turns_marks_on_and_off(self):
+        room, cli = self.room()
+        room.on_message(cli, f'{m.PREFIX}/sala/marcar/set', 'ON')
+        self.assertTrue(room.marks_on)
+        self.assertIn((f'{m.PREFIX}/sala/marcar/estado', 'ON'), cli.published)
+        room.marks([[10.0, 10.0, 5.0, 8.9]])
+        room.on_message(cli, f'{m.PREFIX}/sala/marcar/set', 'OFF')
+        self.assertFalse(room.marks_on)
+        self.assertEqual(self.marks_sent(cli)[-1], {'quantidade': 0, 'rostos': []})  # tira os quadrados
+
+    def test_same_boxes_are_not_published_again(self):
+        room, cli = self.room()
+        room.marks([[10.0, 10.0, 5.0, 8.9]])
+        room.marks([[10.0, 10.0, 5.0, 8.9]])
+        room.marks([])
+        room.marks([])
+        self.assertEqual(self.marks_sent(cli), [{'quantidade': 1, 'rostos': [[10.0, 10.0, 5.0, 8.9]]},
+                                                {'quantidade': 0, 'rostos': []}])

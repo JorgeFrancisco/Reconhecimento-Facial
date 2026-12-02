@@ -6,7 +6,9 @@ Publica no HA, por MQTT discovery:
   reconhecido, só texto) e a lista de quem está lá (foto, nome, ID e, com o interruptor
   ligado, a malha facial ao vivo; só em memória, nunca gravada);
 - em comum: oferta de cadastro de pessoa nova (nome + botão), galeria e troca de nome dos IDs;
-- interruptores de liga/desliga: um por cômodo e um geral (desligado, o vídeo é fechado).
+- interruptores de liga/desliga: um por cômodo e um geral (desligado, o vídeo é fechado);
+- com "Marcar rostos no vídeo" ligado, a caixa de cada rosto achado (em % da imagem), que o painel
+  desenha sobre o vídeo da câmera (o App não gera vídeo nenhum).
 
 Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria de embeddings
 (vetores numéricos dos rostos) e uma foto por pessoa (a melhor já vista).
@@ -28,7 +30,7 @@ from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
 from facerec.log import log  # noqa: E402
 from facerec.models import limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
-from facerec.render import Row, empty_panel, face_live, gallery_panel, room_panel  # noqa: E402
+from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import Camera  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
@@ -122,6 +124,8 @@ class HomeAssistantApp:
                     result = room.engine.process(frame)
                     if result.detected:
                         room.frame, room.faces, room.faces_at = frame, result.faces, time.time()
+                        if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
+                            room.entities.marks(face_boxes(result.faces, frame.shape[1], frame.shape[0]))
                 for passage in room.engine.take_passages():
                     room.entities.passage(passage)
             guided = self.hub.tick()
@@ -159,6 +163,7 @@ class HomeAssistantApp:
             room.video = None
             room.engine.pause()
             room.frame, room.faces, room.faces_at = None, [], 0.0
+            room.entities.marks([])  # sem vídeo, sem quadrados
             room.entities.photos_pending = True
 
     # ---------------------------------------------------------- comandos ---

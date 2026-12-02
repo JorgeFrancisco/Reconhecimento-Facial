@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.27.0
+
+- Novo interruptor por cômodo **Marcar rostos no vídeo** (`switch.marcar_rostos_no_video_sala`,
+  começa desligado, como a malha). Ligado, o painel desenha um quadrado sobre cada rosto que
+  aparece no vídeo da câmera, mesmo sem nome ou borrado.
+  - Só aponta onde há rosto: usa a caixa que o detector já acha, com a mesma confiança mínima e o
+    mesmo tamanho mínimo de sempre. Nada de detecção nova nem de reconhecimento a mais.
+  - O App não gera vídeo: publica só as caixas, em % da imagem, no sensor novo **Rostos no vídeo**
+    (`sensor.rostos_no_video_sala`: a quantidade no estado e as caixas no atributo `rostos`). Quem
+    desenha é o painel, por cima do vídeo que já vem da câmera.
+  - Publica a cada detecção, só quando as caixas mudam e só com o interruptor ligado.
+  - O rosto ignorado (o que nunca parece rosto de gente) não ganha quadrado.
+
 ## 0.26.0
 
 - Usa o sensor de movimento da própria câmera, quando ela tem um no HA (ex.: Motion Alarm da

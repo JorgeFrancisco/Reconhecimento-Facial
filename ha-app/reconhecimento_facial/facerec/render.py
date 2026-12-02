@@ -26,6 +26,23 @@ def to_jpeg(img: np.ndarray) -> bytes:
     return cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
 
 
+def face_boxes(faces, width: int, height: int) -> list[list[float]]:
+    """Caixa de cada rosto em % do quadro ([x, y, largura, altura]), para o painel desenhar sobre o vídeo.
+
+    Usa a caixa que o detector já achou (nada é calculado a mais). Em % porque o vídeo do painel
+    pode ter outra resolução que a do quadro analisado, com o mesmo enquadramento.
+    """
+    boxes = []
+    for view in faces:
+        x1, y1, x2, y2 = (float(v) for v in view.face.bbox[:4])
+        x1, x2 = max(0.0, x1), min(float(width), x2)
+        y1, y2 = max(0.0, y1), min(float(height), y2)
+        if x2 > x1 and y2 > y1:
+            boxes.append([round(100 * x1 / width, 1), round(100 * y1 / height, 1),
+                          round(100 * (x2 - x1) / width, 1), round(100 * (y2 - y1) / height, 1)])
+    return boxes
+
+
 INFO = 360  # largura da coluna com nome, ID e situação na lista de quem está no cômodo
 
 

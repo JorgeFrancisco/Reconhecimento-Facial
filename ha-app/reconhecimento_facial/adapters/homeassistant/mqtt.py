@@ -3,6 +3,8 @@
 - Um dispositivo por cômodo ("Reconhecimento Facial - Sala"...), que pode ser posto na área do
   cômodo: quem está lá, contagem até ficar vazio, passagens (histórico) e a lista de quem
   está lá (foto, nome e ID), com a malha facial ao lado quando o interruptor está ligado.
+- Com o interruptor "Marcar rostos no vídeo" ligado, a caixa de cada rosto que o detector achou
+  (em % da imagem) vai num sensor do cômodo, e o painel desenha os quadrados por cima do vídeo.
 - Um dispositivo comum ("Reconhecimento Facial - Cadastro e galeria"): cadastro de pessoa nova, galeria e troca de
   nomes, que valem para todas as câmeras.
 
@@ -41,7 +43,9 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 # comuns, que usam o slug do primeiro cômodo. Dois cômodos não podem gerar o mesmo unique_id (ex.:
 # "Sala 1" e "Sala-1" dão o mesmo slug; "Sala Luz" + "" = "Sala" + "_luz"). `_malha_imagem` é de uma
 # entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
-ROOM_SUFFIXES = ('', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem')
+ROOM_SUFFIXES = (
+    '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
+)
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
@@ -113,6 +117,9 @@ class Room:
         self.enabled = True  # interruptor "Reconhecimento" do cômodo (o Publisher carrega o salvo)
         self.photo_on = True  # interruptor "Foto do cadastro": foto na lista (o Publisher carrega o salvo)
         self.photos_pending = True  # republica a lista de quem está no cômodo
+        # interruptor "Marcar rostos no vídeo" (começa desligado, como a malha): publica as caixas dos rostos
+        self.marks_on = False
+        self._last_marks: str | None = None
         self._last_countdown = '—'
         self._last_state: tuple | None = None
         self._last_light: str | None = None
@@ -157,13 +164,28 @@ class Room:
             # Luz normal, Pouca luz ou Infravermelho: o histórico do HA guarda cada troca
             'name': f'Luz {c.in_room}', 'state_topic': f'{b}/luz', 'icon': 'mdi:theme-light-dark',
         })
+        announce(cli, 'switch', s, '_marcar', self.device, f'switch.marcar_rostos_no_video_{s}', {
+            'name': f'Marcar rostos no vídeo {c.of_room}', 'command_topic': f'{b}/marcar/set',
+            'state_topic': f'{b}/marcar/estado', 'icon': 'mdi:selection',
+        })
+        announce(cli, 'sensor', s, '_rostos', self.device, f'sensor.rostos_no_video_{s}', {
+            # quantos rostos e, no atributo `rostos`, a caixa de cada um em % ([x, y, largura, altura]);
+            # só muda com o interruptor "Marcar rostos no vídeo" ligado
+            'name': f'Rostos no vídeo {c.of_room}', 'state_topic': f'{b}/rostos',
+            'value_template': '{{ value_json.quantidade }}', 'json_attributes_topic': f'{b}/rostos',
+            'icon': 'mdi:face-recognition',
+        })
         cli.subscribe(f'{b}/malha/set')
+        cli.subscribe(f'{b}/marcar/set')
         cli.subscribe(f'{b}/ligado/set')
         cli.subscribe(f'{b}/foto/set')
         cli.publish(f'{b}/malha/estado', 'ON' if self.mesh_on else 'OFF', retain=True)
         cli.publish(f'{b}/foto/estado', 'ON' if self.photo_on else 'OFF', retain=True)
         cli.publish(f'{b}/ligado/estado', 'ON' if self.enabled else 'OFF', retain=True)
         cli.publish(f'{b}/contagem', self._last_countdown, retain=True)
+        cli.publish(f'{b}/marcar/estado', 'ON' if self.marks_on else 'OFF', retain=True)
+        self._last_marks = None
+        self.marks([], cli)  # nenhum quadrado até a próxima detecção
         self.photos_pending = True  # republica a lista após reconectar
         self._last_state = None  # republica o estado após reconectar
         self._last_light = None
@@ -185,6 +207,14 @@ class Room:
                 self.photos_pending = True  # a lista ganha ou perde a foto
             cli.publish(f'{self.base}/foto/estado', 'ON' if on else 'OFF', retain=True)
             return True
+        if topic == f'{self.base}/marcar/set':
+            if on != self.marks_on:
+                self.marks_on = on
+                log(f'Marcar rostos no vídeo {self.camera.of_room} {"ligado" if on else "desligado"}')
+                if not on:
+                    self.marks([], cli)  # tira os quadrados do vídeo
+            cli.publish(f'{self.base}/marcar/estado', 'ON' if on else 'OFF', retain=True)
+            return True
         if topic != f'{self.base}/malha/set':
             return False
         if on != self.mesh_on:
@@ -202,6 +232,14 @@ class Room:
         self.link.cli.publish(f'{self.base}/estado', text, retain=True)
         self.link.cli.publish(f'{self.base}/atributos', key[1], retain=True)
         log(f'{self.camera.room}: {text}')
+
+    def marks(self, boxes: list[list[float]], cli=None) -> None:
+        """Caixas dos rostos na imagem (em %), para o painel desenhar sobre o vídeo; só publica quando mudam."""
+        payload = json.dumps({'quantidade': len(boxes), 'rostos': boxes})
+        if payload == self._last_marks:
+            return
+        self._last_marks = payload
+        (cli or self.link.cli).publish(f'{self.base}/rostos', payload, retain=False)
 
     def light(self, mode: str) -> None:
         """Luz do cômodo (Luz normal, Pouca luz, Infravermelho ou Desligado); só publica quando muda."""

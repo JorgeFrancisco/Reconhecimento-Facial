@@ -1,5 +1,5 @@
 name: Reconhecimento Facial
-version: "0.26.0"
+version: "0.27.0"
 slug: reconhecimento_facial
 description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada cômodo, sem gravar imagens
 url: https://github.com/yakhyo/uniface

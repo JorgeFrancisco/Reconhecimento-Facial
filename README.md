@@ -136,6 +136,8 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 | `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo (ou "Ninguém") |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
 | `camera.fotos_quem_esta_na_sala` | Lista de quem está no cômodo: foto (a melhor de cada um), nome e ID |
+| `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |
+| `sensor.rostos_no_video_sala` | Quantos rostos o detector acha agora; o atributo `rostos` traz a caixa de cada um em % da imagem (`[x, y, largura, altura]`), só com o interruptor acima ligado |
 | `switch.malha_facial_sala` | Põe na lista o rosto ao vivo (no lugar da foto) e a malha facial, a semelhança e se está na imagem agora (só calculada quando ligado) |
 | `binary_sensor.pessoa_nova_para_cadastrar` | Liga quando há uma pessoa nova, com foto aceitável, para cadastrar |
 | `camera.rosto_da_pessoa_nova`, `text.nome_para_cadastrar`, `button.cadastrar_pessoa` | Cadastro da pessoa nova |

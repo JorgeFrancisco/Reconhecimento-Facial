@@ -40,6 +40,10 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   está na imagem) e **Foto do cadastro** (desligado, a lista mostra só nome e ID; com a malha
   ligada, a primeira coluna mostra só o rosto ao vivo). Um não muda o outro, e a escolha da foto
   fica salva entre reinícios.
+- **Marcar rostos no vídeo** (desligado ao iniciar o App): o sensor **Rostos no vídeo** passa a
+  trazer a caixa de cada rosto que o detector acha, em % da imagem (atributo `rostos`, com
+  `[x, y, largura, altura]`), e um cartão do painel desenha os quadrados por cima do vídeo da
+  câmera. O App não gera nem envia vídeo, só essas caixas, e só quando elas mudam.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
   e a pessoa nova pode ser cadastrada de qualquer cômodo, pelos mesmos campo e botão.
 - Cada câmera a mais pesa na CPU: com alguém em dois cômodos ao mesmo tempo, cada um é
