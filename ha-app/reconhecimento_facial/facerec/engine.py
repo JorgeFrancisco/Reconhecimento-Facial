@@ -383,7 +383,7 @@ class Engine:
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
         if self.guided.active and self.guided.offer(
             track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
-            self._sample_night(self.guided.capture.identity, bright)[0],
+            self._sample_night(self.guided.capture.identity, bright)[0], now,
         ):
             track.samples.clear()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
             track.passage.guided = self.guided.capture.name

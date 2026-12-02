@@ -6,7 +6,10 @@ pessoa nova: a pessoa fica na frente da câmera e o App guarda os rostos bons de
 Cuidados para não guardar o rosto de outra pessoa:
 - só a câmera escolhida (outra pessoa sozinha em outro cômodo não entra);
 - só quadros com UM rosto na imagem;
-- o primeiro rosto bom define a trilha; rostos de outras trilhas são ignorados;
+- o primeiro rosto bom define a trilha; rostos de outras trilhas são ignorados, menos os
+  reconhecidos como a própria pessoa (o App já tem certeza de que é ela);
+- se a trilha some (a câmera gira, a pessoa vira o rosto ou sai do quadro), o próximo rosto bom
+  sozinho na imagem vira a trilha, como no começo;
 - rosto reconhecido como outra pessoa cadastrada é ignorado;
 - no fim, só ficam as amostras parecidas entre si (descarta as que destoam da média).
 """
@@ -20,6 +23,7 @@ import numpy as np
 from .gallery import Gallery, Identity, normalize
 from .log import log
 
+TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
 DURATION = 30.0  # s juntando amostras (padrão; o usuário pode mudar entre MIN_DURATION e MAX_DURATION)
 MIN_DURATION, MAX_DURATION = 10.0, 180.0
 SAMPLES_PER_SECOND = 40 / 30  # teto de amostras: 40 em 30 s, proporcional ao tempo escolhido
@@ -35,6 +39,7 @@ class GuidedCapture:
     duration: float = DURATION
     samples: list = field(default_factory=list)
     track_id: int | None = None  # trilha da pessoa (a primeira com rosto bom)
+    track_seen: float = 0.0  # última vez que a trilha da pessoa apareceu
     where: str | None = None  # "na Sala": câmera escolhida (None: a primeira que achar o rosto)
     night_samples: int = 0  # amostras vistas com pouca luz (escuro ou infravermelho)
 
@@ -85,24 +90,38 @@ class Guided:
         return max(MIN_SAMPLES, round(SAMPLES_PER_SECOND * c.duration))
 
     def offer(self, track, emb: np.ndarray, reliable: bool, faces_in_frame: int, recognized_as: str | None,
-              where: str, night: bool = False) -> bool:
-        """Um rosto do quadro; devolve True se ele é da pessoa sendo cadastrada (a trilha dela)."""
+              where: str, night: bool = False, now: float = 0.0) -> bool:
+        """Um rosto do quadro; devolve True se ele é da pessoa sendo cadastrada."""
         c = self.capture
         if c is None or faces_in_frame != 1 or (c.where is not None and where != c.where):
             return False
         if recognized_as is not None and recognized_as != c.name:
             return False  # é outra pessoa cadastrada
-        if c.track_id is None:
+        own = recognized_as == c.name  # reconhecida como a própria pessoa: vale de qualquer trilha
+        if not own and track.id != c.track_id:
+            lost = c.track_id is not None and now - c.track_seen > TRACK_GONE
+            if c.track_id is not None and not lost:
+                return False  # outra trilha enquanto a da pessoa continua à vista
             if not reliable:
                 return False
-            c.track_id, c.where = track.id, where
-            log(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
-        if track.id != c.track_id:
-            return False
+            if c.track_id is None:
+                log(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
+            else:
+                log(f'Cadastro guiado de {c.name}: trilha perdida, seguindo o rosto que apareceu {where}')
+            c.track_id = track.id
+        if c.where is None:
+            c.where = where
+        if track.id == c.track_id or own:
+            c.track_id, c.track_seen = track.id, now
         if reliable and len(c.samples) < self.max_samples(c):
             c.samples.append(emb)
             c.night_samples += int(night)
         return True
+
+    def remaining(self, now: float) -> str:
+        """Tempo que falta, de segundo em segundo ('43 s'), ou '—' sem Juntar amostras."""
+        c = self.capture
+        return f'{max(int(c.until - now + 0.999), 0)} s' if c is not None else '—'
 
     def tick(self, now: float) -> str | None:
         """Atualiza o status; no fim do tempo, guarda as amostras. Devolve a mensagem nova, se houver."""
@@ -110,8 +129,8 @@ class Guided:
         if c is None:
             return None
         if now < c.until and len(c.samples) < self.max_samples(c):
-            left = int(c.until - now + 0.999)  # contagem regressiva de segundo em segundo
-            msg = f'Juntando amostras de {c.name}: {len(c.samples)} até agora, faltam {left} s'
+            # o tempo que falta fica no sensor próprio (remaining): aqui só muda quando junta rosto
+            msg = f'Juntando amostras de {c.name}: {len(c.samples)} rostos bons até agora'
         else:
             msg = self._finish()
         if msg == self.status:

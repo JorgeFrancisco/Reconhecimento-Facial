@@ -31,7 +31,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     pub.all_on, pub.enroll_name, pub.edit_name, pub.edit_id = True, '', '', ''
     pub._last_edit = pub._last_guided = pub._last_enroll_status = ''
     pub._new_person, pub.id_options = False, []
-    pub.guided_seconds, pub.guided_room = 30.0, pub.rooms[0].camera.room
+    pub.guided_seconds, pub.guided_room, pub._guided_left = 30.0, pub.rooms[0].camera.room, '—'
     pub.cli = cli = FakeClient()
     pub._on_connect(cli)
     found = []

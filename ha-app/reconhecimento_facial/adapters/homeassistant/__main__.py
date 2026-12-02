@@ -122,6 +122,7 @@ class HomeAssistantApp:
             guided = self.hub.tick()
             if guided:
                 self.pub.guided_status(guided)  # andamento do cadastro guiado
+            self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
             self.publish_enrollment()
             for room in self.rooms:
                 self.publish_presence(room)

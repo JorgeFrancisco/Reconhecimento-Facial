@@ -45,7 +45,7 @@ ROOM_SUFFIXES = ('', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_pass
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
-    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar',
+    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta',
 )
 
 
@@ -238,6 +238,7 @@ class Publisher:
         self.guided_requested = False  # botão "Juntar amostras do ID" apertado
         self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
         self.guided_stop_requested = False  # botão "Parar e guardar" apertado
+        self._guided_left = '—'  # tempo restante publicado por último
         self.guided_seconds = saved_guided_seconds()  # campo "Tempo do Juntar amostras" (salvo em /data)
         prefs = storage.load_prefs()
         rooms = [r.camera.room for r in self.rooms]
@@ -341,6 +342,11 @@ class Publisher:
             # descarta o que foi juntado; para guardar antes do tempo, "Parar e guardar"
             'name': 'Cancelar e descartar amostras', 'command_topic': f'{b}/editar/juntar/cancelar', 'icon': 'mdi:cancel',
         }, 'button.reconhecimento_facial_cancelar_descartar_amostras')
+        self._shared(cli, 'sensor', '_juntar_falta', {
+            # contagem regressiva do Juntar amostras ('43 s'), separada do resultado (texto curto)
+            'name': 'Tempo restante do Juntar amostras', 'state_topic': f'{b}/editar/juntar/falta',
+            'icon': 'mdi:timer-sand',
+        }, 'sensor.reconhecimento_facial_tempo_restante_juntar_amostras')
         self._shared(cli, 'button', '_juntar_parar', {
             'name': 'Parar e guardar amostras', 'command_topic': f'{b}/editar/juntar/parar',
             'icon': 'mdi:stop-circle-outline',
@@ -364,6 +370,7 @@ class Publisher:
         cli.publish(f'{b}/editar/status', self._last_edit or EDIT_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/status', self._last_guided or GUIDED_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
+        cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
         cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
         cli.publish(self.availability, 'online', retain=True)
@@ -478,6 +485,12 @@ class Publisher:
         """Andamento e resultado do Juntar amostras (cadastro guiado)."""
         self._last_guided = msg
         self.cli.publish(f'{self.base}/editar/juntar/status', msg, retain=True)
+
+    def guided_left(self, text: str) -> None:
+        """Tempo que falta no Juntar amostras ('43 s' ou '—'); só publica quando muda."""
+        if text != self._guided_left:
+            self._guided_left = text
+            self.cli.publish(f'{self.base}/editar/juntar/falta', text, retain=True)
 
     def candidate_photo(self, jpeg: bytes) -> None:
         # rosto da pessoa nova só para a tela: não retido e não gravado

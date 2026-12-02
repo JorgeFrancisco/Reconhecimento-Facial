@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.25.5
+
+- Juntar amostras não perde a pessoa quando a trilha dela some. Antes só valia a trilha do primeiro
+  rosto: se ela se perdia (a câmera girou, a pessoa virou o rosto ou saiu do quadro), nada mais
+  entrava, mesmo com a pessoa reconhecida em trilhas novas. Num teste de 2 minutos, a primeira trilha
+  durou 10 s e o resultado foi "só 1 rosto bom". Agora:
+  - qualquer trilha reconhecida como a própria pessoa conta;
+  - se a trilha da pessoa fica 3 s sem aparecer, o próximo rosto bom sozinho na imagem vira a
+    trilha, como no começo (para quem ainda não é reconhecido).
+  Continuam valendo: só a câmera escolhida, só quadros com um rosto, nunca um rosto reconhecido como
+  outra pessoa, e no fim saem os rostos que destoam da média.
+- O tempo que falta ganhou um sensor próprio, *Tempo restante do Juntar amostras* ("43 s"), e o
+  resultado ficou curto ("12 rostos bons até agora"), sem cortar na tela do celular.
+
 ## 0.25.4
 
 - Completa a 0.25.3: logo ao ligar, quando ainda não tinha ID escolhido, o App publicava uma escolha

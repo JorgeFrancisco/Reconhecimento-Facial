@@ -576,10 +576,38 @@ class EngineTest(unittest.TestCase):
 
     def test_guided_capture_counts_down_every_second(self):
         weak, _seen_here = self.guided_setup()
+        guided = self.hub.guided
+        self.assertEqual(guided.remaining(self.now), '—')
         self.hub.start_guided(weak.id, self.now)
-        self.assertIn('faltam 30 s', self.hub.tick(self.now))
-        self.assertIn('faltam 29 s', self.hub.tick(self.now + 1))
-        self.assertIn('faltam 28 s', self.hub.tick(self.now + 2))
+        self.assertEqual([guided.remaining(self.now + s) for s in (0, 1, 2.5)], ['30 s', '29 s', '28 s'])
+        self.assertNotIn('faltam', self.hub.tick(self.now))  # o resultado fica curto (cabe no celular)
+
+    def guided_track(self, track_id):
+        return type('T', (), {'id': track_id})()
+
+    def test_guided_capture_follows_the_person_when_the_track_is_lost(self):
+        weak, _seen_here = self.guided_setup()
+        guided = self.hub.guided
+        guided.start(weak, self.now)
+        emb = random_person()
+        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now))
+        # outra trilha logo em seguida, com a da pessoa ainda à vista: não entra
+        self.assertFalse(guided.offer(self.guided_track(2), emb, True, 1, None, 'na Sala', now=self.now + 1))
+        # a trilha da pessoa sumiu (câmera girou): o próximo rosto bom sozinho vira a trilha
+        self.assertTrue(guided.offer(self.guided_track(2), emb, True, 1, None, 'na Sala', now=self.now + 5))
+        self.assertFalse(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now + 5.5))
+        self.assertEqual(len(guided.capture.samples), 2)
+
+    def test_guided_capture_takes_any_track_recognized_as_the_person(self):
+        weak, _seen_here = self.guided_setup()
+        guided = self.hub.guided
+        guided.start(weak, self.now)
+        emb = random_person()
+        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now))
+        for t in range(2, 6):  # trilhas novas, todas reconhecidas como a Cleo
+            self.assertTrue(guided.offer(self.guided_track(t), emb, True, 1, 'Cleo', 'na Sala', now=self.now + 0.5))
+        self.assertFalse(guided.offer(self.guided_track(9), emb, True, 1, 'Ana', 'na Sala', now=self.now + 9))
+        self.assertEqual(len(guided.capture.samples), 5)
 
     def test_guided_capture_uses_the_chosen_duration(self):
         weak, seen_here = self.guided_setup()
