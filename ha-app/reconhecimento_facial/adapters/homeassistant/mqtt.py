@@ -85,6 +85,15 @@ def guided_seconds(value, fallback: float = DURATION) -> float:
         return fallback
 
 
+STATE_MAX = 255  # o HA recusa estado de sensor maior que isso
+
+
+def guided_payload(msg: str) -> str:
+    """Resultado do Juntar amostras: resumo que cabe no estado do sensor e o texto inteiro."""
+    summary = msg if len(msg) <= STATE_MAX else msg[:STATE_MAX - 1].rsplit(' ', 1)[0] + '…'
+    return json.dumps({'resumo': summary, 'texto': msg}, ensure_ascii=False)
+
+
 def saved_guided_seconds() -> float:
     return guided_seconds(storage.load_prefs().get('guided_seconds', DURATION))
 
@@ -331,7 +340,11 @@ class Publisher:
             'name': 'Edição de nomes', 'state_topic': f'{b}/editar/status', 'icon': 'mdi:account-edit',
         })
         self._shared(cli, 'sensor', '_juntar_resultado', {
-            'name': 'Juntar amostras - resultado', 'state_topic': f'{b}/editar/juntar/status', 'icon': 'mdi:account-sync',
+            # o HA recusa estado com mais de 255 caracteres (o sensor fica "unknown"): o estado é o
+            # resumo e o texto inteiro, com as etapas de cada luz, vai no atributo `texto`
+            'name': 'Juntar amostras - resultado', 'state_topic': f'{b}/editar/juntar/status',
+            'value_template': '{{ value_json.resumo }}', 'json_attributes_topic': f'{b}/editar/juntar/status',
+            'icon': 'mdi:account-sync',
         }, 'sensor.reconhecimento_facial_juntar_amostras_resultado')
         self._shared(cli, 'number', '_juntar_tempo', {
             'name': 'Tempo do Juntar amostras', 'command_topic': f'{b}/editar/juntar/tempo/set',
@@ -368,7 +381,7 @@ class Publisher:
         cli.publish(f'{b}/cadastro/nome', self.enroll_name, retain=True)
         cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
         cli.publish(f'{b}/editar/status', self._last_edit or EDIT_HINT, retain=True)
-        cli.publish(f'{b}/editar/juntar/status', self._last_guided or GUIDED_HINT, retain=True)
+        cli.publish(f'{b}/editar/juntar/status', guided_payload(self._last_guided or GUIDED_HINT), retain=True)
         cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
@@ -484,7 +497,7 @@ class Publisher:
     def guided_status(self, msg: str) -> None:
         """Andamento e resultado do Juntar amostras (cadastro guiado)."""
         self._last_guided = msg
-        self.cli.publish(f'{self.base}/editar/juntar/status', msg, retain=True)
+        self.cli.publish(f'{self.base}/editar/juntar/status', guided_payload(msg), retain=True)
 
     def guided_left(self, text: str) -> None:
         """Tempo que falta no Juntar amostras ('43 s' ou '—'); só publica quando muda."""

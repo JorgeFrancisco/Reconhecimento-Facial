@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.7
+
+- *Juntar amostras - resultado* não fica mais "unknown". O HA recusa estado com mais de 255
+  caracteres, e o resultado com as etapas de cada luz passava disso. Agora o estado é um resumo que
+  cabe, e o texto inteiro vai no atributo `texto` (o painel mostra esse).
+- O log do Juntar amostras não repete mais o nome da pessoa.
+
 ## 0.25.6
 
 - Juntar amostras guarda cada rosto na gaveta da luz em que ele foi visto. Antes, a captura toda ia

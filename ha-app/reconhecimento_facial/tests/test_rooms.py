@@ -134,3 +134,16 @@ class RestartedChoiceTest(unittest.TestCase):
         pub.id_list(['Bia (FACE-0000000B)'])  # o ID escolhido saiu da galeria: aí sim limpa
         self.assertEqual(pub.selected_id(), '')
         self.assertIn((f'{pub.base}/editar/id', ''), pub.cli.published)
+
+
+class GuidedPayloadTest(unittest.TestCase):
+    def test_long_result_fits_the_state_and_keeps_the_whole_text(self):
+        msg = 'Ana: 68 rostos bons. ' + 'Luz normal: 49 rostos → 15 variados. ' * 12
+        payload = json.loads(m.guided_payload(msg))
+        self.assertLessEqual(len(payload['resumo']), 255)
+        self.assertTrue(payload['resumo'].endswith('…'))
+        self.assertEqual(payload['texto'], msg)
+
+    def test_short_result_is_the_same_in_both(self):
+        payload = json.loads(m.guided_payload('Ana: cancelado'))
+        self.assertEqual(payload['resumo'], payload['texto'])

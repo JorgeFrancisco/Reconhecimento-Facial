@@ -161,7 +161,7 @@ class Guided:
             if group:
                 parts.append(self._store(c.identity, group, night))
         total = c.identity.samples_text()
-        log(f'Cadastro guiado de {c.name}: {head}. ' + ' '.join(parts) + f' ({before} -> {total})')
+        log(f'Cadastro guiado: {head}. ' + ' '.join(parts) + f' ({before} -> {total})')
         return f'{head}. ' + ' '.join(parts) + f' Agora: {total}. Pronto'
 
     def _store(self, identity: Identity, group: list, night: bool) -> str:
