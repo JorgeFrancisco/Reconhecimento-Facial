@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3
+
+- A malha facial e o rosto da lista não somem nem ficam para trás com o stream principal
+  atrasado. Desde a 1.0.1 eles só atualizavam com o principal em sincronia (até 0,6 s), e com o
+  principal do Escritório atrasando 1 a 2 s em média a malha atualizava a cada ~3 s e sumia.
+  Agora, com o principal atrasado ou fechado, usam o secundário, que está sempre em dia com o
+  quadrado (um pouco menos de detalhe); em sincronia, continuam com o principal.
+- A 1.1.1 resolveu os reconhecimentos repetidos com dois streams (a partir do segundo minuto
+  depois de instalar, voltaram a ~26 por minuto, com ~35 só acompanhados).
+
 ## 1.1.2
 
 - O log de minuto mostra por que um rosto já reconhecido não foi só acompanhado

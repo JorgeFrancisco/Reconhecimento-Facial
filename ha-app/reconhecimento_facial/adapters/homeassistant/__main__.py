@@ -16,6 +16,7 @@ Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria d
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import time
@@ -33,7 +34,7 @@ from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import Camera, hide_password, process_cpu_seconds, video_card_report  # noqa: E402
 from facerec.engine import DETAIL_IDLE  # noqa: E402
-from facerec.vision.dual import SYNC_TOLERANCE  # noqa: E402
+from facerec.vision.dual import SYNC_TOLERANCE, scale_face, stretch  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -186,14 +187,28 @@ class HomeAssistantApp:
         room.last_seq = seq
         result = room.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
         if result.detected:
-            image = detail if detail is not None else frame  # os rostos estão nas coordenadas desta
-            # lista e malha recortam o rosto desta imagem: com o principal atrasado ou fechado, a
-            # caixa (do secundário) e a imagem seriam de momentos diferentes; fica a última boa
-            if synced and (detail is not None or room.detect is None):
-                room.frame, room.faces, room.faces_at = image, result.faces, time.time()
+            room.frame, room.faces = self.live_faces(room, frame, detail, synced, size, result.faces)
+            room.faces_at = time.time()
             if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
-                height, width = size if size is not None else image.shape[:2]
+                height, width = size if size is not None else frame.shape[:2]
                 room.entities.marks(face_boxes(result.marks, width, height))
+
+    @staticmethod
+    def live_faces(room: RoomRuntime, frame, detail, synced: bool, size, faces: list) -> tuple:
+        """Imagem e rostos para a lista e a malha, sempre do mesmo momento.
+
+        Com o principal em sincronia, o detalhe dele. Atrasado ou fechado, o secundário (na
+        proporção do principal), que está em dia com o quadrado: um pouco menos de detalhe, mas a
+        malha não fica para trás nem some (antes ela esperava o principal e sumia nos atrasos).
+        """
+        if room.detect is None:
+            return frame, faces
+        if detail is not None and synced:
+            return detail, faces
+        height, width = size
+        small = stretch(frame, width / height)
+        sx, sy = small.shape[1] / width, small.shape[0] / height
+        return small, [dataclasses.replace(v, face=scale_face(v.face, sx, sy)) for v in faces]
 
     def videos(self, room: RoomRuntime) -> list[tuple[str, Camera]]:
         """Os streams abertos do cômodo, com o nome para o log."""

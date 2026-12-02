@@ -182,5 +182,30 @@ class DualEngineTest(unittest.TestCase):
         self.assertIn('sem_sincronia=1', report)
 
 
+
+class LiveFacesTest(unittest.TestCase):
+    """Lista e malha: imagem e rostos sempre do mesmo momento."""
+
+    def setUp(self):
+        import types
+        from adapters.homeassistant.__main__ import HomeAssistantApp
+        from facerec.engine import FaceView
+        self.live = HomeAssistantApp.live_faces
+        self.room = types.SimpleNamespace(detect=object())
+        self.view = FaceView(FakeFace(720, 360, 144), 'Ana', '', 0.6, True, 1)
+
+    def test_synced_main_stream_gives_the_detail(self):
+        image, faces = self.live(self.room, SUB, MAIN, True, (1080, 1920), [self.view])
+        self.assertIs(image, MAIN)
+        self.assertIs(faces[0], self.view)
+
+    def test_late_or_closed_main_stream_uses_the_substream(self):
+        for detail in (MAIN, None):  # atrasado ou fechado
+            image, faces = self.live(self.room, SUB, detail, False, (1080, 1920), [self.view])
+            self.assertEqual(image.shape[:2], (480, 853))  # secundário na proporção do principal
+            self.assertEqual([round(float(v)) for v in faces[0].face.bbox], [320, 160, 384, 224])
+        self.assertEqual(float(self.view.face.bbox[0]), 720)  # o rosto original não muda
+
+
 if __name__ == '__main__':
     unittest.main()
