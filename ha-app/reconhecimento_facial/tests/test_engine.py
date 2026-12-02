@@ -1,0 +1,789 @@
+"""Motor: trilhas que não trocam de pessoa e aprendizado só com rosto bom."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from facerec.config import CameraConfig, Settings
+from facerec.hub import Hub
+from facerec.gallery import Gallery, GalleryStore, PhotoStore, normalize
+from facerec.tracking import Tracker
+
+from tests.helpers import (
+    FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity,
+)
+
+FRAME = np.zeros((480, 640, 3), np.uint8)
+FRAME[:] = (90, 140, 200)  # imagem colorida e clara: luz normal
+MOVED = np.zeros_like(FRAME)
+MOVED[:] = (30, 230, 250)  # quadro todo diferente (claro e colorido): conta como movimento
+DARK = np.full_like(FRAME, 70)  # sem cor: câmera no infravermelho (pouca luz)
+
+
+class TrackerTest(unittest.TestCase):
+    def test_different_good_face_in_same_place_gets_new_track(self):
+        tracker, ana, bia = Tracker(), random_person(), random_person()
+        tracker.begin_frame(0.0)
+        first = tracker.assign(FakeFace(100, 100), ana, True, 0.0)
+        first.add_embedding(ana, True)
+        tracker.begin_frame(0.25)
+        second = tracker.assign(FakeFace(105, 100), bia, True, 0.25)
+        self.assertIsNot(first, second)
+
+    def test_same_person_keeps_track(self):
+        tracker, ana = Tracker(), random_person()
+        tracker.begin_frame(0.0)
+        first = tracker.assign(FakeFace(100, 100), ana, True, 0.0)
+        first.add_embedding(ana, True)
+        tracker.begin_frame(0.25)
+        self.assertIs(tracker.assign(FakeFace(105, 100), sample_of(ana), True, 0.25), first)
+
+    def test_bad_face_follows_position(self):
+        # quadro ruim (de lado): o embedding não é confiável, vale a posição
+        tracker, ana = Tracker(), random_person()
+        tracker.begin_frame(0.0)
+        first = tracker.assign(FakeFace(100, 100), ana, True, 0.0)
+        first.add_embedding(ana, True)
+        tracker.begin_frame(0.25)
+        self.assertIs(tracker.assign(FakeFace(105, 100, frontal=False), random_person(), False, 0.25), first)
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        directory = Path(self.tmp.name)
+        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.ana, self.bia = random_person(), random_person()
+        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
+        self.detector, self.recognizer, self.quality = FakeDetector(), FakeRecognizer(), FakeQuality()
+        self.hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        self.engine = self.hub.engines[0]
+        self.now = 1000.0
+
+    def settings(self):
+        # reconhece e detecta em todo quadro (o ritmo econômico tem testes próprios)
+        return Settings(recheck_interval=0.0, steady_interval=0.0)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def step(self, face, emb, seconds=0.25):
+        self.now += seconds
+        self.detector.faces = [face]
+        self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+        return self.engine.process(FRAME, self.now).faces[0]
+
+    def test_ana_is_recognized(self):
+        view = self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.assertEqual(view.title, 'Ana')
+        self.assertTrue(view.known)
+
+    def test_last_recognition_is_kept_in_the_gallery(self):
+        self.step(FakeFace(100, 100), sample_of(self.ana))
+        ana = self.gallery.by_name('Ana')
+        self.assertEqual((ana.last_seen, ana.last_room), (self.now, 'Sala'))
+        self.assertIsNone(self.gallery.by_name('Bia').last_seen)
+        self.gallery.save(force=True)
+        again = Gallery(self.gallery.store, self.gallery.photos)
+        self.assertEqual(again.by_name('Ana').last_room, 'Sala')
+
+    def test_stranger_in_anas_place_does_not_inherit_her_name(self):
+        for _ in range(5):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        view = self.step(FakeFace(104, 100), random_person())  # outra pessoa, rosto bom, mesmo lugar
+        self.assertNotEqual(view.title, 'Ana')
+        self.assertFalse(view.known)
+
+    def test_bad_frame_of_ana_keeps_her_name(self):
+        for _ in range(5):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        # de lado: embedding ruim, mas é a mesma trilha
+        view = self.step(FakeFace(104, 100, frontal=False), sample_of(self.ana, 0.25))
+        self.assertEqual(view.title, 'Ana')
+
+    def learnable(self):
+        """Rosto da Ana seguro para reconhecer e diferente o bastante para valer uma amostra nova."""
+        return with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.7)
+
+    def test_learns_only_when_quality_check_passes(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before = len(ana.prototypes)
+        self.quality.learn_ok = False
+        for _ in range(8):
+            self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
+        self.assertEqual(len(ana.prototypes), before)
+        self.assertEqual(self.quality.learn_checks, 1)
+        self.quality.learn_ok = True
+        for _ in range(64):  # 16 s depois, a próxima tentativa passa no filtro
+            self.step(FakeFace(100, 100), emb)
+        self.assertEqual(self.quality.learn_checks, 2)
+        self.assertEqual(len(ana.prototypes), before + 1)
+
+    def test_side_face_is_never_learned(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before = len(ana.prototypes)
+        for _ in range(80):
+            self.step(FakeFace(100, 100, frontal=False), emb)
+        self.assertEqual(len(ana.prototypes), before)
+        self.assertEqual(self.quality.learn_checks, 0)
+
+
+    def stranger_offer(self, emb):
+        """Rosto desconhecido acompanhado por 5 s: vira candidato a pessoa nova."""
+        for _ in range(20):
+            self.step(FakeFace(100, 100), emb)
+            self.hub.tick()
+
+    def test_offer_waits_for_an_acceptable_photo(self):
+        self.stranger_offer(random_person())
+        enrollment = self.hub.enrollment
+        self.assertIsNotNone(enrollment.candidate)  # amostras sendo juntadas em silêncio
+        self.assertFalse(enrollment.active)
+        self.assertEqual(enrollment.status, 'Pronto para cadastrar')
+        self.assertEqual(self.engine.presence.update(self.now).text, 'Desconhecido')
+        enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg', 300.0
+        self.hub.tick()
+        self.assertTrue(enrollment.active)
+        self.assertIn('Pessoa nova', enrollment.status)
+        self.assertEqual(enrollment.take_photos(), [b'jpeg'])
+
+    def test_known_person_in_the_room_cancels_a_lookalike_offer(self):
+        # Ana num quadro ruim (escuro): pouco parecida, vira "pessoa nova"; depois aparece reconhecida
+        dark_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.3)
+        self.stranger_offer(dark_ana)
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
+        self.now += 5  # saiu de vista e voltou: trilha nova
+        self.step(FakeFace(300, 100), sample_of(self.ana))
+        self.assertIsNone(self.hub.enrollment.candidate)
+        self.assertEqual(self.visitors(), [])  # era a Ana: não vira visitante
+
+    def visitors(self):
+        return [i for i in self.gallery.identities if i.name is None]
+
+    def test_known_person_with_the_stranger_keeps_the_offer(self):
+        self.stranger_offer(random_person())
+        self.step(FakeFace(300, 100), sample_of(self.ana))  # Ana estava junto
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+
+    def test_offer_stays_until_someone_else_appears(self):
+        self.stranger_offer(random_person())
+        enrollment = self.hub.enrollment
+        enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg', 300.0
+        self.now += 3600  # passou sem ninguém ver: a oferta continua
+        self.hub.tick()
+        self.assertTrue(enrollment.active)
+        self.assertIn('Pessoa nova vista às', enrollment.status)
+        self.step(FakeFace(300, 100), sample_of(self.ana))  # outra pessoa apareceu
+        self.assertIsNone(enrollment.candidate)
+        self.assertFalse(enrollment.active)
+        self.assertEqual(len(self.visitors()), 1)  # a pessoa nova ficou guardada como visitante
+
+    def test_another_stranger_takes_over_and_keeps_the_first_as_visitor(self):
+        self.stranger_offer(random_person())
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
+        first = self.hub.enrollment.candidate
+        self.now += 60
+        self.stranger_offer(random_person())
+        self.assertIsNot(self.hub.enrollment.candidate, first)
+        self.assertEqual(len(self.visitors()), 1)
+
+    # ------------------------------------------------------- passagens ---
+    def leave(self):
+        """O rosto sai de vista: no próximo quadro (vazio) a trilha vira passagem."""
+        self.now += 6
+        self.detector.faces = []
+        self.engine.process(FRAME, self.now)
+        return self.engine.take_passages()
+
+    def test_recognized_passage_tells_who_and_how_similar(self):
+        for _ in range(6):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        [passage] = self.leave()
+        self.assertEqual(passage['resultado'], 'Ana')
+        self.assertIsNone(passage['motivo'])
+        self.assertEqual(passage['quadros'], 6)
+        self.assertGreater(passage['semelhanca']['Ana'], 0.5)
+        self.assertIn('Ana (semelhança: Ana', passage['texto'])
+
+    def test_passage_of_bad_faces_says_why_it_was_not_recognized(self):
+        for _ in range(5):
+            self.step(FakeFace(100, 100, frontal=False), random_person())
+        [passage] = self.leave()
+        self.assertEqual(passage['resultado'], 'Desconhecido')
+        self.assertIn('rosto pequeno, borrado ou de lado em 5 de 5 quadros', passage['motivo'])
+
+    def test_lookalike_passage_names_who_it_resembles(self):
+        near_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.45)
+        for _ in range(5):
+            self.assertEqual(self.step(FakeFace(100, 100), near_ana).detail, 'parecido com Ana')
+        [passage] = self.leave()
+        self.assertIn('parecido com Ana', passage['motivo'])
+
+    def test_pause_ends_open_passage_and_empties_the_room(self):
+        for _ in range(6):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.engine.pause()  # câmera desligada com a Ana ainda na imagem
+        [passage] = self.engine.take_passages()
+        self.assertEqual(passage['resultado'], 'Ana')
+        self.assertEqual(self.engine.presence.update(self.now).text, 'Ninguém')
+        self.assertEqual(self.engine.tracker.tracks, [])
+
+    def test_single_frame_is_not_a_passage(self):
+        self.step(FakeFace(100, 100), random_person())
+        self.assertEqual(self.leave(), [])
+
+    def test_learning_refusal_reason_goes_to_the_passage(self):
+        # reconhecida (>= 0,5), mas abaixo do limiar de aprender (0,6)
+        emb = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.55)
+        for _ in range(6):
+            self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
+        [passage] = self.leave()
+        self.assertIn('não aprendeu: semelhança_baixa (0.55', passage['aprendizado'])
+        self.assertEqual(self.engine.stats['learn_refused']['semelhança_baixa'], 1)
+
+    # ------------------------------------------------ rosto ignorado ---
+    def frame_with(self, face, emb, seconds=0.25):
+        """Um quadro com esse rosto; devolve os rostos que o motor mostra (os ignorados ficam de fora)."""
+        self.now += seconds
+        self.detector.faces = [face]
+        self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+        return self.engine.process(FRAME, self.now).faces
+
+    def watch_pet(self, frames=25):
+        pet = random_person()  # não parece ninguém da galeria
+        shown = [self.frame_with(FakeFace(300, 200, 70, frontal=False), sample_of(pet, 0.2)) for _ in range(frames)]
+        return pet, shown
+
+    def test_face_always_bad_and_like_nobody_is_ignored(self):
+        _pet, shown = self.watch_pet()
+        self.assertTrue(all(shown[:19]))  # nos primeiros quadros ainda aparece (pode ser uma pessoa)
+        self.assertEqual(shown[-1], [])  # depois de 20 quadros ruins, fica de fora
+        recognized = self.engine.stats['faces']
+        for _ in range(4):  # 1 s, antes da próxima conferência: não calcula o reconhecimento
+            self.frame_with(FakeFace(302, 200, 70, frontal=False), random_person())
+        self.assertEqual(self.engine.stats['faces'], recognized)
+        self.assertGreaterEqual(self.engine.stats['ignored'], 4)
+        self.assertEqual(self.leave(), [])  # não vira passagem no histórico
+
+    def test_ignored_face_does_not_keep_detection_fast(self):
+        self.watch_pet()
+        active_until = self.engine._active_until  # dos quadros antes de o rosto ser ignorado
+        for _ in range(40):  # 10 s só com o rosto ignorado (com conferências no meio)
+            self.frame_with(FakeFace(300, 200, 70, frontal=False), random_person())
+        self.assertEqual(self.engine._active_until, active_until)
+
+    def test_ignored_spot_starts_ignored_when_the_face_comes_back(self):
+        pet, _shown = self.watch_pet()
+        self.leave()
+        self.assertEqual(self.frame_with(FakeFace(305, 200, 70, frontal=False), sample_of(pet, 0.2)), [])
+
+    def test_person_turning_to_the_camera_is_recognized_again(self):
+        self.watch_pet()
+        view = None
+        for _ in range(16):  # até a próxima conferência (3 s)
+            faces = self.frame_with(FakeFace(300, 200, 70), sample_of(self.ana))
+            view = faces[0] if faces else view
+        self.assertIsNotNone(view)
+        self.assertEqual(view.title, 'Ana')
+
+    def test_far_person_like_someone_is_not_ignored(self):
+        far = with_similarity(self.ana, 0.35)  # longe e de lado, mas parecida com a Ana
+        shown = [self.frame_with(FakeFace(300, 200, 38, frontal=False), sample_of(far, 0.01)) for _ in range(30)]
+        self.assertTrue(all(shown))
+
+    # ------------------------------------------------ cadastro fraco ---
+    def test_weak_enrollment_is_completed_through_the_new_person_offer(self):
+        cleo = random_person()
+        weak = self.gallery.enroll([cleo], 'Cleo')  # uma amostra só, de outra câmera
+        self.gallery.save_photo(weak, b'jpeg-da-cleo', 500.0)
+        self.assertTrue(self.gallery.weak(weak))
+        seen_here = with_similarity(weak.prototypes[0], 0.45)  # parecida, mas sem dar o nome
+        for _ in range(20):
+            view = self.step(FakeFace(100, 100), sample_of(seen_here, 0.01))
+            self.hub.tick()
+        self.assertIn('parecido com Cleo', view.detail)
+        enrollment = self.hub.enrollment
+        self.assertTrue(enrollment.active)  # sem foto boa agora, mas parece alguém com foto
+        self.assertIn('digite "Cleo"', enrollment.status)
+        self.assertTrue(self.hub.enroll('Cleo'), enrollment.status)
+        self.assertEqual([i.id for i in self.gallery.identities if i.name == 'Cleo'], [weak.id])
+        self.assertGreater(len(weak.prototypes), 1)
+        self.assertIn('Cadastro de Cleo completado', enrollment.status)
+        [passage] = self.leave()
+        self.assertEqual((passage['resultado'], passage['motivo']), ('Pessoa nova', 'cadastrado(a) como Cleo'))
+        # volta: agora é reconhecida
+        self.assertEqual(self.step(FakeFace(100, 100), sample_of(seen_here, 0.01)).title, 'Cleo')
+
+    def test_lookalike_of_a_strong_enrollment_without_photo_gets_no_offer(self):
+        ana = random_person()
+        strong = self.gallery.enroll([sample_of(ana, 0.05) for _ in range(6)], 'Ana')
+        self.gallery.save_photo(strong, b'jpeg-da-ana', 500.0)
+        self.assertFalse(self.gallery.weak(strong))
+        seen_here = with_similarity(ana, 0.37)  # a própria Ana de lado: parecida, sem dar o nome
+        for _ in range(20):
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.01))
+            self.hub.tick()
+        enrollment = self.hub.enrollment
+        self.assertIsNotNone(enrollment.candidate)  # as amostras seguem sendo juntadas
+        self.assertFalse(enrollment.active)  # mas sem foto boa não há oferta para "completar" a Ana
+
+    # ------------------------------------------------ cadastro guiado ---
+    def guided_setup(self):
+        cleo = random_person()
+        weak = self.gallery.enroll([cleo], 'Cleo')
+        seen_here = with_similarity(weak.prototypes[0], 0.3)  # nem "parecido" ela fica nesta câmera
+        return weak, seen_here
+
+    def test_dark_face_in_a_bright_room_learns_into_the_low_light_samples(self):
+        ana = self.gallery.by_name('Ana')
+        ana.face_light = [140.0] * 40  # o rosto da Ana com boa luz
+        normal = list(ana.prototypes)
+        dark_face = FRAME.copy()
+        dark_face[100:220, 100:220] = 50  # cômodo claro, rosto no escuro (só o rosto conta)
+        emb = self.learnable()
+        for _ in range(400):
+            self.now += 0.25
+            face = FakeFace(100, 100)
+            self.detector.faces = [face]
+            self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+            self.engine.process(dark_face, self.now)
+        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertGreaterEqual(len(ana.night_prototypes), 1)
+        self.assertEqual(len(ana.prototypes), len(normal))
+        notes = [t for track in self.engine.tracker.tracks for t in track.passage.learn]
+        self.assertIn('aprendeu (pouca luz pelo rosto; cômodo: Luz normal)', notes)
+
+    def test_recognized_good_faces_build_the_persons_face_reference(self):
+        ana = self.gallery.by_name('Ana')
+        self.assertIsNone(ana.face_reference)
+        for _ in range(200):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.assertGreaterEqual(len(ana.face_light), 1)
+        self.assertAlmostEqual(ana.face_light[-1], float(FRAME.mean()), 0)
+
+    def test_passage_records_the_light_on_the_face(self):
+        stranger = random_person()
+        for _ in range(12):  # 3 s: duas notas de qualidade (uma a cada 2 s)
+            self.step(FakeFace(100, 100), sample_of(stranger))
+        self.now += 60
+        self.engine.process(FRAME, self.now)  # o rosto saiu de vista: vira passagem
+        self.detector.faces = []
+        for _ in range(4):
+            self.now += 0.25
+            self.engine.process(FRAME, self.now)
+        [passage] = self.engine.take_passages()
+        light = passage['luz_rosto']
+        self.assertEqual(light['brilho'], round(FRAME.mean()))
+        self.assertEqual((light['lados'], light['contraste']), (0.0, 0.0))  # imagem lisa
+        self.assertEqual((light['qualidade'], light['luz']), (0.5, 'Luz normal'))
+
+    def test_guided_capture_adds_samples_to_the_chosen_id(self):
+        weak, seen_here = self.guided_setup()
+        self.assertIn('Juntando amostras de Cleo', self.hub.start_guided(weak.id, self.now))
+        messages = []
+        for _ in range(130):  # 32 s
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
+            msg = self.hub.tick(self.now)
+            if msg:
+                messages.append(msg)
+        self.assertFalse(self.hub.guided.active)
+        self.assertIn('Cleo: +', messages[-1])
+        self.assertGreater(len(weak.prototypes), 1)
+        self.assertIsNone(self.hub.enrollment.candidate)  # não virou oferta de pessoa nova
+        self.now += 6
+        self.assertEqual(self.step(FakeFace(100, 100), sample_of(seen_here, 0.02)).title, 'Cleo')
+
+    def test_guided_capture_in_the_dark_goes_to_the_low_light_samples(self):
+        weak, seen_here = self.guided_setup()
+        day = list(weak.prototypes)
+        self.hub.start_guided(weak.id, self.now)
+        for _ in range(130):
+            self.now += 0.25
+            face = FakeFace(100, 100)
+            self.detector.faces = [face]
+            self.recognizer.embeddings = {float(face.landmarks[0][0]): sample_of(seen_here, 0.02)}
+            self.engine.process(DARK, self.now)
+            self.hub.tick(self.now)
+        self.assertGreaterEqual(len(weak.night_prototypes), 1)
+        self.assertEqual(len(weak.prototypes), len(day))  # as de luz normal ficam como estavam
+        self.assertTrue(all(any(p is d for d in day) for p in weak.prototypes))
+        self.assertIn('com pouca luz', self.hub.guided.status)
+
+    def test_learning_in_the_dark_never_replaces_normal_light_samples(self):
+        ana = self.gallery.by_name('Ana')
+        normal = list(ana.prototypes)
+        emb = self.learnable()
+        for _ in range(400):  # 100 s aprendendo no escuro
+            self.now += 0.25
+            face = FakeFace(100, 100)
+            self.detector.faces = [face]
+            self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+            self.engine.process(DARK, self.now)
+        self.assertGreaterEqual(len(ana.night_prototypes), 1)
+        self.assertEqual(len(ana.prototypes), len(normal))
+        self.assertGreater(self.engine.stats['night_frames'], 0)
+        self.assertIn('pouca_luz=', self.engine.stats_report(self.engine._stats_since + 61))
+
+    def test_room_light_changes_only_after_10_stable_seconds(self):
+        self.detector.faces = []
+        dim = np.zeros_like(FRAME)
+        dim[:] = (30, 50, 80)  # colorida, mas escura
+        def run(image, seconds):
+            for _ in range(int(seconds / 0.25)):
+                self.now += 0.25
+                self.engine.process(image, self.now)
+        run(DARK, 1)
+        self.assertEqual(self.engine.light, 'Infravermelho')  # a primeira luz vale na hora
+        run(FRAME, 3)
+        run(DARK, 1)  # tentou sair do infravermelho por 3 s e voltou: não conta
+        self.assertEqual(self.engine.light, 'Infravermelho')
+        run(FRAME, 9)
+        self.assertEqual(self.engine.light, 'Infravermelho')
+        run(FRAME, 2)
+        self.assertEqual(self.engine.light, 'Luz normal')
+        run(dim, 11)
+        self.assertEqual(self.engine.light, 'Pouca luz')
+
+    def test_minute_log_shows_the_bright_part_and_the_faces_brightness(self):
+        half_dark = np.zeros_like(FRAME)
+        half_dark[:] = (30, 42, 54)  # corredor apagado
+        half_dark[:, half_dark.shape[1] // 2:] = (144, 156, 168)  # sala clara
+        self.detector.faces = []
+        self.now += 0.25
+        self.engine.process(half_dark, self.now)
+        report = self.engine.stats_report(self.engine._stats_since + 61)
+        self.assertIn('brilho=97 ', report)  # a média mistura as duas metades
+        self.assertIn('brilho_claro=156 ', report)  # a parte clara, esteja onde estiver
+        self.assertIn('brilho_rosto=- ', report)  # sem rosto no minuto
+        face = FakeFace(100, 100)
+        self.detector.faces = [face]
+        self.recognizer.embeddings = {float(face.landmarks[0][0]): self.learnable()}
+        self.now += 0.25
+        self.engine.process(half_dark, self.now)
+        report = self.engine.stats_report(self.engine._stats_since + 61)
+        self.assertIn('brilho_rosto=42 ', report)  # o rosto está no corredor apagado
+
+    def test_brightness_around_100_does_not_flip_the_light(self):
+        self.detector.faces = []
+        def frame(brightness):
+            image = np.zeros_like(FRAME)
+            image[:] = (brightness - 12, brightness, brightness + 12)  # colorida, com esse brilho
+            return image
+        def run(brightness, seconds):
+            for _ in range(int(seconds / 0.25)):
+                self.now += 0.25
+                self.engine.process(frame(brightness), self.now)
+        run(110, 2)
+        self.assertEqual(self.engine.light, 'Luz normal')
+        for b in (99, 102, 98, 101, 97, 103) * 3:  # manhã oscilando em volta de 100, 15 s de cada lado
+            run(b, 15)
+            self.assertEqual(self.engine.light, 'Luz normal')
+            self.assertFalse(self.engine.night)  # amostras continuam no conjunto de luz normal
+        run(90, 11)  # escureceu de verdade
+        self.assertEqual(self.engine.light, 'Pouca luz')
+        for b in (99, 102, 98, 104):
+            run(b, 15)
+            self.assertEqual(self.engine.light, 'Pouca luz')
+        run(108, 11)
+        self.assertEqual(self.engine.light, 'Luz normal')
+
+    def test_with_a_day_reference_the_light_follows_the_bright_part(self):
+        self.detector.faces = []
+        self.engine.light_reference.days = {'2026-11-30': [150.0] * 60}  # parte clara de dia: 150
+        def frame(value):
+            image = np.zeros_like(FRAME)
+            image[:] = (value - 12, value, value + 12)  # colorida, uniforme: média = parte clara
+            return image
+        def run(value, seconds):
+            for _ in range(int(seconds / 0.25)):
+                self.now += 0.25
+                self.engine.process(frame(value), self.now)
+        run(100, 11)  # 67% da referência: com a média fixa (abaixo de 105) isso oscilava
+        self.assertEqual(self.engine.light, 'Luz normal')
+        run(135, 11)  # fim de tarde, ~90% da referência
+        self.assertEqual(self.engine.light, 'Luz normal')
+        run(85, 11)  # 57%: escureceu de verdade
+        self.assertEqual(self.engine.light, 'Pouca luz')
+        run(100, 11)  # 67%: no meio da faixa, fica como estava
+        self.assertEqual(self.engine.light, 'Pouca luz')
+        run(110, 11)  # 73%
+        self.assertEqual(self.engine.light, 'Luz normal')
+
+    def test_the_minute_log_feeds_the_day_reference_without_infrared(self):
+        self.detector.faces = []
+        self.assertIsNone(self.engine.light_reference.value)
+        for minute in range(31):
+            for _ in range(4):
+                self.now += 0.25
+                self.engine.process(FRAME, self.now)
+                self.engine.process(DARK, self.now)  # infravermelho: fica fora da referência
+            report = self.engine.stats_report(self.engine._stats_since + 61)
+        self.assertAlmostEqual(self.engine.light_reference.value, float(np.percentile(FRAME.mean(axis=2), 75)), 0)
+        self.assertIn('referencia=', report)
+
+    def test_guided_capture_ignores_frames_with_two_faces(self):
+        weak, seen_here = self.guided_setup()
+        self.hub.start_guided(weak.id, self.now)
+        stranger = random_person()
+        for _ in range(130):
+            self.now += 0.25
+            faces = [FakeFace(100, 100), FakeFace(400, 100)]
+            self.detector.faces = faces
+            self.recognizer.embeddings = {float(faces[0].landmarks[0][0]): sample_of(seen_here, 0.02),
+                                          float(faces[1].landmarks[0][0]): sample_of(stranger, 0.02)}
+            self.engine.process(FRAME, self.now)
+            self.hub.tick(self.now)
+        self.assertEqual(len(weak.prototypes), 1)
+        self.assertIn('nada guardado', self.hub.guided.status)
+
+    def test_guided_capture_ignores_another_known_person(self):
+        weak, _seen_here = self.guided_setup()
+        self.hub.start_guided(weak.id, self.now)
+        for _ in range(130):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+            self.hub.tick(self.now)
+        self.assertEqual(len(weak.prototypes), 1)
+
+    def test_guided_capture_needs_an_id(self):
+        self.assertIn('Escolha um ID', self.hub.start_guided('', self.now))
+
+    def test_guided_capture_can_be_cancelled(self):
+        weak, seen_here = self.guided_setup()
+        self.hub.start_guided(weak.id, self.now)
+        for _ in range(20):
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
+            self.hub.tick(self.now)
+        self.assertIn('rostos descartados, nada guardado', self.hub.cancel_guided())
+        self.assertFalse(self.hub.guided.active)
+        self.assertEqual(len(weak.prototypes), 1)
+        self.assertIn('Nenhum', self.hub.cancel_guided())
+
+    def test_guided_capture_can_be_stopped_keeping_what_was_collected(self):
+        weak, seen_here = self.guided_setup()
+        self.hub.start_guided(weak.id, self.now)
+        for _ in range(20):  # 5 s de 30 (40 amostras encerrariam sozinho)
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
+            self.hub.tick(self.now)
+        self.assertTrue(self.hub.guided.active)
+        self.assertIn('Cleo: +', self.hub.stop_guided())
+        self.assertFalse(self.hub.guided.active)
+        self.assertGreater(len(weak.prototypes), 1)
+        self.assertIn('Nenhum', self.hub.stop_guided())
+
+    def test_guided_capture_counts_down_every_second(self):
+        weak, _seen_here = self.guided_setup()
+        self.hub.start_guided(weak.id, self.now)
+        self.assertIn('faltam 30 s', self.hub.tick(self.now))
+        self.assertIn('faltam 29 s', self.hub.tick(self.now + 1))
+        self.assertIn('faltam 28 s', self.hub.tick(self.now + 2))
+
+    def test_guided_capture_uses_the_chosen_duration(self):
+        weak, seen_here = self.guided_setup()
+        self.hub.guided.set_duration(10)
+        self.assertIn('por 10 s', self.hub.start_guided(weak.id, self.now))
+        for _ in range(44):  # 11 s
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
+            self.hub.tick(self.now)
+        self.assertFalse(self.hub.guided.active)
+        self.assertIn('Cleo: +', self.hub.guided.status)
+        self.hub.guided.set_duration(999)
+        self.assertEqual(self.hub.guided.duration, 180)
+
+
+class EconomyTest(unittest.TestCase):
+    """Pessoa já reconhecida: reconhecimento só a cada 2 s e detecção calma sem movimento."""
+
+    setUp = EngineTest.setUp
+    tearDown = EngineTest.tearDown
+    leave = EngineTest.leave
+
+    def settings(self):
+        return Settings()  # recheck_interval=2, steady_interval=1
+
+    moving = False  # alterna a imagem a cada quadro: alguém se mexendo (detecção em todo quadro)
+
+    def frame(self, faces_embs, seconds=0.25, image=None):
+        """Um quadro com esses (rosto, embedding); devolve o resultado do motor."""
+        if image is None:
+            image = FRAME if not self.moving or self.engine.stats['frames'] % 2 else MOVED
+        self.now += seconds
+        self.detector.faces = [f for f, _ in faces_embs]
+        self.recognizer.embeddings = {float(f.landmarks[0][0]): e for f, e in faces_embs}
+        return self.engine.process(image, self.now)
+
+    def recognitions(self):
+        return self.engine.stats['faces']
+
+    def test_recognized_person_is_rechecked_every_2_seconds(self):
+        self.moving, ana = True, FakeFace(100, 100)
+        self.frame([(ana, sample_of(self.ana))])
+        self.assertEqual(self.recognitions(), 1)
+        for _ in range(7):  # 1,75 s: só acompanha
+            [view] = self.frame([(ana, sample_of(self.ana))]).faces
+            self.assertEqual((view.title, view.known), ('Ana', True))
+        self.assertEqual(self.recognitions(), 1)
+        self.assertEqual(self.engine.stats['followed'], 7)
+        self.frame([(ana, sample_of(self.ana))])  # 2 s: confere de novo
+        self.assertEqual(self.recognitions(), 2)
+        self.assertEqual(self.engine.presence.update(self.now).text, 'Ana')
+
+    def test_followed_frames_count_in_the_passage(self):
+        ana = FakeFace(100, 100)
+        for _ in range(6):
+            self.frame([(ana, sample_of(self.ana))])
+        [passage] = self.leave()
+        self.assertEqual((passage['resultado'], passage['quadros']), ('Ana', 6))
+
+    def test_new_person_beside_a_recognized_one_is_recognized_at_once(self):
+        ana, bia = FakeFace(100, 100), FakeFace(400, 100)
+        self.frame([(ana, sample_of(self.ana))])
+        result = self.frame([(ana, sample_of(self.ana)), (bia, sample_of(self.bia))])
+        self.assertEqual(sorted(v.title for v in result.faces), ['Ana', 'Bia'])
+        self.assertEqual(self.recognitions(), 2)  # Ana acompanhada, Bia reconhecida
+
+    def test_stranger_in_front_of_a_recognized_person_is_recognized_at_once(self):
+        self.frame([(FakeFace(100, 100), sample_of(self.ana))])
+        # outra pessoa no mesmo lugar, mais perto da câmera (rosto bem maior)
+        [view] = self.frame([(FakeFace(90, 90, 180), random_person())]).faces
+        self.assertNotEqual(view.title, 'Ana')
+        self.assertFalse(view.known)
+
+    def test_stranger_taking_the_same_place_is_caught_at_the_next_check(self):
+        self.moving = True
+        self.frame([(FakeFace(100, 100), sample_of(self.ana))])
+        stranger, titles = random_person(), []
+        for _ in range(8):  # mesmo lugar e mesmo tamanho: herda o nome até a próxima conferência
+            titles.append(self.frame([(FakeFace(104, 100), stranger)]).faces[0].title)
+        self.assertEqual(titles[0], 'Ana')
+        self.assertNotEqual(titles[-1], 'Ana')
+
+    def test_detection_slows_down_with_everyone_recognized_and_nothing_moving(self):
+        ana = FakeFace(100, 100)
+        for _ in range(12):  # 3 s: o primeiro quadro conta como movimento
+            self.frame([(ana, sample_of(self.ana))])
+        before = self.engine.stats['detections']
+        for _ in range(16):  # 4 s parados: uma detecção por segundo
+            self.frame([(ana, sample_of(self.ana))])
+        self.assertEqual(self.engine.stats['detections'] - before, 4)
+        self.assertEqual(self.engine.presence.update(self.now).text, 'Ana')
+        self.assertTrue(self.frame([(ana, sample_of(self.ana))], image=MOVED).detected)  # mexeu: na hora
+        self.assertTrue(self.frame([(ana, sample_of(self.ana))]).detected)
+
+    def test_unrecognized_face_keeps_detection_fast(self):
+        stranger = FakeFace(100, 100)
+        for _ in range(12):
+            self.frame([(stranger, random_person())])
+        before = self.engine.stats['detections']
+        for _ in range(8):
+            self.frame([(stranger, random_person())])
+        self.assertEqual(self.engine.stats['detections'] - before, 8)
+
+
+class TwoRoomsTest(unittest.TestCase):
+    """Duas câmeras com a galeria e o cadastro em comum."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        directory = Path(self.tmp.name)
+        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.ana = random_person()
+        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
+        settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Escritório', 'b', 'o')])
+        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality())
+        self.sala, self.escritorio = self.hub.engines
+        self.now = 1000.0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def step(self, engine, emb, seconds=0.25):
+        self.now += seconds
+        face = FakeFace(100, 100)
+        self.detector.faces = [face]
+        self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+        view = engine.process(FRAME, self.now).faces[0]
+        self.hub.tick()
+        return view
+
+    def test_presence_is_per_room(self):
+        self.step(self.escritorio, sample_of(self.ana))
+        self.assertEqual(self.escritorio.presence.update(self.now).text, 'Ana')
+        self.assertEqual(self.sala.presence.update(self.now).text, 'Ninguém')
+
+    def test_new_person_seen_in_one_room_is_enrolled_once_for_all(self):
+        bia = random_person()
+        for _ in range(16):  # 4 s no escritório: abre a oferta
+            self.step(self.escritorio, sample_of(bia))
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+        self.assertEqual(self.escritorio.presence.update(self.now).text, 'Desconhecido')
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
+        self.assertTrue(self.hub.enroll('Bia'), self.hub.enrollment.status)
+        self.assertEqual(self.escritorio.presence.update(self.now).text, 'Bia')
+        self.now += 30  # Bia sai do escritório e entra na sala: já é conhecida lá
+        self.assertEqual(self.step(self.sala, sample_of(bia)).title, 'Bia')
+
+    def test_track_numbers_are_unique_between_rooms(self):
+        self.step(self.sala, random_person())
+        self.step(self.escritorio, random_person())
+        ids = [t.id for e in self.hub.engines for t in e.tracker.tracks]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_known_person_in_another_room_does_not_cancel(self):
+        dark_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.3)
+        for _ in range(20):
+            self.step(self.escritorio, dark_ana)
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+        self.step(self.sala, sample_of(self.ana))
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+
+    def test_lookalike_arriving_in_another_room_later_cancels(self):
+        dark_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.3)
+        for _ in range(20):
+            self.step(self.escritorio, dark_ana)
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
+        self.now += 60
+        self.step(self.sala, sample_of(self.ana))
+        self.assertIsNone(self.hub.enrollment.candidate)
+        self.assertEqual([i for i in self.gallery.identities if i.name is None], [])
+
+    def test_guided_capture_only_watches_the_chosen_camera(self):
+        cleo = self.gallery.enroll([random_person()], 'Cleo')
+        stranger = random_person()  # sozinho no escritório, antes da Cleo aparecer na sala
+        seen_here = with_similarity(cleo.prototypes[0], 0.3)
+        def frame(engine, emb):
+            self.now += 0.25
+            face = FakeFace(100, 100)
+            self.detector.faces = [face]
+            self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
+            engine.process(FRAME, self.now)
+            self.hub.tick(self.now)
+        self.assertIn('na Sala', self.hub.start_guided(cleo.id, self.now, room='Sala'))
+        for _ in range(8):
+            frame(self.escritorio, sample_of(stranger, 0.02))
+        self.assertTrue(self.hub.guided.active)
+        self.assertEqual(self.hub.guided.capture.samples, [])
+        for _ in range(130):
+            frame(self.sala, sample_of(seen_here, 0.02))
+        self.assertIn('Cleo: +', self.hub.guided.status)
+        self.assertTrue(all(float(normalize(p) @ normalize(stranger)) < 0.5 for p in cleo.prototypes))
+
+    def test_guided_capture_refuses_an_unknown_camera(self):
+        self.assertIn('não existe', self.hub.start_guided(self.gallery.by_name('Ana').id, self.now, room='Cozinha'))
+        self.assertFalse(self.hub.guided.active)
+
+    def test_rename_reaches_every_room(self):
+        self.step(self.sala, sample_of(self.ana))
+        self.step(self.escritorio, sample_of(self.ana))
+        ana = self.gallery.by_name('Ana')
+        self.assertIn('agora se chama', self.hub.rename(ana.id, 'Ana Paula'))
+        self.assertEqual(self.sala.presence.update(self.now).text, 'Ana Paula')
+        self.assertEqual(self.escritorio.presence.update(self.now).text, 'Ana Paula')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,154 @@
+"""Acompanhamento de rostos entre quadros (uma trilha por rosto).
+
+A trilha junta os últimos quadros da mesma pessoa: a média deles cancela o ruído de um
+quadro ruim, e o nome reconhecido continua valendo por alguns segundos em quadros ruins.
+"""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .gallery import normalize
+from .passages import PassageLog
+
+TRACK_VALIDITY = 2.0  # s sem ver o rosto até a trilha ser considerada outra pessoa
+TRACK_FORGET = 5.0  # s sem ver o rosto até a trilha ser descartada
+FRAMES_AVERAGE = 8  # últimos quadros usados na média do reconhecimento
+# Rosto bom (de frente, nítido) muito diferente da média da trilha é OUTRA pessoa no mesmo
+# lugar (ex.: duas pessoas se cruzando). A mesma pessoa, de frente, fica bem acima disso.
+MIN_SIM_SAME_TRACK = 0.3
+# números de trilha únicos entre todas as câmeras (o cadastro compartilhado guarda esses números)
+_TRACK_IDS = itertools.count(1)
+
+
+@dataclass
+class Track:
+    id: int
+    box: tuple[float, float, float, float]
+    seen: float
+    created: float
+    name: str | None = None  # nome reconhecido (herdado por alguns segundos em quadros ruins)
+    named_at: float = 0.0
+    embs: list = field(default_factory=list)  # últimos quadros (média do reconhecimento)
+    good_embs: list = field(default_factory=list)  # últimos quadros bons (média do aprendizado)
+    good_brights: list = field(default_factory=list)  # brilho do rosto nesses quadros bons
+    samples: list = field(default_factory=list)  # amostras de pessoa nova (desconhecida)
+    learned_at: float = 0.0
+    photo: bytes | None = None  # melhor rosto da pessoa nova nesta trilha
+    photo_score: float = 0.0
+    passage: PassageLog = field(default_factory=PassageLog)  # o que aconteceu nesta trilha (histórico)
+    quality_at: float = 0.0  # última nota de qualidade do rosto (registro da luz no rosto)
+    ignored: bool = False  # rosto sempre ruim e sem semelhança com ninguém (ex.: um bicho): fica de fora
+    checked_at: float = 0.0  # última vez que o rosto ignorado foi reconhecido de novo, para conferir
+    # última conferência que reconheceu a pessoa com certeza (0 = a última não reconheceu)
+    confirmed_at: float = 0.0
+    confirmed_id: str | None = None  # ID reconhecido nessa conferência
+    confirmed_sim: float = 0.0
+
+    def add_embedding(self, emb: np.ndarray, good: bool, brightness: float | None = None) -> None:
+        self.embs = (self.embs + [emb])[-FRAMES_AVERAGE:]
+        if good:
+            self.good_embs = (self.good_embs + [emb])[-FRAMES_AVERAGE:]
+            if brightness is not None:
+                self.good_brights = (self.good_brights + [brightness])[-FRAMES_AVERAGE:]
+
+    def mean_embedding(self) -> np.ndarray | None:
+        return normalize(np.mean(self.embs, axis=0)) if self.embs else None
+
+    def mean_good_embedding(self) -> np.ndarray | None:
+        return normalize(np.mean(self.good_embs, axis=0)) if self.good_embs else None
+
+
+def box_of(face) -> tuple[float, float, float, float]:
+    x1, y1, x2, y2 = (float(v) for v in face.bbox[:4])
+    return x1, y1, x2, y2
+
+
+def same_place(a, b) -> bool:
+    """Mesmo rosto em quadros seguidos: caixas que se sobrepõem ou centros próximos."""
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ix = max(0.0, min(ax2, bx2) - max(ax1, bx1))
+    iy = max(0.0, min(ay2, by2) - max(ay1, by1))
+    inter = ix * iy
+    union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
+    if union > 0 and inter / union >= 0.2:
+        return True
+    return _center_distance(a, b) < 1.2 * max(ax2 - ax1, ay2 - ay1, bx2 - bx1, by2 - by1)
+
+
+def _center_distance(a, b) -> float:
+    return float(np.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2))
+
+
+class Tracker:
+    def __init__(self) -> None:
+        self.tracks: list[Track] = []
+        self._used: set[int] = set()
+
+    def begin_frame(self, now: float) -> list[Track]:
+        """Descarta as trilhas que saíram de vista e as devolve (viram passagens no histórico)."""
+        gone = [t for t in self.tracks if now - t.seen >= TRACK_FORGET]
+        self.tracks = [t for t in self.tracks if now - t.seen < TRACK_FORGET]
+        self._used = set()
+        return gone
+
+    def ignored_at(self, face, now: float) -> Track | None:
+        """Trilha ignorada no lugar deste rosto, se houver (sem calcular o reconhecimento)."""
+        box = box_of(face)
+        return next((t for t in self.tracks if t.ignored and t.id not in self._used
+                     and now - t.seen < TRACK_VALIDITY and same_place(t.box, box)), None)
+
+    def confirmed_at(self, face, now: float, recheck: float) -> Track | None:
+        """Trilha reconhecida com certeza há menos de `recheck` s no lugar deste rosto, se houver.
+
+        Só vale com uma trilha só por perto e rosto de tamanho parecido: outra pessoa passando
+        na frente (mais perto ou mais longe da câmera) é reconhecida na hora.
+        """
+        box = box_of(face)
+        nearby = [t for t in self.tracks if t.id not in self._used and now - t.seen < TRACK_VALIDITY
+                  and same_place(t.box, box)]
+        if len(nearby) != 1:
+            return None
+        track = nearby[0]
+        if not track.confirmed_at or now - track.confirmed_at >= recheck:
+            return None
+        side, track_side = box[2] - box[0], track.box[2] - track.box[0]
+        if not 0.75 <= side / max(track_side, 1.0) <= 1.33:
+            return None
+        return track
+
+    def touch(self, track: Track, face, now: float) -> None:
+        """O rosto da trilha foi visto de novo neste quadro (sem reconhecimento)."""
+        track.box, track.seen = box_of(face), now
+        self._used.add(track.id)
+
+    def assign(self, face, emb: np.ndarray, reliable: bool, now: float) -> Track:
+        """Trilha deste rosto: a do mesmo lugar ou uma nova.
+
+        Com rosto confiável (de frente, nítido), a trilha também precisa ser parecida com o
+        rosto; senão é outra pessoa que passou pelo mesmo lugar e ganha trilha nova (não herda
+        o nome de quem estava ali). Com rosto ruim, vale só a posição, como antes.
+        """
+        box = box_of(face)
+        nearby = [
+            t for t in self.tracks
+            if t.id not in self._used and now - t.seen < TRACK_VALIDITY and same_place(t.box, box)
+        ]
+        track = None
+        if nearby and reliable:
+            scored = [(float(t.mean_embedding() @ emb), t) for t in nearby if t.embs]
+            best = max(scored, key=lambda s: s[0], default=None)
+            if best is not None and best[0] >= MIN_SIM_SAME_TRACK:
+                track = best[1]
+        elif nearby:
+            track = min(nearby, key=lambda t: _center_distance(t.box, box))
+        if track is None:
+            track = Track(id=next(_TRACK_IDS), box=box, seen=now, created=now)
+            self.tracks.append(track)
+        track.box, track.seen = box, now
+        self._used.add(track.id)
+        return track

@@ -1,0 +1,43 @@
+configuration:
+  cameras:
+    name: Câmeras
+    description: 'Uma por cômodo. room: nome do cômodo ("Sala"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada cômodo vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos.'
+  names:
+    name: Renomear IDs (opcional)
+    description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. O mais fácil é renomear na aba Gerenciamento (botão "Renomear ID").
+  threshold:
+    name: Limiar de reconhecimento
+    description: Similaridade mínima (0,2 a 0,9) para considerar que é a mesma pessoa. Maior = mais rigoroso.
+  margin:
+    name: Margem entre pessoas
+    description: Quanto a semelhança com a melhor pessoa precisa superar a segunda para dar o nome. Na dúvida, mostra "Incerto".
+  learn_threshold:
+    name: Limiar para aprender
+    description: Só guarda uma amostra nova da pessoa quando a semelhança passa deste valor (evita misturar pessoas).
+  learn_min_quality:
+    name: Qualidade mínima para aprender
+    description: Nota mínima do rosto (0 a 1, modelo eDifFIQA) para guardar amostra nova. Rosto pequeno, longe da câmera, tem nota baixa; 0,35 aceita esses rostos sem aceitar quadros ruins.
+  presence_timeout:
+    name: Tempo de presença (segundos)
+    description: Por quanto tempo a pessoa continua "na sala" depois da última vez que o rosto foi visto.
+  fps:
+    name: Quadros por segundo
+    description: Quantos quadros analisar por segundo quando há alguém na sala.
+  threads:
+    name: Núcleos de CPU
+    description: Quantos núcleos cada modelo pode usar.
+  min_enroll_face_size:
+    name: Tamanho mínimo da pessoa nova (px)
+    description: Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.
+  motion_sensitivity:
+    name: Sensibilidade a movimento
+    description: Fração da imagem que precisa mudar para analisar na hora com a sala vazia. Alto ignora luzes piscando.
+  idle_interval:
+    name: Intervalo com a sala vazia (segundos)
+    description: Com ninguém na sala, procura rostos uma vez a cada este intervalo.
+  export_gallery:
+    name: Exportar galeria para o /share
+    description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. Deixe desligado no uso normal.
+  delete_ids:
+    name: Apagar IDs
+    description: Um ID por linha (FACE-XXXXXXXX). Ao iniciar, o App apaga esses IDs da galeria, com amostras e foto. Não tem volta; depois de apagar, pode esvaziar a lista.

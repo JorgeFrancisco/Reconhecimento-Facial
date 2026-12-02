@@ -1,0 +1,52 @@
+name: Reconhecimento Facial
+version: "0.25.4"
+slug: reconhecimento_facial
+description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada cômodo, sem gravar imagens
+url: https://github.com/yakhyo/uniface
+arch:
+  - amd64
+init: false
+startup: application
+boot: auto
+services:
+  - mqtt:need
+hassio_api: true
+map:
+  - share:rw
+options:
+  cameras:
+    - room: Sala
+      source: rtsp://172.30.32.1:8554/sala_ia
+  names: []
+  threshold: 0.5
+  margin: 0.06
+  learn_threshold: 0.6
+  learn_min_quality: 0.35
+  presence_timeout: 20
+  fps: 4
+  threads: 2
+  min_enroll_face_size: 30
+  motion_sensitivity: 0.04
+  idle_interval: 0.5
+  export_gallery: false
+  delete_ids: []
+schema:
+  cameras:
+    - room: str
+      source: str
+      article: list(a|o)?
+  names:
+    - str
+  threshold: float(0.2,0.9)
+  margin: float(0,0.5)
+  learn_threshold: float(0.3,0.95)
+  learn_min_quality: float(0,1)
+  presence_timeout: int(5,3600)
+  fps: float(0.5,15)
+  threads: int(1,4)
+  min_enroll_face_size: int(20,300)
+  motion_sensitivity: float(0,1)
+  idle_interval: float(0.2,10)
+  export_gallery: bool
+  delete_ids:
+    - str

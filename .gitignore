@@ -1,0 +1,12 @@
+# ambiente e cache
+.venv/
+__pycache__/
+*.pyc
+
+# dados locais: galeria de rostos, eventos e fotos (nunca versionar)
+data/
+
+# vetores de rosto (biométricos) usados para semear a galeria do App no servidor
+ha-app/reconhecimento_facial/galeria_inicial.json
+ha-app/reconhecimento_facial/galeria*.json
+ha-app/reconhecimento_facial/*gallery*.json

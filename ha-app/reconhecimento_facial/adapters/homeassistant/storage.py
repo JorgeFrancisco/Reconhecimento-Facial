@@ -1,0 +1,143 @@
+"""Arquivos do App no HA: caminhos, nomes antigos e cópia da galeria pelo /share."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+from facerec.log import log
+
+DATA = Path('/data')
+GALLERY = DATA / 'gallery.json'
+LEGACY_GALLERY = DATA / 'galeria.json'  # nome usado até a versão 0.6
+PHOTOS = DATA / 'photos'
+LEGACY_PHOTOS = DATA / 'fotos'
+APP_DIR = Path(__file__).resolve().parents[2]
+# galeria para semear uma instalação nova (não versionada; só existe se copiada para o servidor)
+INITIAL_GALLERIES = (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicial.json')
+SHARE = Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
+MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
+MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
+SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por cômodo)
+LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
+PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
+# galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
+RESTORE = SHARE / 'juntar_amostras.json'
+
+
+def load_switches() -> tuple[bool, set[str], set[str]]:
+    """(geral ligado, cômodos desligados, cômodos sem a foto do cadastro na lista), pelo slug.
+
+    Valem também depois de reiniciar o App.
+    """
+    try:
+        raw = json.loads(SWITCHES.read_text(encoding='utf-8'))
+        return (bool(raw.get('all_on', True)), {str(s) for s in raw.get('rooms_off', [])},
+                {str(s) for s in raw.get('photos_off', [])})
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True, set(), set()
+
+
+def save_switches(all_on: bool, rooms_off: set[str], photos_off: set[str]) -> None:
+    tmp = SWITCHES.with_name(SWITCHES.name + '.tmp')
+    tmp.write_text(json.dumps({'all_on': all_on, 'rooms_off': sorted(rooms_off), 'photos_off': sorted(photos_off)}),
+                   encoding='utf-8')
+    os.replace(tmp, SWITCHES)
+
+
+def load_prefs() -> dict:
+    try:
+        raw = json.loads(PREFS.read_text(encoding='utf-8'))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(prefs: dict) -> None:
+    tmp = PREFS.with_name(PREFS.name + '.tmp')
+    tmp.write_text(json.dumps(prefs), encoding='utf-8')
+    os.replace(tmp, PREFS)
+
+
+def load_light_days() -> dict:
+    try:
+        raw = json.loads(LIGHT.read_text(encoding='utf-8'))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_light_days(days: dict) -> None:
+    tmp = LIGHT.with_name(LIGHT.name + '.tmp')
+    tmp.write_text(json.dumps(days), encoding='utf-8')
+    os.replace(tmp, LIGHT)
+
+
+def migrate_photo_folder() -> None:
+    """Pasta de fotos com o nome antigo (fotos) -> nome novo (photos)."""
+    if LEGACY_PHOTOS.is_dir() and not PHOTOS.exists():
+        os.replace(LEGACY_PHOTOS, PHOTOS)
+        log('Pasta de fotos renomeada para o nome novo')
+
+
+def remove_migrated_gallery() -> None:
+    """Apaga a galeria antiga (galeria.json.migrada) depois que a nova já está em uso.
+
+    Chamada só depois de a galeria nova abrir sem problemas, e só apaga a antiga se ela foi
+    convertida há mais de uma hora (na própria conversão, ela fica como segurança).
+    """
+    migrated = LEGACY_GALLERY.with_name(LEGACY_GALLERY.name + '.migrada')
+    if migrated.exists() and GALLERY.exists() and time.time() - migrated.stat().st_mtime > MIGRATED_KEEP:
+        migrated.unlink()
+        log(f'Galeria antiga apagada ({migrated.name}): a galeria nova já está em uso')
+
+
+def import_from_share() -> None:
+    """Instalação nova (sem galeria) e cópia exportada no /share: traz a galeria e as fotos."""
+    if GALLERY.exists() or LEGACY_GALLERY.exists() or GALLERY.with_name(GALLERY.name + '.bak').exists():
+        return
+    source = next((p for p in (SHARE / GALLERY.name, SHARE / LEGACY_GALLERY.name) if p.exists()), None)
+    if source is None:
+        return
+    for photos in (SHARE / 'photos', SHARE / 'fotos'):
+        if photos.is_dir():
+            shutil.copytree(photos, PHOTOS, dirs_exist_ok=True)
+    shutil.copy2(source, DATA / source.name)  # por último: galeria presente = importação completa
+    log(f'Galeria e fotos importadas de {SHARE}. Apague essa pasta depois de conferir')
+
+
+def restore_samples_from_share(gallery) -> None:
+    """Junta aos IDs atuais as amostras de uma galeria antiga posta no /share (uma vez só).
+
+    Serve para devolver amostras perdidas (ex.: a do cadastro original). IDs que não existem
+    mais são ignorados: nada é criado. Depois de usado, o arquivo ganha o final ".juntado".
+    """
+    if not RESTORE.exists():
+        return
+    try:
+        items = json.loads(RESTORE.read_text(encoding='utf-8')).get('items', [])
+    except (OSError, ValueError, AttributeError) as e:
+        log(f'Arquivo {RESTORE} ignorado: {e}')
+        return
+    for item in items:
+        identity = next((i for i in gallery.identities if i.id == item.get('id')), None)
+        samples, night = item.get('prototypes') or [], item.get('night_prototypes') or []
+        if identity is None or not (samples or night):
+            log(f'{item.get("id")}: não existe mais na galeria, amostras não juntadas')
+            continue
+        kept = gallery.restore_samples(identity, samples, night)
+        log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
+            f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')
+    RESTORE.rename(RESTORE.with_name(RESTORE.name + '.juntado'))
+
+
+def export_to_share() -> None:
+    """Copia a galeria e as fotos para o /share (opção "export_gallery"), para outra instalação importar."""
+    SHARE.mkdir(parents=True, exist_ok=True)
+    if PHOTOS.is_dir():
+        shutil.copytree(PHOTOS, SHARE / 'photos', dirs_exist_ok=True)
+    shutil.copy2(GALLERY, SHARE / GALLERY.name)
+    log(f'Galeria e fotos exportadas para {SHARE}. Desligue a opção "Exportar galeria" depois da troca')

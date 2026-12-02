@@ -1,0 +1,459 @@
+# Changelog
+
+## 0.25.4
+
+- Completa a 0.25.3: logo ao ligar, quando ainda não tinha ID escolhido, o App publicava uma escolha
+  vazia e apagava a que o HA guardava antes de conseguir lê-la. Agora só limpa a escolha quando o ID
+  escolhido sai da galeria.
+
+## 0.25.3
+
+- Depois de reiniciar, o App volta a usar o ID que a lista *ID para editar* continua mostrando no HA.
+  Antes, a escolha ficava só na memória: depois de uma atualização, a lista mostrava o ID, mas Juntar
+  amostras e Renomear respondiam "Escolha um ID na lista", e era preciso escolher outro ID e voltar.
+  Um ID que não existe mais na galeria não é usado.
+
+## 0.25.2
+
+- Nomes dos botões do Juntar amostras iguais aos do painel: *Parar e guardar amostras* e *Cancelar e
+  descartar amostras*. Os `entity_id` sugeridos, que só valem para entidade nova, ficam sem o "e":
+  `button.reconhecimento_facial_parar_guardar_amostras` e
+  `button.reconhecimento_facial_cancelar_descartar_amostras`.
+
+## 0.25.1
+
+- Juntar amostras ganhou o botão *Parar e guardar Juntar amostras*: termina antes do tempo e guarda o que
+  já foi juntado. O *Cancelar Juntar amostras* continua descartando tudo, e agora diz quantos rostos
+  jogou fora. Antes só existia o Cancelar, e quem queria só encurtar o tempo perdia as amostras.
+- A contagem do Juntar amostras desce de segundo em segundo ("faltam 43 s"), em vez de 5 em 5.
+
+## 0.25.0
+
+- A amostra aprendida vai para *luz normal* ou *pouca luz* pela luz no **rosto**, e não mais pelo
+  cômodo inteiro:
+  - no infravermelho, continua sempre *pouca luz*;
+  - com cor, é *pouca luz* quando o brilho do rosto fica abaixo de 60% do brilho típico do rosto
+    da própria pessoa com boa luz. A referência é de cada pessoa, então o tom de pele não conta;
+  - a referência de cada pessoa é aprendida sozinha: brilho do rosto nos quadros bons em que ela foi
+    reconhecida, com cor (os 300 mais recentes, valor que só 25% passam). Fica na galeria;
+  - enquanto a pessoa não tem 30 quadros guardados, e para pessoa nova ou visitante, vale a luz do
+    cômodo, como antes.
+- O Juntar amostras usa a mesma regra.
+- Para comparar as duas ideias, o log mostra em cada passagem a luz do cômodo e a luz pelo rosto
+  (`pelo_rosto`), e cada amostra aprendida diz como foi decidida (ex.: `aprendeu (pouca luz pelo
+  rosto; cômodo: Luz normal)`).
+- A diferença entre os lados do rosto passa a ser medida só nos quadros com o rosto de frente. De
+  lado, um dos lados quase não aparece, e a medida mostrava o ângulo, não a luz. Cada passagem diz
+  quantos quadros estavam de frente (`de_frente`).
+
+## 0.24.0
+
+- Cada passagem registra a luz no próprio rosto, sem mudar o comportamento ainda. O campo `luz_rosto`
+  no sensor de passagens e o fim da linha no log trazem:
+  - `brilho`: média dentro do rosto;
+  - `lados`: diferença entre o lado esquerdo e o direito (divididos pelo nariz), como fração do
+    brilho. Luz de um lado só, como a de um monitor, dá valor alto;
+  - `contraste`: desvio padrão sobre o brilho;
+  - `qualidade`: nota eDifFIQA, no máximo uma a cada 2 s por rosto (~15 ms cada);
+  - `luz`: a luz do cômodo na maior parte da passagem.
+- Os dois relativos (`lados` e `contraste`) não dependem do tom de pele. A ideia é separar as amostras
+  pela luz no rosto, e não no cômodo inteiro: na manhã de 02/12, com o amanhecer e os monitores, o
+  cômodo parecia claro (87% da referência) e o rosto também (138 a 165), mas o reconhecimento caiu
+  para 52%. O infravermelho continua sendo decidido pela imagem inteira (sem cor).
+
+## 0.23.1
+
+- Referência de luz: o pico de cada dia passa a ser o valor que só 25% dos minutos com cor passam
+  (antes 10%). A câmera que segue o movimento pode passar 1 ou 2 horas virada para a janela ou a
+  varanda com sol, e isso inflava o pico, deixando o cômodo normal com cara de escuro. A noite
+  continua fora. Simulado com o dia 01/12: Sala 181 (antes 184), Escritório 144 (antes 148), e
+  nenhum minuto de pouca luz entre 9h e 18h nas duas. Os limites de 60% e 70% ficam iguais.
+
+## 0.23.0
+
+- Pouca luz com limite dinâmico, aprendido por câmera:
+  - Cada câmera guarda a parte clara do quadro (`brilho_claro`) de cada minuto com cor.
+  - O pico de cada dia é o valor que só 10% dos minutos passam. A referência de dia é a mediana
+    dos picos dos últimos 5 dias: um dia de sol forte ou muito nublado sozinho não muda a régua.
+  - Passa para *Pouca luz* abaixo de 60% da referência e volta para *Luz normal* acima de 70%.
+    O infravermelho continua sendo detectado pela falta de cor.
+- Antes valia a média do quadro entre 95 e 105, a mesma para todas as câmeras. No Escritório a
+  média fica entre 100 e 109 o dia inteiro, e o sensor alternava a cada poucos minutos.
+- A referência fica em /data/light_reference.json e vale depois de reiniciar. Enquanto nenhum dia
+  tem 30 minutos medidos, vale a regra antiga. O log de minuto mostra a `referencia`.
+
+## 0.22.0
+
+- Juntar amostras (cadastro guiado) ganhou três controles no HA:
+  - *Tempo do Juntar amostras*: de 10 a 180 s (padrão 30). O teto de amostras cresce junto com
+    o tempo. Fica salvo entre reinícios.
+  - *Câmera do Juntar amostras*: só a câmera escolhida conta. Antes valia a primeira câmera em
+    que aparecesse um rosto sozinho, e uma pessoa desconhecida em outro cômodo podia entrar no
+    lugar de quem está sendo cadastrado. Também fica salva.
+  - *Cancelar Juntar amostras*: para na hora e descarta o que foi juntado.
+
+## 0.21.2
+
+- O log de cada minuto mostra mais duas medidas de luz, sem mudar o comportamento ainda:
+  `brilho_claro` (o brilho que só os 25% de pixels mais claros passam, estejam onde estiverem) e
+  `brilho_rosto` (brilho médio dentro dos rostos analisados; `-` sem rosto no minuto). A média do
+  quadro inteiro mistura partes com luz diferente: na Sala, com o corredor apagado ocupando metade
+  da imagem, ela dava ~94 (pouca luz) com o resto da sala bem clara (~156). Os valores de dia e de
+  noite vão servir para trocar a média por essas medidas.
+
+## 0.21.1
+
+- Pouca luz com histerese: passa para *Pouca luz* só com brilho abaixo de 95 e volta para *Luz
+  normal* só acima de 105; no meio, fica como estava. Com a luz da manhã o Escritório ficava em
+  volta de 100 (98 a 103) e o sensor de luz trocava a cada poucos segundos; as amostras também
+  alternavam de conjunto.
+
+## 0.21.0
+
+- Cômodos com o mesmo identificador no HA são recusados. O nome do cômodo vira o identificador
+  das entidades (sem acentos, `_` no lugar de espaço e pontuação), e nomes diferentes podiam dar
+  o mesmo: "Sala 1" e "Sala-1", "Escritório" e "Escritorio", ou "Sala Luz" junto com "Sala"
+  (entidade "Luz na Sala"). As entidades de um cômodo sumiam ou se misturavam com as do outro, e
+  os comandos só valiam para o primeiro. Agora o cômodo que colidiria (ou sem letras ou números
+  latinos) é ignorado, com o motivo no log; os demais funcionam normalmente.
+- Nomes ficam sempre em uma linha: quebra de linha, tabulação e outros caracteres de controle
+  viram espaço no cadastro, no Renomear, na opção "Renomear IDs" e ao ler a galeria.
+- Programa do computador: o `eventos.csv` é escrito com o módulo csv. Um nome com `;`, aspas ou
+  quebra de linha sai entre aspas e não desloca mais as colunas; as linhas comuns não mudam.
+- O log não derruba mais o programa quando o console não consegue mostrar algum caractere de um
+  nome (ex.: emoji no console do Windows): o caractere vira "?" só no log.
+
+## 0.20.3
+
+- O sensor *Passagens* não fica mais indisponível quando o App reinicia (atualização, troca de
+  opção): a última passagem continua valendo. Antes, cada reinício gerava no histórico uma linha
+  repetida ("Indisponível -> última passagem"), que parecia uma passagem nova.
+
+## 0.20.2
+
+- Lista só com nome e ID (foto do cadastro e malha desligadas) em faixas baixas, com a cor da
+  pessoa numa barra à esquerda: ocupa menos da metade da altura de antes, com o texto do mesmo
+  tamanho.
+
+## 0.20.1
+
+- Com a foto do cadastro desligada (e a malha desligada), a lista ficava mais estreita e o cartão
+  do HA a ampliava: nome e ID apareciam enormes. Agora o nome e o ID ocupam o lugar da foto e a
+  lista mantém o mesmo tamanho de antes.
+
+## 0.20.0
+
+- Interruptor **Foto do cadastro** em cada cômodo (`switch.foto_do_cadastro_sala`, ligado por
+  padrão). Desligado, a lista de quem está no cômodo mostra só nome e ID, sem a foto do
+  cadastro. Não muda a malha: com a malha ligada, a primeira coluna mostra só o rosto ao vivo de
+  quem está na imagem (vazia para quem está fora de vista). A escolha fica salva entre reinícios.
+
+## 0.19.0
+
+- Sensor **Luz na Sala** / **Luz no Escritório** (um por cômodo): *Luz normal*, *Pouca luz*
+  (imagem colorida, mas escura) ou *Infravermelho* (imagem sem cor). Só muda depois de 10 s com a
+  mesma luz (tentativas rápidas da câmera de sair do infravermelho não contam); o histórico do HA
+  guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho. Com o
+  reconhecimento desligado, o sensor fica *Desligado*.
+
+## 0.18.3
+
+- O conjunto "baixa luz" passa a se chamar **pouca luz** nos textos (resultado do Juntar
+  amostras, log e documentação). No log de cada minuto, `baixa_luz=` virou `pouca_luz=`.
+- A lista de cadastrados (sensor *Pessoas cadastradas*) informa as amostras de cada conjunto
+  (`amostras_luz_normal` e `amostras_pouca_luz`), para o painel mostrar uma coluna para cada.
+
+## 0.18.2
+
+- O andamento e o resultado do *Juntar amostras do ID* (cadastro guiado) têm um sensor próprio,
+  *Juntar amostras - resultado* (`sensor.reconhecimento_facial_juntar_amostras_resultado`). Antes
+  apareciam no mesmo sensor do Renomear (*Edição de nomes*), e um resultado apagava o outro.
+
+## 0.18.1
+
+- Baixa luz passa a valer para imagem com brilho médio abaixo de 100 (antes 85). O Escritório só
+  com a luz dos monitores (brilho 85 a 96) era tratado como luz normal, mas ali o rosto escuro e
+  iluminado de lado não era reconhecido com certeza. O Escritório com a luz acesa (~113) continua
+  sendo luz normal.
+
+## 0.18.0
+
+- Amostras em dois conjuntos, cada um com até 30 por pessoa: **luz normal** e **baixa luz**
+  (imagem escura ou câmera no infravermelho). Para o reconhecimento, a mesma pessoa no escuro é
+  quase outra pessoa; agora as amostras de uma luz nunca tiram o lugar das da outra. O
+  aprendizado, o cadastro guiado e o cadastro de pessoa nova guardam cada amostra no conjunto
+  da luz em que ela foi vista; o reconhecimento compara com os dois.
+- Cheio um conjunto, sai a amostra mais parecida com outra que fica, e não a mais antiga. A
+  amostra do cadastro original nunca sai. Antes, um cadastro guiado no escuro apagava as
+  amostras mais antigas, inclusive a do cadastro.
+- Amostras perdidas podem voltar de um backup: a galeria antiga posta em
+  `/share/reconhecimento_facial/juntar_amostras.json` é juntada aos IDs atuais na próxima vez
+  que o App inicia (uma vez só; o arquivo ganha o final `.juntado`). As atuais que não se
+  parecem com nenhuma do backup passam para o conjunto de baixa luz.
+- O resumo de cada minuto no log mostra a cor e o brilho médio da imagem e quantos quadros
+  foram de baixa luz (`cor=`, `brilho=`, `baixa_luz=`). A lista de cadastrados no painel conta
+  as amostras de baixa luz à parte.
+
+## 0.17.0
+
+- Menos processamento com alguém parado na frente da câmera (ex.: trabalhando no Escritório):
+  - quem já foi reconhecido com certeza só é reconhecido de novo a cada 2 s; entre uma
+    conferência e outra o App só acompanha a posição do rosto. Rosto novo, ou outro rosto
+    passando na frente (tamanho bem diferente), é reconhecido na hora;
+  - com todos na imagem já reconhecidos e nada se mexendo há 2 s, a detecção cai de 4 para 1
+    vez por segundo; qualquer movimento volta ao ritmo normal na hora.
+- O resumo de cada minuto no log mostra quantos rostos foram só acompanhados (`acompanhados=`).
+
+## 0.16.1
+
+- A lista de quem está no cômodo ficava em branco no painel quando o cartão era aberto depois
+  do último envio (painel aberto com alguém parado no cômodo, ou reconhecimento religado): o
+  cartão "ao vivo" do HA só desenha uma imagem quando chega a seguinte. Com alguém na lista, a
+  imagem agora é reenviada a cada 5 s.
+
+## 0.16.0
+
+- OpenVINO retirado: a imagem volta a ser a da 0.14.3 (sem o OpenVINO, sem o driver OpenCL da
+  Intel e sem acesso ao vídeo integrado), e as opções `accelerator` e `benchmark_accelerators`
+  saem. Resultado do teste no J4125: o OpenVINO na CPU ficou só ~5% mais rápido, e no vídeo
+  integrado (UHD 600) os modelos davam resultado errado (mais de 100 rostos falsos e
+  reconhecimento inválido) gastando mais CPU que a própria CPU.
+
+## 0.15.5
+
+- O benchmark usa a foto de um cadastrado (só em memória) para conferir se cada acelerador
+  acha o mesmo rosto e o mesmo embedding que a CPU, avisa quando o embedding sai inválido e
+  mostra também o tempo de CPU gasto por inferência.
+
+## 0.15.4
+
+- Driver OpenCL da Intel trocado pela linha "legacy1" 24.35 (a última com suporte ao vídeo
+  integrado Gen9 do J4125). O do Debian 12 (22.43) era antigo demais para o OpenVINO 2025 e o
+  `openvino_gpu` falhava com o erro -14 da GPU.
+
+## 0.15.3
+
+- O benchmark mostra a mensagem de erro inteira do acelerador.
+
+## 0.15.2
+
+- O benchmark mostra o fim da mensagem de erro do acelerador, onde fica o motivo.
+
+## 0.15.1
+
+- O benchmark mostra os dispositivos que o OpenVINO enxerga e o erro original quando um
+  acelerador falha (o `openvino_gpu` falhou sem dizer o motivo).
+
+## 0.15.0
+
+- Teste do OpenVINO: a imagem do App passa a trazer o onnxruntime com OpenVINO e o driver
+  OpenCL da Intel, e o App ganha acesso ao vídeo integrado (`/dev/dri/renderD128`).
+- Opção **accelerator**: `cpu` (padrão, igual a antes), `openvino_cpu` ou `openvino_gpu`
+  (detector e reconhecimento no vídeo integrado). Se o acelerador falhar, o App avisa no log
+  e usa a CPU.
+- Opção **benchmark_accelerators**: ao iniciar, mede o detector e o reconhecimento em cada
+  acelerador (com uma imagem sintética, nenhuma captura) e mostra no log o tempo de cada um e
+  se o resultado é igual ao da CPU.
+
+## 0.14.3
+
+- Os interruptores dos cômodos voltam a ficar sempre disponíveis com o geral desligado
+  ("indisponível" parecia erro da integração). Eles continuam guardando o estado; quem mostra
+  que estão pausados é o painel.
+
+## 0.14.2
+
+- Com o interruptor geral desligado, os interruptores "Reconhecimento" de cada cômodo ficam
+  indisponíveis (cinza, sem clique) em vez de continuarem mostrando "ligado". Eles guardam o
+  estado: ao religar o geral, cada cômodo volta como estava.
+
+## 0.14.1
+
+- O interruptor geral não aparecia: ele tinha o mesmo identificador do interruptor da Sala
+  (o primeiro cômodo) e tomava o lugar dele no HA. Agora os dois existem separados.
+
+## 0.14.0
+
+- Interruptor **Reconhecimento** por cômodo ("Reconhecimento da Sala", "Reconhecimento do
+  Escritório"): desligado, o App fecha o vídeo daquela câmera, sem gastar processamento nem
+  conversão no go2rtc. Quem estava no cômodo sai na hora (a passagem em andamento é
+  encerrada) e o sensor "Quem está" fica em "Desligado".
+- Interruptor geral **Reconhecimento facial (todas as câmeras)**: desligado, nenhuma câmera é
+  processada; ao religar, cada cômodo segue o próprio interruptor.
+- Os interruptores continuam como foram deixados depois de reiniciar o App.
+
+## 0.13.0
+
+- Rosto ignorado: um rosto que passa 20 quadros sempre ruim (pequeno, borrado ou de lado) e
+  nunca chega a 0,30 de semelhança com ninguém, como um bicho deitado na poltrona, deixa de
+  ser reconhecido (só é conferido a cada 3 s), não mantém a detecção acelerada, não vira
+  passagem e não aparece na lista da malha. Rosto bom ou parecido com alguém volta ao normal
+  na hora. O lugar fica marcado por 2 min, para o mesmo rosto já começar ignorado.
+- O log mostra quando um rosto passa a ser ignorado (tamanho e posição) e quando volta, e o
+  resumo de cada minuto conta os quadros ignorados.
+
+## 0.12.5
+
+- A pessoa nova ainda sem foto boa não entra mais na lista (ficava entrando e saindo como
+  "Desconhecido, sem foto, fora de vista"). Ela só aparece quando a oferta de cadastro abre;
+  com a malha ligada, o rosto dela aparece ao vivo como os outros rostos sem nome.
+- Lista vazia com o sensor em "Desconhecido" mostra "Ninguém reconhecido" em vez de "Sala vazia".
+
+## 0.12.4
+
+- A oferta de cadastro sem foto boa (que sugere "se for, digite o nome para completar o
+  cadastro") só abre quando a pessoa parecida tem cadastro fraco, como planejado na 0.9.0.
+  Antes abria para qualquer cadastrado parecido a partir de 0,3, e alguém já bem cadastrado,
+  visto de lado, virava "Pessoa nova" sem foto, com o risco de juntar rostos duvidosos no ID
+  dele se o nome fosse digitado.
+- Quando a oferta abre sem foto (cadastro fraco), o quadro ao lado de "Quem é esta pessoa?"
+  diz "Ainda sem foto boa" em vez de "Nenhuma pessoa nova".
+
+## 0.12.3
+
+- Com a malha ligada, a primeira coluna da lista mostra o rosto ao vivo de quem está na
+  imagem (quem está fora de vista continua com a foto do cadastro). Com a malha desligada,
+  continua a foto do cadastro, o nome e o ID.
+
+## 0.12.2
+
+- Na lista, quem ainda não tem foto boa para cadastrar aparece como "Desconhecido (ainda sem
+  foto boa para cadastrar)". "Pessoa nova (digite o nome abaixo para cadastrar)" só aparece
+  quando a oferta abre e o campo do nome está no painel.
+
+## 0.12.1
+
+- A lista e o rosto da pessoa nova aparecem na hora no cartão ao vivo do HA. Ele mostra as
+  imagens como MJPEG, e o navegador só desenha uma imagem quando chega a seguinte; agora cada
+  imagem ganha uma cópia 1 s depois. Era por isso que a malha não sumia ao desligar e a lista
+  ficava com dados velhos (e, antes, só uma das fotos aparecia).
+- Com a malha desligada, a linha mostra só a foto do cadastro, o nome e o ID. A situação
+  ("na imagem agora", "fora de vista") fica junto com a malha.
+
+## 0.12.0
+
+- A imagem de quem está no cômodo virou uma lista: uma linha por pessoa com a foto, o nome,
+  o ID e se ela está na imagem agora ou fora de vista. Antes as fotos ficavam lado a lado e
+  a lista com nomes só aparecia na malha.
+- O interruptor **Malha facial** agora só liga ou desliga a coluna da malha na mesma lista
+  (rosto ao vivo, malha, semelhança e tamanho do rosto). Com ela ligada, rostos ainda sem nome
+  também aparecem. A entidade separada *Imagem da malha* foi removida.
+
+## 0.11.0
+
+- Nova opção **Qualidade mínima para aprender** (`learn_min_quality`), com padrão 0,35 (antes
+  fixo em 0,5). Rostos pequenos, longe da câmera, tinham nota de qualidade baixa e nunca
+  viravam amostra, mesmo reconhecidos com segurança. A trava contra misturar pessoas continua
+  sendo a semelhança mínima para aprender (0,6).
+- O motivo da recusa pelo filtro mostra a nota e o mínimo (`filtro (qualidade 0.40, mínimo 0.35)`).
+
+## 0.10.0
+
+- Cadastro guiado: o botão **Juntar amostras do ID** junta, por 30 s, os rostos bons de quem
+  está sozinho na frente da câmera no ID escolhido em *ID para editar*. Serve para completar
+  um cadastro fraco quando a pessoa não chega a virar "pessoa nova". O andamento aparece em
+  *Edição de nomes* e na passagem.
+
+## 0.9.0
+
+- Novo sensor **Passagens na Sala** (um por cômodo): cada rosto que sai de vista vira uma
+  linha no histórico com quem era ou por que não foi reconhecido (rosto de lado ou pequeno,
+  parecido com alguém sem certeza, incerto entre duas pessoas, pessoa nova sem foto), a
+  semelhança com cada pessoa cadastrada e, nos atributos, quadros, tamanho do rosto, notas
+  de foto e o que houve com o aprendizado. Só texto, nenhuma imagem.
+- Cadastro fraco (menos de 3 amostras) pode ser completado pela câmera: quem se parece com
+  essa pessoa junta amostras como pessoa nova, a oferta aparece mesmo sem foto boa na hora
+  (a do cadastro serve) e o status sugere o nome. Com o nome digitado, as amostras vão para
+  o ID que já existe.
+- O log de cada minuto mostra por que o aprendizado foi recusado. Antes, recusas por
+  semelhança baixa ou amostra repetida não eram contadas.
+
+## 0.8.5
+
+- A lista de cadastrados (atributo `ultimo_reconhecimento` do sensor *Pessoas cadastradas*)
+  mostra quando e em qual cômodo cada pessoa foi reconhecida pela última vez. Fica gravado
+  na galeria e é atualizado na lista a cada minuto.
+
+## 0.8.4
+
+- A oferta de cadastro de pessoa nova não tem mais prazo: fica até aparecer outra pessoa
+  (conhecida ou não) depois que a pessoa nova saiu de vista. Dá para cadastrar quem passou
+  sem ninguém ver na hora; o status mostra o horário em que ela foi vista.
+- Quem já estava no cômodo junto com a pessoa nova não encerra a oferta.
+- Quando outra pessoa nova toma o lugar, a anterior fica guardada como Visitante.
+- A opção *Tempo da oferta de cadastro* foi removida.
+
+## 0.8.3
+
+- Nomes dos dispositivos mais claros: "Reconhecimento Facial - Cadastro e galeria" (cadastro,
+  galeria e troca de nomes) e "Reconhecimento Facial - <cômodo>" (um por câmera). Os IDs das
+  entidades não mudam.
+
+## 0.8.2
+
+- A oferta de cadastro de pessoa nova só aparece quando já há uma foto aceitável. Antes
+  disso as amostras são juntadas em silêncio e o cômodo mostra "Desconhecido".
+- A oferta é cancelada quando alguém já cadastrado aparece no mesmo cômodo e a "pessoa
+  nova" se parece com ele (por exemplo, a mesma pessoa vista no escuro).
+
+## 0.8.1
+
+- A galeria antiga convertida (`galeria.json.migrada`) é apagada sozinha quando a galeria
+  nova já está em uso.
+
+## 0.8.0
+
+- Várias câmeras: a opção **Câmeras** recebe um cômodo por linha (`room`, `source` e, opcional,
+  `article`). A câmera única das versões anteriores é convertida sozinha.
+- Cada cômodo vira um dispositivo no HA, para pôr na área dele. Cadastro, galeria e troca de
+  nomes ficam no dispositivo comum e valem para todas as câmeras.
+- As entidades da Sala mantêm os mesmos IDs.
+
+## 0.7.0
+
+- Código reorganizado em módulos; o mesmo motor roda no App e no programa do computador.
+- Galeria gravada de forma segura, com cópia da versão anterior; arquivo ilegível nunca é apagado.
+- Aprendizado só com rosto bom: grande, de frente, nítido, descoberto e sem óculos escuros.
+- Duas pessoas se cruzando: um rosto bom no lugar de outro não herda o nome de quem estava ali.
+- Câmera com limite de tempo para abrir e ler, e reconexão quando o vídeo trava.
+- Opções com nomes em inglês, convertidas sozinhas com os valores configurados.
+
+## 0.6.7
+
+- Renomear IDs pelo HA (lista "ID para editar", "Novo nome do ID" e botão "Renomear ID").
+
+## 0.6.6
+
+- Opção **Apagar IDs**.
+
+## 0.6.5
+
+- Só cadastra ID com foto aceitável ou boa.
+
+## 0.6.4
+
+- Corrige a imagem da galeria que não aparecia no HA.
+
+## 0.6.3
+
+- Mostra no HA todos os cadastrados, com foto e ID.
+
+## 0.6.2
+
+- Instalação pelo repositório do GitHub e migração da galeria pelo `/share`.
+
+## 0.6.1
+
+- Avisa quando o cadastro fica sem foto.
+
+## 0.6.0
+
+- Escolha da melhor foto usa qualidade do rosto (eDifFIQA) e olhos abertos.
+
+## 0.5.5
+
+- Corrige travamento ao salvar a foto e melhora a escolha da foto.
+
+## 0.5.3
+
+- Primeira versão.

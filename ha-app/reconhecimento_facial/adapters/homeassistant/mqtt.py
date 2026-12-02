@@ -1,0 +1,501 @@
+"""Entidades do HA por MQTT discovery e os comandos que chegam delas.
+
+- Um dispositivo por cômodo ("Reconhecimento Facial - Sala"...), que pode ser posto na área do
+  cômodo: quem está lá, contagem até ficar vazio, passagens (histórico) e a lista de quem
+  está lá (foto, nome e ID), com a malha facial ao lado quando o interruptor está ligado.
+- Um dispositivo comum ("Reconhecimento Facial - Cadastro e galeria"): cadastro de pessoa nova, galeria e troca de
+  nomes, que valem para todas as câmeras.
+
+Os tópicos e os `unique_id` são os mesmos desde as primeiras versões: as entidades comuns
+usam o nome do primeiro cômodo, como quando havia uma câmera só. Trocá-los recriaria as
+entidades no HA e quebraria automações e painéis. Os nomes exibidos ficam em pt-BR.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+
+import paho.mqtt.client as mqtt
+
+from facerec.config import CameraConfig
+from facerec.guided import DURATION, MAX_DURATION, MIN_DURATION
+from facerec.log import log
+
+from . import storage
+from .supervisor import mqtt_service
+
+IMAGES_DELAY = 5.0  # s depois de anunciar as câmeras (ou de o HA reiniciar) antes de enviar imagens
+# O cartão "ao vivo" do HA manda as imagens como MJPEG, e o navegador só desenha uma imagem quando
+# chega a seguinte. Como a lista só muda quando alguém entra ou sai, cada imagem ganha uma cópia
+# FLUSH_DELAY s depois, com um byte a mais depois do fim do JPEG (os decodificadores ignoram):
+# para o HA é outra imagem, e é ela que empurra a anterior para a tela.
+FLUSH_DELAY = 1.0
+READY = 'Pronto para cadastrar'
+EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
+GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
+PREFIX = 'reconhecimento_facial'
+MODEL = {'manufacturer': 'uniface', 'model': 'RetinaFace + ArcFace'}
+SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadastro e galeria', **MODEL}
+# Sufixos dos unique_ids (reconhecimento_facial_<slug><sufixo>): os de cada cômodo e os das entidades
+# comuns, que usam o slug do primeiro cômodo. Dois cômodos não podem gerar o mesmo unique_id (ex.:
+# "Sala 1" e "Sala-1" dão o mesmo slug; "Sala Luz" + "" = "Sala" + "_luz"). `_malha_imagem` é de uma
+# entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
+ROOM_SUFFIXES = ('', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem')
+SHARED_SUFFIXES = (
+    '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
+    '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
+    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar',
+)
+
+
+def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
+    """Cômodos cujas entidades não colidem com as de um cômodo anterior (na ordem das opções).
+
+    Recusa, com o motivo no log, o cômodo de nome sem letras ou números latinos (slug vazio) e o
+    que geraria um unique_id já usado: mesmo slug ("Sala 1" e "Sala-1", "Escritório" e
+    "Escritorio") ou slug igual ao de outro cômodo com um sufixo ("Sala Luz" e a "Luz na Sala").
+    O primeiro cômodo aceito é o dono das entidades comuns.
+    """
+    accepted, owner = [], {}  # unique_id -> quem já usa
+    for camera in cameras:
+        slug = camera.slug
+        if not slug.strip('_'):
+            log(f'Cômodo "{camera.room}" ignorado: o nome precisa ter letras ou números sem acento '
+                '(viram o identificador das entidades no HA)')
+            continue
+        uids = {f'{slug}{suffix}': f'"{camera.room}"' for suffix in ROOM_SUFFIXES}
+        if not accepted:
+            uids |= {f'{slug}{suffix}': 'as entidades comuns' for suffix in SHARED_SUFFIXES}
+        clash = next((uid for uid in uids if uid in owner), None)
+        if clash is not None:
+            log(f'Cômodo "{camera.room}" ignorado: as entidades dele no HA teriam o mesmo identificador '
+                f'(reconhecimento_facial_{clash}) que as de {owner[clash]}. Dê um nome bem diferente')
+            continue
+        owner |= uids
+        accepted.append(camera)
+    return accepted
+
+
+def guided_seconds(value, fallback: float = DURATION) -> float:
+    """Tempo do Juntar amostras vindo do HA ou do arquivo, dentro dos limites (inválido: fica o anterior)."""
+    try:
+        return min(max(float(value), MIN_DURATION), MAX_DURATION)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def saved_guided_seconds() -> float:
+    return guided_seconds(storage.load_prefs().get('guided_seconds', DURATION))
+
+
+class Room:
+    """Entidades de um cômodo."""
+
+    def __init__(self, link: Publisher, camera: CameraConfig) -> None:
+        self.link, self.camera = link, camera
+        self.slug = camera.slug
+        self.base = f'{PREFIX}/{self.slug}'
+        self.device = {
+            'identifiers': [f'{PREFIX}_{self.slug}'], 'name': f'Reconhecimento Facial - {camera.room}',
+            'via_device': PREFIX, **MODEL,
+        }
+        self.mesh_on = False  # interruptor "Malha facial" (começa desligado): malha na lista
+        self.enabled = True  # interruptor "Reconhecimento" do cômodo (o Publisher carrega o salvo)
+        self.photo_on = True  # interruptor "Foto do cadastro": foto na lista (o Publisher carrega o salvo)
+        self.photos_pending = True  # republica a lista de quem está no cômodo
+        self._last_countdown = '—'
+        self._last_state: tuple | None = None
+        self._last_light: str | None = None
+
+    def announce(self, cli) -> None:
+        c, b, s = self.camera, self.base, self.slug
+        announce = self.link.announce
+        announce(cli, 'sensor', s, '', self.device, f'sensor.quem_esta_{c.in_room.split()[0]}_{s}', {
+            'name': f'Quem está {c.in_room}', 'state_topic': f'{b}/estado',
+            'json_attributes_topic': f'{b}/atributos', 'icon': 'mdi:face-recognition',
+        })
+        announce(cli, 'switch', s, '_malha', self.device, f'switch.malha_facial_{s}', {
+            'name': f'Malha facial {c.of_room}', 'command_topic': f'{b}/malha/set',
+            'state_topic': f'{b}/malha/estado', 'icon': 'mdi:face-man-shimmer',
+        })
+        announce(cli, 'switch', s, '_ligado', self.device, f'switch.reconhecimento_{s}', {
+            'name': f'Reconhecimento {c.of_room}', 'command_topic': f'{b}/ligado/set',
+            # com o geral desligado continua disponível e guarda o estado (ao religar o geral, o
+            # cômodo volta como estava); o painel mostra o botão desabilitado ("indisponível" no HA
+            # parece erro da integração)
+            'state_topic': f'{b}/ligado/estado', 'icon': 'mdi:cctv',
+        })
+        announce(cli, 'switch', s, '_foto', self.device, f'switch.foto_do_cadastro_{s}', {
+            # desligado, a lista mostra só nome e ID (a malha continua com o próprio interruptor)
+            'name': f'Foto do cadastro {c.of_room}', 'command_topic': f'{b}/foto/set',
+            'state_topic': f'{b}/foto/estado', 'icon': 'mdi:account-box',
+        })
+        # a imagem da malha separada saiu (a malha agora aparece na lista): apaga a entidade antiga
+        cli.publish(f'homeassistant/camera/{PREFIX}_{s}_malha_imagem/config', '', retain=True)
+        announce(cli, 'sensor', s, '_contagem', self.device, f'sensor.{s}_{c.empty}_em', {
+            'name': f'{c.room} {c.empty} em', 'state_topic': f'{b}/contagem', 'icon': 'mdi:timer-sand',
+        })
+        announce(cli, 'camera', s, '_fotos', self.device, f'camera.fotos_quem_esta_{c.in_room.split()[0]}_{s}', {
+            'name': f'Lista de quem está {c.in_room}', 'topic': f'{b}/fotos', 'icon': 'mdi:account-group',
+        })
+        announce(cli, 'sensor', s, '_passagens', self.device, f'sensor.passagens_{c.in_room.split()[0]}_{s}', {
+            # uma mensagem só (JSON) muda o estado e os detalhes juntos, sem linha pela metade no histórico
+            'name': f'Passagens {c.in_room}', 'state_topic': f'{b}/passagem', 'value_template': '{{ value_json.texto }}',
+            'json_attributes_topic': f'{b}/passagem', 'icon': 'mdi:account-clock-outline',
+        }, always_available=True)
+        announce(cli, 'sensor', s, '_luz', self.device, f'sensor.luz_{c.in_room.split()[0]}_{s}', {
+            # Luz normal, Pouca luz ou Infravermelho: o histórico do HA guarda cada troca
+            'name': f'Luz {c.in_room}', 'state_topic': f'{b}/luz', 'icon': 'mdi:theme-light-dark',
+        })
+        cli.subscribe(f'{b}/malha/set')
+        cli.subscribe(f'{b}/ligado/set')
+        cli.subscribe(f'{b}/foto/set')
+        cli.publish(f'{b}/malha/estado', 'ON' if self.mesh_on else 'OFF', retain=True)
+        cli.publish(f'{b}/foto/estado', 'ON' if self.photo_on else 'OFF', retain=True)
+        cli.publish(f'{b}/ligado/estado', 'ON' if self.enabled else 'OFF', retain=True)
+        cli.publish(f'{b}/contagem', self._last_countdown, retain=True)
+        self.photos_pending = True  # republica a lista após reconectar
+        self._last_state = None  # republica o estado após reconectar
+        self._last_light = None
+
+    def on_message(self, cli, topic: str, text: str) -> bool:
+        on = text.upper() == 'ON'
+        if topic == f'{self.base}/ligado/set':
+            if on != self.enabled:
+                self.enabled = on
+                log(f'Reconhecimento {self.camera.of_room} {"ligado" if on else "desligado"}')
+                self.link.save_switches()
+            cli.publish(f'{self.base}/ligado/estado', 'ON' if on else 'OFF', retain=True)
+            return True
+        if topic == f'{self.base}/foto/set':
+            if on != self.photo_on:
+                self.photo_on = on
+                log(f'Foto do cadastro {self.camera.of_room} {"ligada" if on else "desligada"}')
+                self.link.save_switches()
+                self.photos_pending = True  # a lista ganha ou perde a foto
+            cli.publish(f'{self.base}/foto/estado', 'ON' if on else 'OFF', retain=True)
+            return True
+        if topic != f'{self.base}/malha/set':
+            return False
+        if on != self.mesh_on:
+            self.mesh_on = on
+            log(f'Malha facial {self.camera.of_room} {"ligada" if on else "desligada"}')
+            self.photos_pending = True  # a lista ganha ou perde a coluna da malha
+        cli.publish(f'{self.base}/malha/estado', 'ON' if on else 'OFF', retain=True)
+        return True
+
+    def state(self, text: str, attributes: dict) -> None:
+        key = (text, json.dumps(attributes, sort_keys=True, default=str))
+        if key == self._last_state:
+            return
+        self._last_state = key
+        self.link.cli.publish(f'{self.base}/estado', text, retain=True)
+        self.link.cli.publish(f'{self.base}/atributos', key[1], retain=True)
+        log(f'{self.camera.room}: {text}')
+
+    def light(self, mode: str) -> None:
+        """Luz do cômodo (Luz normal, Pouca luz, Infravermelho ou Desligado); só publica quando muda."""
+        if mode != self._last_light:
+            self._last_light = mode
+            self.link.cli.publish(f'{self.base}/luz', mode, retain=True)
+
+    def passage(self, passage: dict) -> None:
+        """Uma passagem terminada (só texto e números): o histórico do HA guarda cada uma."""
+        self.link.cli.publish(f'{self.base}/passagem', json.dumps(passage, ensure_ascii=False), retain=True)
+
+    def countdown(self, text: str) -> None:
+        """Tempo (mm:ss) até o cômodo ficar vazio; só publica quando muda."""
+        if text != self._last_countdown:
+            self._last_countdown = text
+            self.link.cli.publish(f'{self.base}/contagem', text, retain=True)
+
+    def photos(self, jpeg: bytes) -> None:
+        # lista de quem está no cômodo (com a malha, se ligada), só para a tela: não retida nem gravada
+        self.link.send_image(f'{self.base}/fotos', jpeg)
+
+
+class Publisher:
+    def __init__(self, cameras: list[CameraConfig]) -> None:
+        service = mqtt_service()
+        self.rooms = [Room(self, c) for c in cameras]
+        # interruptor geral (desligado, nenhuma câmera é processada) e os de cada cômodo, salvos em /data
+        self.all_on, rooms_off, photos_off = storage.load_switches()
+        for room in self.rooms:
+            room.enabled = room.slug not in rooms_off
+            room.photo_on = room.slug not in photos_off
+        self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro cômodo (compatibilidade)
+        self.base = f'{PREFIX}/{self.shared_slug}'
+        self.availability = f'{self.base}/status'
+        self.gallery_pending = True  # republica a lista e a imagem da galeria
+        self.images_after = 0.0  # só envia imagens depois disto: o HA precisa ouvir as câmeras novas
+        self.enroll_name = ''  # campo "Nome para cadastrar"
+        self.enroll_requested = False  # botão "Cadastrar pessoa" apertado
+        self.id_options: list[str] = []  # lista "ID para editar" ("Nome (FACE-XXXXXXXX)")
+        self.edit_id = ''  # ID escolhido na lista
+        self.edit_name = ''  # campo "Novo nome do ID"
+        self.rename_requested = False  # botão "Renomear ID" apertado
+        self.guided_requested = False  # botão "Juntar amostras do ID" apertado
+        self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
+        self.guided_stop_requested = False  # botão "Parar e guardar" apertado
+        self.guided_seconds = saved_guided_seconds()  # campo "Tempo do Juntar amostras" (salvo em /data)
+        prefs = storage.load_prefs()
+        rooms = [r.camera.room for r in self.rooms]
+        # campo "Câmera do Juntar amostras" (salvo em /data): só essa câmera conta no cadastro guiado
+        self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
+        self._last_edit = ''
+        self._last_guided = ''
+        self._new_person = False
+        self._flush: dict[str, tuple[float, bytes]] = {}  # tópico -> (quando, imagem) da cópia que falta enviar
+        self._last_enroll_status = ''
+        self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f'{PREFIX}_{self.shared_slug}')
+        if service.get('username'):
+            self.cli.username_pw_set(service['username'], service.get('password'))
+        self.cli.will_set(self.availability, 'offline', retain=True)
+        self.cli.on_connect = self._on_connect
+        self.cli.on_message = self._on_message
+        self.cli.connect(service['host'], int(service['port']))
+        self.cli.loop_start()
+
+    # --------------------------------------------------------- discovery ---
+    def announce(self, cli, kind: str, slug: str, suffix: str, device: dict, entity_id: str | None, config: dict,
+                 always_available: bool = False) -> None:
+        """Anuncia a entidade no HA. `always_available`: não fica indisponível com o App fora (o valor
+        guardado continua valendo, ex.: a última passagem; senão cada reinício vira linha no histórico)."""
+        uid = f'{PREFIX}_{slug}{suffix}'
+        availability = {} if always_available else {'availability_topic': self.availability}
+        config = {'unique_id': uid, **availability, 'device': device, **config}
+        if entity_id:
+            config['default_entity_id'] = entity_id  # só vale para entidade nova (as que já existem não mudam)
+        cli.publish(f'homeassistant/{kind}/{uid}/config', json.dumps(config), retain=True)
+
+    def _shared(self, cli, kind: str, suffix: str, config: dict, entity_id: str | None = None) -> None:
+        self.announce(cli, kind, self.shared_slug, suffix, SHARED_DEVICE, entity_id, config)
+
+    def save_switches(self) -> None:
+        storage.save_switches(self.all_on, {r.slug for r in self.rooms if not r.enabled},
+                              {r.slug for r in self.rooms if not r.photo_on})
+
+    def room_active(self, room: Room) -> bool:
+        """O cômodo é processado: interruptor geral e o do cômodo ligados."""
+        return self.all_on and room.enabled
+
+    def _on_connect(self, cli, *_):
+        log('MQTT conectado')
+        b = self.base
+        for room in self.rooms:
+            room.announce(cli)
+        # sufixo diferente do interruptor do cômodo: as entidades comuns usam o slug do primeiro cômodo
+        self._shared(cli, 'switch', '_geral_ligado', {
+            'name': 'Reconhecimento facial (todas as câmeras)', 'command_topic': f'{b}/geral/set',
+            'state_topic': f'{b}/geral/estado', 'icon': 'mdi:face-recognition',
+        }, 'switch.reconhecimento_facial_geral')  # switch.reconhecimento_facial é o do Supervisor (liga o App)
+        self._shared(cli, 'text', '_nome_cadastro', {
+            'name': 'Nome para cadastrar', 'command_topic': f'{b}/cadastro/nome/set',
+            'state_topic': f'{b}/cadastro/nome', 'min': 0, 'max': 40, 'icon': 'mdi:account-edit',
+        })
+        self._shared(cli, 'button', '_cadastrar', {
+            'name': 'Cadastrar pessoa', 'command_topic': f'{b}/cadastro/iniciar', 'icon': 'mdi:account-plus',
+        })
+        self._shared(cli, 'sensor', '_cadastro', {
+            'name': 'Cadastro de rosto', 'state_topic': f'{b}/cadastro/status', 'icon': 'mdi:account-clock',
+        })
+        self._shared(cli, 'binary_sensor', '_pessoa_nova', {
+            'name': 'Pessoa nova para cadastrar', 'state_topic': f'{b}/cadastro/pessoa_nova',
+            'icon': 'mdi:account-question',
+        })
+        self._shared(cli, 'camera', '_foto_nova', {
+            'name': 'Rosto da pessoa nova', 'topic': f'{b}/cadastro/foto', 'icon': 'mdi:account-box',
+        })
+        self._shared(cli, 'sensor', '_cadastrados', {
+            'name': 'Pessoas cadastradas', 'state_topic': f'{b}/galeria/estado',
+            'json_attributes_topic': f'{b}/galeria/atributos', 'unit_of_measurement': 'IDs',
+            'icon': 'mdi:card-account-details',
+        })
+        self._shared(cli, 'camera', '_galeria', {
+            'name': 'Galeria de cadastrados', 'topic': f'{b}/galeria/imagem', 'icon': 'mdi:account-box-multiple',
+        })
+        self._announce_id_list(cli)
+        self._shared(cli, 'text', '_editar_nome', {
+            'name': 'Novo nome do ID', 'command_topic': f'{b}/editar/nome/set',
+            'state_topic': f'{b}/editar/nome', 'min': 0, 'max': 40, 'icon': 'mdi:rename',
+        })
+        self._shared(cli, 'button', '_renomear', {
+            'name': 'Renomear ID', 'command_topic': f'{b}/editar/renomear', 'icon': 'mdi:account-check',
+        })
+        self._shared(cli, 'button', '_juntar_amostras', {
+            'name': 'Juntar amostras do ID', 'command_topic': f'{b}/editar/juntar', 'icon': 'mdi:account-sync',
+        })
+        self._shared(cli, 'sensor', '_edicao', {
+            'name': 'Edição de nomes', 'state_topic': f'{b}/editar/status', 'icon': 'mdi:account-edit',
+        })
+        self._shared(cli, 'sensor', '_juntar_resultado', {
+            'name': 'Juntar amostras - resultado', 'state_topic': f'{b}/editar/juntar/status', 'icon': 'mdi:account-sync',
+        }, 'sensor.reconhecimento_facial_juntar_amostras_resultado')
+        self._shared(cli, 'number', '_juntar_tempo', {
+            'name': 'Tempo do Juntar amostras', 'command_topic': f'{b}/editar/juntar/tempo/set',
+            'state_topic': f'{b}/editar/juntar/tempo', 'min': MIN_DURATION, 'max': MAX_DURATION, 'step': 5,
+            'unit_of_measurement': 's', 'mode': 'slider', 'icon': 'mdi:timer-cog-outline',
+        }, 'number.reconhecimento_facial_tempo_do_juntar_amostras')
+        self._shared(cli, 'button', '_juntar_cancelar', {
+            # descarta o que foi juntado; para guardar antes do tempo, "Parar e guardar"
+            'name': 'Cancelar e descartar amostras', 'command_topic': f'{b}/editar/juntar/cancelar', 'icon': 'mdi:cancel',
+        }, 'button.reconhecimento_facial_cancelar_descartar_amostras')
+        self._shared(cli, 'button', '_juntar_parar', {
+            'name': 'Parar e guardar amostras', 'command_topic': f'{b}/editar/juntar/parar',
+            'icon': 'mdi:stop-circle-outline',
+        }, 'button.reconhecimento_facial_parar_guardar_amostras')
+        self._shared(cli, 'select', '_juntar_camera', {
+            # só a câmera escolhida conta: outra pessoa sozinha em outro cômodo não entra no cadastro
+            'name': 'Câmera do Juntar amostras', 'command_topic': f'{b}/editar/juntar/camera/set',
+            'state_topic': f'{b}/editar/juntar/camera', 'options': [r.camera.room for r in self.rooms],
+            'icon': 'mdi:cctv',
+        }, 'select.reconhecimento_facial_camera_do_juntar_amostras')
+        self.gallery_pending = True
+        self.images_after = time.time() + IMAGES_DELAY
+        for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
+                      'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
+                      'editar/juntar/camera/set', 'editar/id'):
+            cli.subscribe(f'{b}/{topic}')
+        cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
+        cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
+        cli.publish(f'{b}/cadastro/nome', self.enroll_name, retain=True)
+        cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
+        cli.publish(f'{b}/editar/status', self._last_edit or EDIT_HINT, retain=True)
+        cli.publish(f'{b}/editar/juntar/status', self._last_guided or GUIDED_HINT, retain=True)
+        cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
+        cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
+        cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
+        cli.publish(self.availability, 'online', retain=True)
+        self.enroll_status(self._last_enroll_status or READY, force=True)
+
+    def _announce_id_list(self, cli) -> None:
+        self._shared(cli, 'select', '_editar_id', {
+            'name': 'ID para editar', 'command_topic': f'{self.base}/editar/id/set',
+            'state_topic': f'{self.base}/editar/id', 'options': self.id_options or ['Ninguém cadastrado'],
+            'icon': 'mdi:card-account-details-outline',
+        })
+
+    # ---------------------------------------------------------- comandos ---
+    def _on_message(self, cli, _userdata, msg):
+        text = msg.payload.decode(errors='ignore').strip()
+        topic, b = msg.topic, self.base
+        if topic == 'homeassistant/status':
+            if text == 'online':
+                self.gallery_pending = True
+                for room in self.rooms:
+                    room.photos_pending = True
+                self.images_after = time.time() + IMAGES_DELAY
+        elif any(room.on_message(cli, topic, text) for room in self.rooms):
+            pass
+        elif topic == f'{b}/geral/set':
+            on = text.upper() == 'ON'
+            if on != self.all_on:
+                self.all_on = on
+                log(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
+                self.save_switches()
+            cli.publish(f'{b}/geral/estado', 'ON' if on else 'OFF', retain=True)
+        elif topic == f'{b}/cadastro/nome/set':
+            self.enroll_name = text[:40]
+            cli.publish(f'{b}/cadastro/nome', self.enroll_name, retain=True)
+        elif topic == f'{b}/cadastro/iniciar':
+            self.enroll_requested = True
+        elif topic == f'{b}/editar/id/set':
+            self.edit_id = text
+            cli.publish(f'{b}/editar/id', text, retain=True)
+            current = text.rsplit(' (', 1)[0] if text.endswith(')') else ''
+            self.edit_name = '' if current == 'Visitante' else current  # já vem com o nome atual
+            cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
+        elif topic == f'{b}/editar/id':
+            # escolha guardada (retida) de antes de o App reiniciar: o HA continua mostrando esse ID
+            # na lista, então o App volta a usá-lo (senão Juntar amostras e Renomear pediam um ID)
+            if not self.edit_id and text and (not self.id_options or text in self.id_options):
+                self.edit_id = text
+                log(f'ID escolhido antes de reiniciar: {text}')
+        elif topic == f'{b}/editar/nome/set':
+            self.edit_name = text[:40]
+            cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
+        elif topic == f'{b}/editar/renomear':
+            self.rename_requested = True
+        elif topic == f'{b}/editar/juntar':
+            self.guided_requested = True
+        elif topic == f'{b}/editar/juntar/cancelar':
+            self.guided_cancel_requested = True
+        elif topic == f'{b}/editar/juntar/parar':
+            self.guided_stop_requested = True
+        elif topic == f'{b}/editar/juntar/camera/set':
+            if text in [r.camera.room for r in self.rooms] and text != self.guided_room:
+                self.guided_room = text
+                storage.save_prefs({**storage.load_prefs(), 'guided_room': text})
+                log(f'Câmera do Juntar amostras: {text}')
+            cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
+        elif topic == f'{b}/editar/juntar/tempo/set':
+            seconds = guided_seconds(text, self.guided_seconds)
+            if seconds != self.guided_seconds:
+                self.guided_seconds = seconds
+                storage.save_prefs({**storage.load_prefs(), 'guided_seconds': seconds})
+                log(f'Tempo do Juntar amostras: {seconds:g} s')
+            cli.publish(f'{b}/editar/juntar/tempo', f'{seconds:g}', retain=True)
+
+    def selected_id(self) -> str:
+        """ID escolhido na lista "Nome (FACE-XXXXXXXX)"."""
+        return self.edit_id.rsplit('(', 1)[-1].rstrip(')') if self.edit_id.endswith(')') else ''
+
+    # ---------------------------------------------------------- publicar ---
+    def enroll_status(self, msg: str, force: bool = False) -> None:
+        if msg != self._last_enroll_status or force:
+            self._last_enroll_status = msg
+            self.cli.publish(f'{self.base}/cadastro/status', msg, retain=True)
+
+    def new_person(self, active: bool) -> None:
+        if active != self._new_person:
+            self._new_person = active
+            self.cli.publish(f'{self.base}/cadastro/pessoa_nova', 'ON' if active else 'OFF', retain=True)
+
+    def gallery(self, items: list[dict], jpeg: bytes) -> None:
+        # lista de cadastrados (retida, só dados) e a imagem com as fotos (não retida, só para a tela)
+        self.cli.publish(f'{self.base}/galeria/estado', str(len(items)), retain=True)
+        self.cli.publish(f'{self.base}/galeria/atributos', json.dumps({'cadastrados': items}), retain=True)
+        self.cli.publish(f'{self.base}/galeria/imagem', jpeg, retain=False)
+
+    def id_list(self, options: list[str]) -> None:
+        """Atualiza as opções da lista "ID para editar" quando a galeria muda."""
+        if options != self.id_options:
+            self.id_options = options
+            self._announce_id_list(self.cli)
+            # só limpa um ID que saiu da galeria: sem escolha ainda (App acabou de ligar), publicar
+            # vazio apagaria a escolha guardada no HA antes de o App conseguir lê-la
+            if self.edit_id and self.edit_id not in options:
+                self.edit_id = ''
+                self.cli.publish(f'{self.base}/editar/id', '', retain=True)
+
+    def edit_status(self, msg: str) -> None:
+        """Resultado do Renomear."""
+        self._last_edit = msg
+        self.cli.publish(f'{self.base}/editar/status', msg, retain=True)
+
+    def guided_status(self, msg: str) -> None:
+        """Andamento e resultado do Juntar amostras (cadastro guiado)."""
+        self._last_guided = msg
+        self.cli.publish(f'{self.base}/editar/juntar/status', msg, retain=True)
+
+    def candidate_photo(self, jpeg: bytes) -> None:
+        # rosto da pessoa nova só para a tela: não retido e não gravado
+        self.send_image(f'{self.base}/cadastro/foto', jpeg)
+
+    def send_image(self, topic: str, jpeg: bytes) -> None:
+        """Imagem só para a tela (não retida), com a cópia que a faz aparecer no cartão ao vivo."""
+        self.cli.publish(topic, jpeg, retain=False)
+        self._flush[topic] = (time.time() + FLUSH_DELAY, jpeg + bytes(1))
+
+    def flush_images(self) -> None:
+        """Envia as cópias que já deram o tempo (chamado a cada volta do laço)."""
+        now = time.time()
+        for topic, (when, jpeg) in list(self._flush.items()):
+            if now >= when:
+                del self._flush[topic]
+                self.cli.publish(topic, jpeg, retain=False)
+
+    def clear_enroll_name(self) -> None:
+        self.enroll_name = ''
+        self.cli.publish(f'{self.base}/cadastro/nome', '', retain=True)

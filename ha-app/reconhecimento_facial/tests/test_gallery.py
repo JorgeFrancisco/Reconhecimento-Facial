@@ -1,0 +1,163 @@
+"""Galeria: comparação, margem entre pessoas, aprendizado, cadastro e exclusão."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from facerec.config import Settings, migrate_option_keys
+from facerec.gallery import Gallery, GalleryStore, PhotoStore
+
+from tests.helpers import random_person, sample_of, with_similarity
+
+
+def make_gallery(directory: Path) -> Gallery:
+    return Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+
+
+class GalleryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.gallery = make_gallery(self.dir)
+        self.ana, self.bia = random_person(), random_person()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_evaluate_gives_best_person_and_margin(self):
+        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
+        m = self.gallery.evaluate(sample_of(self.ana))
+        self.assertEqual(m.name, 'Ana')
+        self.assertEqual(m.runner_up, 'Bia')
+        self.assertGreater(m.margin, 0.5)
+
+    def test_enroll_with_existing_name_adds_to_that_person(self):
+        first = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        second = self.gallery.enroll([sample_of(self.ana, 0.2) for _ in range(8)], 'Ana')
+        self.assertIs(first, second)
+        self.assertEqual(len(self.gallery.identities), 1)
+
+    def test_learn_only_inside_the_safe_range(self):
+        ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        before = len(ana.prototypes)
+        self.assertFalse(self.gallery.learn(ana, sample_of(self.ana), 0.55, 0.6))  # pouco seguro
+        self.assertFalse(self.gallery.learn(ana, sample_of(self.ana), 0.9, 0.6))  # quase igual: nada novo
+        self.assertTrue(self.gallery.learn(ana, sample_of(self.ana), 0.7, 0.6))
+        self.assertEqual(len(ana.prototypes), before + 1)
+
+    def test_learn_keeps_the_enrollment_sample(self):
+        ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        first = ana.prototypes[0]
+        for _ in range(40):
+            self.gallery.learn(ana, sample_of(self.ana), 0.7, 0.6)
+        self.assertEqual(len(ana.prototypes), 30)
+        self.assertIs(ana.prototypes[0], first)
+
+    def test_guided_samples_at_night_keep_the_day_samples(self):
+        # cadastro cheio só com amostras de dia; o cadastro guiado à noite (infravermelho) traz
+        # amostras de outro jeito: as de dia não podem sumir só por serem mais antigas
+        night = with_similarity(self.ana, 0.3)  # a mesma pessoa no infravermelho: bem diferente
+        ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
+        first = ana.prototypes[0]
+        for _ in range(29):
+            ana.prototypes.append(with_similarity(self.ana, 0.75))
+        day = list(ana.prototypes)
+        added = self.gallery.add_samples(ana, [with_similarity(night, 0.75) for _ in range(15)])
+        self.assertGreaterEqual(added, 10)
+        self.assertEqual(len(ana.prototypes), 30)
+        self.assertIs(ana.prototypes[0], first)
+        kept_day = sum(any(p is d for d in day) for p in ana.prototypes)
+        self.assertGreaterEqual(kept_day, 8)  # antes: só as 15 mais novas de dia ficavam, sem a do cadastro
+        self.assertGreaterEqual(len(ana.prototypes) - kept_day, 8)  # e as de noite também
+        self.assertGreater(self.gallery.similarity(ana, with_similarity(self.ana, 0.75)), 0.5)
+        self.assertGreater(self.gallery.similarity(ana, with_similarity(night, 0.75)), 0.5)
+
+    def test_the_most_repeated_sample_leaves_first(self):
+        ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
+        varied = [with_similarity(self.ana, 0.7) for _ in range(28)]
+        twin = sample_of(varied[3], 0.01)  # quase igual a uma que já está lá
+        ana.prototypes += varied + [twin]
+        self.gallery.learn(ana, with_similarity(self.ana, 0.7), 0.7, 0.6)  # 31 amostras: uma sai
+        self.assertEqual(len(ana.prototypes), 30)
+        self.assertFalse(any(p is varied[3] for p in ana.prototypes))  # a mais antiga das gêmeas
+        self.assertTrue(any(p is twin for p in ana.prototypes))
+
+    def test_restored_samples_bring_back_the_enrollment_sample(self):
+        # cadastro guiado no escuro (antes dos dois conjuntos) tirou as amostras de luz normal
+        night = with_similarity(self.ana, 0.3)  # o infravermelho é bem diferente
+        old = [sample_of(self.ana, 0.05)] + [with_similarity(self.ana, 0.75) for _ in range(29)]
+        ana = self.gallery.enroll([night], 'Ana')
+        survivors = [o.round(5) for o in old[15:]]  # as 15 mais novas tinham ficado (gravadas com 5 casas)
+        dark = [with_similarity(night, 0.75) for _ in range(15)]
+        ana.prototypes, ana.night_prototypes = survivors + dark, []
+        kept = self.gallery.restore_samples(ana, [o.tolist() for o in old])
+        self.assertEqual(kept, 30)  # todas as antigas voltaram
+        self.assertEqual(len(ana.prototypes), 30)
+        self.assertTrue(np.allclose(ana.prototypes[0], old[0], atol=1e-6))
+        self.assertEqual(len(ana.night_prototypes), 15)  # as do escuro foram para pouca luz
+        self.assertGreater(self.gallery.similarity(ana, with_similarity(night, 0.75)), 0.5)
+
+    def test_low_light_samples_have_their_own_limit(self):
+        ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
+        normal = [with_similarity(self.ana, 0.7) for _ in range(29)]
+        ana.prototypes += normal
+        night = with_similarity(self.ana, 0.3)
+        for _ in range(40):
+            self.gallery.learn(ana, with_similarity(night, 0.7), 0.7, 0.6, night=True)
+        self.assertEqual(len(ana.prototypes), 30)
+        self.assertEqual(len(ana.night_prototypes), 30)
+        self.assertTrue(all(any(p is n for p in ana.prototypes) for n in normal))
+
+    def test_gallery_with_low_light_samples_is_saved_and_read_back(self):
+        ana = self.gallery.enroll([sample_of(self.ana)], 'Ana', night=True)
+        self.assertEqual((len(ana.prototypes), len(ana.night_prototypes)), (0, 1))
+        self.gallery.save(force=True)
+        again = make_gallery(self.dir).by_name('Ana')
+        self.assertEqual((len(again.prototypes), len(again.night_prototypes)), (0, 1))
+        self.assertEqual(again.samples_text(), '0 + 1 com pouca luz')
+
+    def test_delete_removes_samples_and_photo(self):
+        ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.save_photo(ana, b'jpeg', 300.0)
+        self.assertTrue(self.gallery.has_photo(ana))
+        self.gallery.delete([ana.id.lower()])
+        self.assertEqual(self.gallery.identities, [])
+        self.assertFalse((self.dir / 'photos' / f'{ana.id}.jpg').exists())
+
+    def test_saved_gallery_reloads_the_same(self):
+        ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.save_photo(ana, b'jpeg', 300.0)
+        self.gallery.save(force=True)
+        again = make_gallery(self.dir)
+        self.assertEqual([(i.id, i.name, round(i.photo_score)) for i in again.identities], [(ana.id, 'Ana', 300)])
+
+
+class OptionsTest(unittest.TestCase):
+    def test_old_option_wins_over_new_default(self):
+        options = migrate_option_keys({'limiar': 0.55, 'threshold': 0.5, 'fonte': 'rtsp://x', 'threads': 3})
+        self.assertEqual(options, {'threshold': 0.55, 'threads': 3,
+                                   'cameras': [{'room': 'Sala', 'source': 'rtsp://x'}]})
+
+    def test_settings_from_options(self):
+        s = Settings.from_options({'comodo': 'Escritório', 'nomes': ['face-1 = Ana'], 'margin': 0.1})
+        self.assertEqual((s.cameras[0].room, s.fixed_names, s.margin), ('Escritório', {'FACE-1': 'Ana'}, 0.1))
+
+    def test_single_camera_options_become_a_list(self):
+        # versão 0.7 (source/room) com o padrão novo (cameras) ao lado: vale o que a pessoa configurou
+        options = migrate_option_keys({'source': 'rtsp://sala', 'room': 'Sala', 'threshold': 0.5,
+                                       'cameras': [{'room': 'Padrão', 'source': 'rtsp://padrao'}]})
+        self.assertEqual(options, {'threshold': 0.5, 'cameras': [{'room': 'Sala', 'source': 'rtsp://sala'}]})
+
+    def test_cameras(self):
+        s = Settings.from_options({'cameras': [{'room': 'Sala', 'source': 'rtsp://a'},
+                                               {'room': 'Escritório', 'source': 'rtsp://b', 'article': 'o'},
+                                               {'room': '', 'source': 'rtsp://sem-nome'}]})
+        self.assertEqual([(c.room, c.slug, c.in_room, c.empty) for c in s.cameras],
+                         [('Sala', 'sala', 'na Sala', 'vazia'), ('Escritório', 'escritorio', 'no Escritório', 'vazio')])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,168 @@
+"""Qualidade do rosto: nota da foto, rosto de frente e filtro para o aprendizado."""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
+from ..render import TILE, to_jpeg
+
+GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
+LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
+COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta como coberto (máscara, mão na boca)
+
+
+def face_side(face) -> float:
+    x1, y1, x2, y2 = face.bbox[:4]
+    return float(max(x2 - x1, y2 - y1))
+
+
+def is_frontal(face) -> bool:
+    """Rosto razoavelmente de frente (olhos afastados e nariz no meio)."""
+    points = np.asarray(face.landmarks)[:5]
+    left_eye, right_eye, nose = points[0], points[1], points[2]
+    eye_distance = abs(right_eye[0] - left_eye[0])
+    width = face.bbox[2] - face.bbox[0]
+    if width <= 0 or eye_distance < 0.28 * width:
+        return False
+    return abs(nose[0] - (left_eye[0] + right_eye[0]) / 2) < 0.35 * eye_distance
+
+
+def face_score(frame: np.ndarray, face) -> float:
+    """Nota da imagem do rosto (0 a 1000). Cada critério vale de 0 a 1 e eles se multiplicam:
+    se QUALQUER um for ruim (borrada, escura, estourada, de lado), a foto toda fica ruim."""
+    x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
+    side = max(x2 - x1, y2 - y1)
+    region = frame[max(0, y1) : max(0, y2), max(0, x1) : max(0, x2)]
+    if region.size == 0 or side < 8:
+        return 0.0
+    gray = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    center = gray[int(h * 0.25) : int(h * 0.8), int(w * 0.2) : int(w * 0.8)]  # olhos, nariz e boca, sem fundo
+    if center.size == 0:
+        return 0.0
+    # tamanho: cresce até ~100 px e para (rosto grande e borrado não vence mais)
+    size = min(side / 100.0, 1.0) ** 0.5
+    # nitidez medida no rosto reduzido a 112 px (mesma escala para rostos grandes e pequenos)
+    standard = cv2.resize(gray, (112, 112), interpolation=cv2.INTER_AREA)
+    sharpness = min(cv2.Laplacian(standard, cv2.CV_64F).var() / 400.0, 1.0)
+    # luz no centro do rosto: ideal perto de 150; cai rápido para escuro ou estourado
+    mean = float(center.mean())
+    light = float(np.exp(-(((mean - 150.0) / 60.0) ** 2))) * max(0.0, 1.0 - 4.0 * float((center > 240).mean()))
+    contrast = min(float(center.std()) / 40.0, 1.0)
+    # de frente: olhos bem afastados e nariz no meio deles
+    points = np.asarray(face.landmarks)[:5]
+    eye_distance = abs(points[1][0] - points[0][0])
+    width = max(x2 - x1, 1)
+    opening = min(eye_distance / (0.38 * width), 1.0)
+    offset = abs(points[2][0] - (points[0][0] + points[1][0]) / 2) / max(eye_distance, 1.0)
+    frontal = opening * max(0.0, 1.0 - offset / 0.5)
+    return float(1000.0 * size * sharpness**1.5 * light**1.5 * contrast * frontal * float(face.confidence))
+
+
+def gaze_factor(head_pose, frame: np.ndarray, face) -> tuple[float, float, float]:
+    """1.0 olhando para a câmera; cai rápido olhando para baixo ou para os lados.
+
+    Os ângulos são medidos em relação à câmera, então olhar para ela dá perto de zero
+    mesmo com a câmera no alto. pitch positivo = olhando para baixo.
+    """
+    h, w = frame.shape[:2]
+    x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
+    m = int(max(x2 - x1, y2 - y1) * 0.15)
+    crop = frame[max(0, y1 - m) : min(h, y2 + m), max(0, x1 - m) : min(w, x2 + m)]
+    if crop.size == 0:
+        return 0.0, 0.0, 0.0
+    pose = head_pose.estimate(crop)
+    factor = float(np.exp(-((pose.yaw / 25.0) ** 2)) * np.exp(-(((pose.pitch + 5.0) / 18.0) ** 2)))
+    return factor, pose.pitch, pose.yaw
+
+
+def photo_label(score: float) -> str:
+    return 'boa' if score >= GOOD_PHOTO_SCORE else 'aceitável' if score >= MIN_PHOTO_SCORE else 'ruim'
+
+
+def face_crop_jpeg(frame: np.ndarray, face) -> bytes:
+    h, w = frame.shape[:2]
+    x1, y1, x2, y2 = face.bbox[:4]
+    side = int(min(max(x2 - x1, y2 - y1) * 1.6, h, w))
+    x0 = int(np.clip((x1 + x2) / 2 - side / 2, 0, w - side))
+    y0 = int(np.clip((y1 + y2) / 2 - side / 2, 0, h - side))
+    return to_jpeg(cv2.resize(frame[y0 : y0 + side, x0 : x0 + side], (TILE, TILE)))
+
+
+class QualityModels:
+    """HeadPose, eDifFIQA e FaceAttribNet, carregados só na primeira vez que forem necessários."""
+
+    def __init__(self) -> None:
+        self._head_pose = self._quality = self._attributes = None
+
+    @property
+    def head_pose(self):
+        if self._head_pose is None:
+            from uniface import HeadPose
+            from uniface.constants import HeadPoseWeights
+
+            self._head_pose = HeadPose(model_name=HeadPoseWeights.MOBILENET_V2)
+        return self._head_pose
+
+    @property
+    def quality(self):
+        if self._quality is None:
+            from uniface import EDifFIQA
+
+            self._quality = EDifFIQA()  # variante T (a menor): ~15 ms
+        return self._quality
+
+    @property
+    def attributes(self):
+        if self._attributes is None:
+            from uniface import FaceAttribNet
+
+            self._attributes = FaceAttribNet()  # olhos abertos, óculos escuros, máscara
+        return self._attributes
+
+    def covered(self, frame: np.ndarray, face) -> float:
+        """Probabilidade de boca/nariz cobertos (máscara, mão na boca)."""
+        return float(self.attributes.predict(frame, face).mask)
+
+    def photo_score(self, frame: np.ndarray, face, current: float) -> tuple[float, str]:
+        """Nota final = nota da imagem x olhando para a câmera x qualidade (eDifFIQA) x olhos abertos.
+
+        Os modelos extras só rodam enquanto a foto ainda pode vencer a atual (custo quase zero).
+        """
+        limit = current * PHOTO_IMPROVEMENT
+        score = face_score(frame, face)
+        if score <= limit:
+            return score, ''
+        factor, pitch, yaw = gaze_factor(self.head_pose, frame, face)
+        score *= factor
+        pose_txt = f'cabeça: {pitch:+.0f}° vertical, {yaw:+.0f}° lateral'
+        if score <= limit:
+            return float(score), pose_txt
+        q = float(self.quality.predict(frame, face.landmarks).score)
+        score *= min(max((q - 0.4) / 0.35, 0.0), 1.0)
+        if score <= limit:
+            return float(score), f'{pose_txt}, qualidade {q:.2f}'
+        state = self.attributes.predict(frame, face)
+        eyes = min(state.left_eye_open, state.right_eye_open)
+        score *= eyes if eyes >= 0.5 else 0.1  # piscando: quase descarta
+        if state.sunglasses >= 0.5:
+            score *= 0.2
+        return float(score), f'{pose_txt}, qualidade {q:.2f}, olhos abertos {eyes:.0%}'
+
+    def face_quality(self, frame: np.ndarray, face) -> float:
+        """Nota de qualidade do rosto (eDifFIQA, ~15 ms): luz, foco e ângulo juntos."""
+        return float(self.quality.predict(frame, face.landmarks).score)
+
+    def learn_check(self, frame: np.ndarray, face, min_quality: float = LEARN_MIN_QUALITY) -> tuple[bool, str]:
+        """O rosto serve para aprender? Recusa qualidade baixa, rosto coberto e óculos escuros."""
+        q = float(self.quality.predict(frame, face.landmarks).score)
+        if q < min_quality:
+            return False, f'qualidade {q:.2f}, mínimo {min_quality:.2f}'
+        state = self.attributes.predict(frame, face)
+        if state.mask >= COVERED:
+            return False, 'rosto coberto'
+        if state.sunglasses >= 0.5:
+            return False, 'óculos escuros'
+        return True, ''

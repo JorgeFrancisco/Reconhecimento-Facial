@@ -1,0 +1,4 @@
+# só o App do HA vai para a imagem: o programa do computador e os testes ficam de fora
+adapters/desktop/
+tests/
+**/__pycache__/

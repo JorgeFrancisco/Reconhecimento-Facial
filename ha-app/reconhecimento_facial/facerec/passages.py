@@ -1,0 +1,165 @@
+"""Passagens: o que aconteceu com cada rosto acompanhado, do começo ao fim da trilha.
+
+Quando a trilha termina (o rosto saiu de vista), vira um resumo em texto: quem era ou por que
+não foi reconhecido, a semelhança com cada pessoa cadastrada, o tamanho do rosto e o que
+houve com o aprendizado. Só números e textos: nenhuma imagem.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+
+MIN_FRAMES = 2  # trilha com um quadro só costuma ser detecção falsa (não vira passagem)
+
+# classificações de um quadro (o que o motor concluiu sobre o rosto)
+BAD_FACE = 'rosto pequeno, borrado ou de lado'
+UNCERTAIN = 'incerto'
+LOOKALIKE = 'parecido'
+GOOD_UNKNOWN = 'desconhecido com rosto bom'
+
+
+def short_name(name: str) -> str:
+    """"Desconhecido (FACE-XXXX)" -> "Visitante FACE-XXXX"; nomes comuns ficam como estão."""
+    if name.startswith('Desconhecido (') and name.endswith(')'):
+        return f'Visitante {name[len("Desconhecido (") : -1]}'
+    return name
+
+
+@dataclass
+class PassageLog:
+    """O que foi juntado de uma trilha, quadro a quadro."""
+
+    frames: int = 0
+    good_frames: int = 0  # rosto grande, nítido e de frente
+    max_side: float = 0.0
+    best: dict = field(default_factory=dict)  # nome -> maior semelhança vista
+    outcomes: Counter = field(default_factory=Counter)  # classificação -> quadros
+    recognized: Counter = field(default_factory=Counter)  # nome reconhecido -> quadros
+    lookalike: Counter = field(default_factory=Counter)  # "parecido com" -> quadros
+    uncertain: Counter = field(default_factory=Counter)  # "X ou Y" -> quadros
+    learn: list = field(default_factory=list)  # resultado de cada tentativa de aprender
+    new_person: str = ''  # chegou a ser a pessoa nova do cadastro: como ficou a oferta
+    photo_score: float = 0.0  # melhor nota de foto de quem não foi reconhecido
+    guided: str = ''  # nome do cadastro guiado que juntou amostras desta trilha
+    # luz no rosto (só registro): somas para a média dos quadros analisados
+    light_frames: int = 0
+    frontal_frames: int = 0  # quadros com o rosto de frente (só neles a diferença entre os lados vale)
+    face_bright: float = 0.0
+    face_sides: float = 0.0
+    face_contrast: float = 0.0
+    by_face: str | None = None  # luz pelo rosto, comparando com a referência da pessoa (None: sem referência)
+    qualities: list = field(default_factory=list)  # nota de qualidade (eDifFIQA), no máximo a cada 2 s
+    lights: Counter = field(default_factory=Counter)  # luz do cômodo nos quadros analisados
+
+    def add_light(self, bright: float, sides: float, contrast: float, room_light: str | None,
+                  frontal: bool = True) -> None:
+        self.light_frames += 1
+        self.face_bright += bright
+        self.face_contrast += contrast
+        if frontal:  # de lado, um dos lados quase não aparece: a diferença mediria o ângulo, não a luz
+            self.frontal_frames += 1
+            self.face_sides += sides
+        if room_light:
+            self.lights[room_light] += 1
+
+    def light_summary(self) -> dict | None:
+        """Média da luz no rosto durante a passagem (None sem quadro analisado)."""
+        n = self.light_frames
+        if not n:
+            return None
+        q = self.qualities
+        return {
+            'brilho': round(self.face_bright / n),
+            'lados': round(self.face_sides / self.frontal_frames, 2) if self.frontal_frames else None,
+            'de_frente': f'{self.frontal_frames}/{n}',
+            'contraste': round(self.face_contrast / n, 2),
+            'qualidade': round(sum(q) / len(q), 2) if q else None,
+            'luz': self.lights.most_common(1)[0][0] if self.lights else None,
+            'pelo_rosto': self.by_face,
+        }
+
+    def add(self, side: float, good: bool, scores: dict) -> None:
+        self.frames += 1
+        self.good_frames += int(good)
+        self.max_side = max(self.max_side, side)
+        for name, sim in scores.items():
+            if sim > self.best.get(name, -1.0):
+                self.best[name] = sim
+
+
+def summarize(log: PassageLog, room: str, start: float, end: float, min_samples: int) -> dict:
+    """Resumo da passagem: `texto` (uma linha, para o estado do sensor) e os detalhes."""
+    if log.recognized:
+        result = ' e '.join(short_name(n) for n, _ in log.recognized.most_common())
+        reason = None
+    elif log.new_person:
+        result = 'Pessoa nova'
+        reason = log.new_person
+    else:
+        result = 'Desconhecido'
+        reason = _why_unknown(log, min_samples)
+    best = sorted(log.best.items(), key=lambda kv: kv[1], reverse=True)[:3]
+    similarity = ', '.join(f'{short_name(n)} {s:.2f}' for n, s in best)
+    when = time.strftime('%H:%M:%S', time.localtime(start))
+    text = f'{when} {result}'
+    if reason:
+        text += f': {reason}'
+    if log.guided:
+        text += f' [cadastro guiado de {log.guided}]'
+    if similarity:
+        text += f' (semelhança: {similarity})'
+    return {
+        'texto': text[:255],
+        'comodo': room,
+        'inicio': when,
+        'fim': time.strftime('%H:%M:%S', time.localtime(end)),
+        'duracao_s': round(end - start, 1),
+        'resultado': result,
+        'motivo': reason,
+        'semelhanca': {short_name(n): round(s, 3) for n, s in best},
+        'quadros': log.frames,
+        'quadros_bons': log.good_frames,
+        'maior_rosto_px': round(log.max_side),
+        'classificacao_dos_quadros': dict(log.outcomes.most_common()),
+        'aprendizado': _learn_summary(log.learn),
+        'melhor_nota_foto': round(log.photo_score) if log.photo_score else None,
+        'cadastro_guiado': log.guided or None,
+        'luz_rosto': log.light_summary(),
+    }
+
+
+def light_text(passage: dict) -> str:
+    """Luz no rosto da passagem, para o log (fica fora do texto do sensor no HA)."""
+    light = passage.get('luz_rosto')
+    if not light:
+        return ''
+    quality = f", qualidade {light['qualidade']:.2f}" if light['qualidade'] is not None else ''
+    sides = f"{light['lados']:.2f}" if light['lados'] is not None else '-'
+    by_face = f", pelo rosto: {light['pelo_rosto']}" if light['pelo_rosto'] else ''
+    return (f" | rosto: brilho {light['brilho']}, lados {sides}, de frente {light['de_frente']}, "
+            f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
+
+
+def _why_unknown(log: PassageLog, min_samples: int) -> str:
+    """Motivo mais frequente entre os quadros (o que impediu o reconhecimento)."""
+    reason, _count = log.outcomes.most_common(1)[0]
+    if reason == BAD_FACE:
+        return f'{BAD_FACE} em {log.outcomes[BAD_FACE]} de {log.frames} quadros'
+    if reason == LOOKALIKE:
+        name = short_name(log.lookalike.most_common(1)[0][0])
+        return f'parecido com {name}, sem semelhança suficiente para dar o nome'
+    if reason == UNCERTAIN:
+        return f'incerto entre {log.uncertain.most_common(1)[0][0]}'
+    good = log.outcomes[GOOD_UNKNOWN]
+    if good < min_samples:
+        return f'rosto bom em {good} quadros, poucos para pessoa nova (mínimo {min_samples})'
+    return f'rosto bom em {good} quadros, mas acompanhado por pouco tempo para virar pessoa nova'
+
+
+def _learn_summary(attempts: list) -> str | None:
+    if not attempts:
+        return None
+    counts = Counter(attempts)
+    return ', '.join(f'{text} ({n}x)' if n > 1 else text for text, n in counts.items())

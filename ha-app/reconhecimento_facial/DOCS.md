@@ -1,0 +1,204 @@
+# Reconhecimento Facial
+
+Lê uma ou mais câmeras RTSP (de preferência via go2rtc), reconhece rostos com o uniface e
+cria no Home Assistant, para cada cômodo, o sensor **Quem está na Sala**
+(`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
+"Desconhecido" ou "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
+
+**Nenhum vídeo nem captura é gravado.** Ficam salvos, dentro do App, só a galeria de
+embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto por ID**
+(a melhor até agora, em `/data/photos`).
+
+A galeria é gravada de forma segura: a versão anterior fica em `/data/gallery.json.bak` e é
+usada se o arquivo principal estiver ilegível. Um arquivo ilegível nunca é apagado: ele é
+renomeado e fica guardado ao lado.
+
+## Várias câmeras
+
+Na opção **Câmeras**, coloque uma linha por cômodo:
+
+```yaml
+- room: Sala
+  source: rtsp://172.30.32.1:8554/sala_ia
+- room: Escritório
+  source: rtsp://172.30.32.1:8554/escritorio
+  article: o
+```
+
+- `room`: nome do cômodo; `source`: endereço RTSP (de preferência um stream do go2rtc);
+  `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
+- O nome do cômodo vira o identificador das entidades no HA: sem acentos, em minúsculas e com
+  `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um cômodo
+  cujo identificador coincidiria com o de outro (o mesmo nome escrito de outro jeito, ou
+  "Sala Luz" junto com "Sala", que já tem a entidade "Luz na Sala") ou que não tem letras ou
+  números latinos é **ignorado**, com o motivo no log do App; os demais funcionam normalmente.
+- Cada cômodo vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"), com
+  **Quem está no Escritório**, **Escritório vazio em**, **Passagens no Escritório**, **Luz no
+  Escritório** e a lista de quem está lá (foto, nome, ID e, com o interruptor ligado, a malha
+  facial). Em Configurações > Dispositivos, ponha cada um na área do cômodo.
+- Dois interruptores por cômodo mudam a lista: **Malha facial** (rosto ao vivo e malha de quem
+  está na imagem) e **Foto do cadastro** (desligado, a lista mostra só nome e ID; com a malha
+  ligada, a primeira coluna mostra só o rosto ao vivo). Um não muda o outro, e a escolha da foto
+  fica salva entre reinícios.
+- A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
+  e a pessoa nova pode ser cadastrada de qualquer cômodo, pelos mesmos campo e botão.
+- Cada câmera a mais pesa na CPU: com alguém em dois cômodos ao mesmo tempo, cada um é
+  analisado menos vezes por segundo.
+
+## Passagens (histórico detalhado)
+
+O sensor **Quem está na Sala** só mostra quem foi reconhecido e a pessoa nova do cadastro.
+Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
+não aparece nele. Para contar a história toda, cada cômodo tem o sensor **Passagens na
+Sala** (`sensor.passagens_na_sala`): toda vez que um rosto sai de vista, ele recebe uma linha
+como
+
+- `13:00:50 Ana (semelhança: Ana 0.71, Fulana 0.03)`
+- `13:38:31 Desconhecido: parecido com Fulana, sem semelhança suficiente para dar o nome (semelhança: Fulana 0.44, Ana 0.02)`
+- `09:54:56 Desconhecido: rosto pequeno, borrado ou de lado em 12 de 14 quadros (...)`
+- `13:00:50 Pessoa nova: oferta não apareceu: sem foto aceitável (melhor nota 80, mínimo 120) ...`
+
+Os atributos trazem os detalhes: início, fim, duração, semelhança com cada pessoa,
+quantos quadros (e quantos bons), maior tamanho do rosto em px, como cada quadro foi
+classificado, o que houve com o aprendizado e a melhor nota de foto de quem não foi
+reconhecido. O histórico e o diário de bordo do HA guardam cada passagem, e o log do App
+também. Só texto e números: nenhuma imagem.
+
+## Cadastrar uma pessoa nova
+
+Quando entra alguém que o App não conhece, ele começa a juntar amostras do rosto
+(só em memória) e o cômodo mostra "Desconhecido". **Assim que houver uma foto aceitável**
+dessa pessoa, ele liga o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto
+dela, o campo **Nome para cadastrar** e o botão **Cadastrar pessoa**. Sem foto aceitável
+(sala escura, rosto de lado) a oferta não aparece, porque não daria para cadastrar, a não
+ser que a pessoa nova se pareça com alguém já cadastrado com foto (veja abaixo).
+
+### Completar um cadastro fraco
+
+Um cadastro com poucas amostras (menos de 3, por exemplo feito por outra câmera) pode não
+reconhecer a pessoa nesta câmera: ela aparece como "parecido com Fulana" ou "pessoa nova".
+Nesse caso o App junta amostras dela como pessoa nova, a oferta aparece mesmo sem foto boa
+agora (a foto do cadastro serve) e o status diz com quem ela se parece:
+`Parece Fulana (0.45): se for, digite "Fulana" para completar o cadastro`. Digitando o nome
+e apertando **Cadastrar pessoa**, as amostras vão para o ID que já existe.
+
+### Cadastro guiado (juntar amostras de um ID)
+
+Quando a pessoa só passa de lado e a oferta não chega a aparecer, dá para juntar amostras
+dela a pedido: escolha o ID em **ID para editar** e aperte **Juntar amostras do ID**. Por 30
+segundos o App guarda nesse ID os rostos bons (de frente, nítidos) que aparecerem; peça para
+a pessoa ficar **sozinha** na frente da câmera, olhando para ela. O andamento e o resultado
+aparecem em **Juntar amostras - resultado** (separado do resultado do Renomear).
+
+Para não guardar o rosto de outra pessoa: só valem quadros com um rosto na imagem, o
+primeiro rosto bom define a pessoa (outros rostos e outras câmeras são ignorados), rosto
+reconhecido como outra pessoa cadastrada é ignorado e, no fim, amostras que destoam da média
+são descartadas. Com menos de 4 rostos bons nada é guardado.
+
+Se alguém já cadastrado aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era
+essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
+
+- A oferta **não tem prazo**: fica até aparecer **outra pessoa** (conhecida ou não)
+  depois que a pessoa nova saiu de vista. Assim dá para cadastrar quem passou sem ninguém
+  ver na hora; o status mostra o horário em que ela foi vista.
+- Quem já estava no cômodo junto com a pessoa nova não encerra a oferta.
+- Se entrar **outra** pessoa desconhecida, o cadastro passa para ela (a mais recente
+  tem prioridade).
+- Se o nome digitado já existir, as amostras são somadas a essa pessoa.
+- **Só cadastra com foto:** a foto precisa ser **aceitável** (nota 120 ou mais) ou **boa**
+  (400 ou mais). A foto é trocada sozinha quando aparece uma melhor.
+- Se ninguém der nome até o fim da oferta, a pessoa fica guardada como **Visitante**
+  (amostras e melhor foto). Quando ela voltar, a oferta reaparece para dar o nome; dá
+  também para dar o nome pela troca de nome dos IDs.
+
+## Gerenciar os cadastrados
+
+- O sensor **Pessoas cadastradas** e a câmera **Galeria de cadastrados** mostram todos os
+  IDs, com nome, foto, amostras e data do cadastro. O sensor mostra também o último
+  reconhecimento de cada pessoa (data, hora e cômodo).
+- Para trocar o nome de um ID: escolha em **ID para editar**, digite em **Novo nome do ID**
+  e aperte **Renomear ID**. O resultado aparece em **Edição de nomes**. Não dá para usar o
+  nome de outro ID.
+- Para apagar IDs: coloque-os na opção **Apagar IDs** (um por linha) e reinicie o App.
+
+## Aprendizado
+
+Quando reconhece alguém com segurança, o App guarda de tempos em tempos (no máximo a cada
+15 s) uma amostra nova da pessoa, para melhorar com o ângulo e a luz da câmera. Só aprende
+com rosto **bom**: grande, de frente, nítido (qualidade eDifFIQA de 0,35 ou mais, opção
+**Qualidade mínima para aprender**), sem
+máscara ou mão cobrindo e sem óculos escuros. Também precisa estar parecido o bastante com o
+cadastro (opção **Limiar para aprender**, 0,6) e não ser quase igual a uma amostra que já
+existe (0,85 ou mais). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
+com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
+`quase_igual`), e cada passagem diz o que houve em cada tentativa.
+
+## Duas pessoas se cruzando
+
+Cada rosto é acompanhado entre quadros e mantém o nome por alguns segundos em quadros
+ruins. Se um rosto **bom** aparecer no lugar de outro e não for parecido com ele, é tratado
+como outra pessoa e não herda o nome de quem estava ali.
+
+## Atualização de versões antigas
+
+Ao atualizar, as opções e a galeria são convertidas sozinhas, mantendo os valores configurados:
+
+- **Da 0.6 para 0.7 ou mais nova:** as opções passaram a ter nomes em inglês (`limiar` virou
+  `threshold`, por exemplo) e a galeria e as fotos mudaram de formato. A galeria antiga fica
+  guardada em `/data/galeria.json.migrada` e é apagada sozinha uma hora depois, quando a nova
+  já está em uso.
+- **Da 0.7 para 0.8 ou mais nova:** as opções `source` e `room` (uma câmera só) viraram a
+  lista **Câmeras**.
+
+As novidades de cada versão aparecem no aviso de atualização do HA (arquivo `CHANGELOG.md`).
+
+## Amostras de luz normal e de pouca luz
+
+Cada pessoa tem dois conjuntos de amostras, cada um com até 30: **luz normal** e **pouca luz**
+(imagem escura, ou câmera no infravermelho, quando a imagem fica sem cor). Para o
+reconhecimento, a mesma pessoa no escuro é quase outra pessoa, então o App guarda cada amostra
+no conjunto da luz em que ela foi vista e compara o rosto com os dois. Com um conjunto cheio,
+sai a amostra mais parecida com outra que fica; a do cadastro original nunca sai.
+
+Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
+pouca luz: as amostras vão para o conjunto de pouca luz e não apagam as de luz normal.
+
+O sensor **Luz na Sala** (um por cômodo) mostra a luz que a câmera vê: **Luz normal**, **Pouca
+luz** (imagem colorida, mas escura) ou **Infravermelho** (imagem sem cor). Ele só muda depois de
+10 s com a mesma luz, então tentativas rápidas da câmera de sair do infravermelho não aparecem; o
+histórico do HA guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
+
+### Recuperar amostras de um backup
+
+Para devolver amostras perdidas, tire o `gallery.json` de um backup do App e copie para
+`/share/reconhecimento_facial/juntar_amostras.json`. Na próxima vez que o App iniciar, as
+amostras de cada ID que ainda existe voltam (a do cadastro original em primeiro) e o arquivo
+ganha o final `.juntado`. Nada é criado: IDs que não existem mais são ignorados.
+
+## Consumo de processamento
+
+Com alguém no cômodo, o App procura rostos em todos os quadros (opção **Quadros por
+segundo**, 4 por padrão). Com o cômodo vazio, procura 2 vezes por segundo (opção
+**Intervalo com a sala vazia**, 0,5 s), ou na hora se houver uma mudança grande na imagem.
+
+Com alguém já reconhecido com certeza, o App economiza de duas formas:
+
+- O rosto dessa pessoa só é reconhecido de novo a cada 2 s; entre uma conferência e outra, o
+  App só acompanha a posição dele. Um rosto novo, ou outro rosto passando na frente (mais
+  perto ou mais longe da câmera), é reconhecido na hora.
+- Se todos na imagem já foram reconhecidos e nada se mexe há 2 s (alguém parado na mesa, por
+  exemplo), a detecção cai para 1 vez por segundo. Qualquer movimento volta ao ritmo normal
+  na hora.
+
+O log mostra a cada minuto, por cômodo, quantas detecções rodaram e quanto tempo levou cada
+uma, quantos rostos foram reconhecidos e quantos foram só acompanhados (`acompanhados=`).
+
+### Desligar o reconhecimento
+
+- **Reconhecimento da Sala** (um interruptor por cômodo, no dispositivo do cômodo): desligado,
+  o App fecha o vídeo daquela câmera (o go2rtc também para de converter o stream), quem
+  estava lá sai na hora e o sensor **Quem está** fica em "Desligado".
+- **Reconhecimento facial (todas as câmeras)** (no dispositivo "Cadastro e galeria"):
+  desligado, nenhuma câmera é processada, seja qual for o interruptor de cada cômodo (eles
+  guardam o estado). Ao religar, cada cômodo volta ao que o interruptor dele diz.
+- Os interruptores ficam como foram deixados mesmo depois de reiniciar o App.

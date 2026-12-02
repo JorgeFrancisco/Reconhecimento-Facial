@@ -1,0 +1,105 @@
+"""Junta as câmeras: um motor por cômodo, com a galeria e o cadastro de pessoas novas em comum.
+
+Os modelos (detector, reconhecimento, qualidade) também são compartilhados: os quadros das
+câmeras são analisados um de cada vez, no mesmo laço.
+"""
+
+from __future__ import annotations
+
+import time
+
+from .config import Settings, clean_name
+from .engine import Engine
+from .enrollment import Enrollment
+from .gallery import Gallery
+from .guided import Guided
+from .log import log
+from .vision.light import LightReference
+from .vision.quality import QualityModels
+
+
+class Hub:
+    def __init__(self, settings: Settings, gallery: Gallery, detector, recognizer, quality: QualityModels,
+                 light_days: dict | None = None) -> None:
+        """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do cômodo."""
+        self.settings, self.gallery = settings, gallery
+        self.enrollment = Enrollment(gallery)
+        self.guided = Guided(gallery)  # cadastro guiado (juntar amostras de um ID já cadastrado)
+        light_days = light_days or {}
+        self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}
+        self.engines = [
+            Engine(settings, camera, gallery, detector, recognizer, quality, self.enrollment, self.guided,
+                   self.light_references[camera.slug])
+            for camera in settings.cameras
+        ]
+        self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
+
+    def tick(self, now: float | None = None) -> str | None:
+        """Atualiza a oferta de cadastro e o cadastro guiado. Uma vez por volta do laço.
+
+        Devolve a mensagem nova do cadastro guiado, se houver (para mostrar ao usuário).
+        """
+        self.enrollment.tick(self.enroll_name)
+        return self.guided.tick(time.time() if now is None else now)
+
+    def take_light_days(self) -> dict | None:
+        """Minutos da referência de luz para guardar, se mudaram desde a última vez (senão None)."""
+        if not any(r.dirty for r in self.light_references.values()):
+            return None
+        for r in self.light_references.values():
+            r.dirty = False
+        return {slug: r.days for slug, r in self.light_references.items()}
+
+    def start_guided(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
+        """Botão "Juntar amostras do ID": começa o cadastro guiado do ID escolhido.
+
+        `room`: só a câmera desse cômodo conta (None: a primeira câmera que achar o rosto).
+        """
+        identity = self.gallery.get(identity_id) if identity_id else None
+        if identity is None:
+            return 'Escolha um ID na lista antes de juntar amostras'
+        if self.guided.active:
+            return f'Já está juntando amostras de {self.guided.capture.name}. Aguarde terminar ou cancele'
+        where = None
+        if room is not None:
+            camera = next((c for c in self.settings.cameras if c.room == room), None)
+            if camera is None:
+                return f'Câmera {room} não existe. Escolha a câmera na lista'
+            where = camera.in_room
+        return self.guided.start(identity, time.time() if now is None else now, where)
+
+    def stop_guided(self) -> str:
+        """Botão "Parar e guardar": termina o cadastro guiado agora, guardando o que já juntou."""
+        return self.guided.stop()
+
+    def cancel_guided(self) -> str:
+        """Botão "Cancelar Juntar amostras": para o cadastro guiado sem guardar nada."""
+        return self.guided.cancel()
+
+    def enroll(self, name: str) -> bool:
+        """Cadastra a pessoa nova com o nome. O resultado fica em `enrollment.status`."""
+        return self.enrollment.enroll(clean_name(name), self.engines, time.time())
+
+    def rename(self, identity_id: str, new_name: str) -> str:
+        """Troca o nome de um ID (o ID continua o mesmo). Devolve a mensagem para o usuário."""
+        new_name = clean_name(new_name)
+        identity = self.gallery.get(identity_id) if identity_id else None
+        if identity is None:
+            return 'Escolha um ID na lista antes de renomear'
+        if not new_name or new_name.startswith('Desconhecido') or new_name == 'Visitante':
+            return 'Digite o novo nome'
+        if identity.id in self.settings.fixed_names:
+            return f'{identity.id} tem nome fixo na opção "Renomear IDs" do App. Tire de lá para editar aqui'
+        other = self.gallery.by_name(new_name, exclude=identity)
+        if other is not None:
+            return f'Já existe outro ID com o nome {new_name} ({other.id}). Escolha outro nome'
+        old = self.gallery.display_name(identity)
+        self.gallery.rename(identity, new_name)
+        for engine in self.engines:
+            for t in engine.tracker.tracks:
+                if t.name == old:
+                    t.name = new_name
+            engine.presence.rename(old, new_name)
+            engine.photos_version += 1
+        log(f'{identity.id} renomeado: {old} -> {new_name}')
+        return f'{identity.id} agora se chama {new_name}'

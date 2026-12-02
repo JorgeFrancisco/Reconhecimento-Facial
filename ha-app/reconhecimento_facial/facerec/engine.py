@@ -1,0 +1,488 @@
+"""Motor do reconhecimento de UMA câmera: recebe quadros, mantém trilhas, presença e movimento.
+
+A galeria e o cadastro de pessoas novas são comuns a todas as câmeras (veja `hub.py`).
+É o mesmo motor no App do HA e no programa do computador; só a saída muda (MQTT ou janela).
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from dataclasses import dataclass
+
+import numpy as np
+
+from .config import CameraConfig, Settings
+from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
+from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Match
+from .guided import Guided
+from .log import log
+from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, UNCERTAIN, light_text, summarize
+from .presence import Presence
+from .tracking import TRACK_VALIDITY, Track, Tracker, same_place
+from .vision.light import (
+    INFRARED, LOW, NORMAL, REF_LOW, LightReference, bright_part, face_brightness, face_light, light_level,
+    light_mode,
+)
+from .vision.motion import MotionGate
+from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal
+
+SINGLE_PERSON_EXTRA = 0.08  # com uma pessoa só na galeria, exige mais semelhança para dar o nome
+LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não vira pessoa nova
+NAME_INHERITANCE = 10.0  # s que um rosto acompanhado mantém o nome reconhecido em quadros ruins
+LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
+ACTIVE_AFTER_TRIGGER = 6.0  # s no modo rápido depois de movimento ou de um rosto
+MIN_DETECTION_CONFIDENCE = 0.7
+MIN_FACE_SIDE = 24  # px
+MIN_ENROLL_CONFIDENCE = 0.8
+MAX_PASSAGES = 50  # passagens esperando a saída (MQTT) ler
+QUALITY_EVERY = 2.0  # s entre notas de qualidade do mesmo rosto (registro da luz no rosto; ~15 ms cada)
+# Rosto ignorado: trilha com tantos quadros, nenhum bom e nunca parecida com ninguém (ex.: um bicho
+# deitado na poltrona). Deixa de ser reconhecida (só conferida de vez em quando), não mantém a
+# detecção acelerada e não vira passagem. Rosto bom ou parecido com alguém volta ao normal na hora.
+IGNORE_AFTER_FRAMES = 20
+IGNORE_MAX_SIM = 0.30
+IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
+IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
+STEADY_AFTER_MOTION = 2.0  # s sem movimento até a detecção entrar no ritmo calmo
+LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do cômodo mudar (ignora oscilações)
+
+
+@dataclass
+class FaceView:
+    """Um rosto do quadro já interpretado, para desenhar (malha no HA, janela no computador)."""
+
+    face: object
+    title: str  # nome, "Incerto", "Desconhecido", "Pessoa nova"
+    detail: str
+    sim: float
+    known: bool
+    track_id: int
+    identity_id: str | None = None
+
+
+@dataclass
+class FrameResult:
+    detected: bool  # se a detecção rodou neste quadro (ritmo adaptativo)
+    faces: list[FaceView]
+
+
+class Engine:
+    def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
+                 quality: QualityModels, enrollment: Enrollment, guided: Guided,
+                 light_reference: LightReference | None = None) -> None:
+        self.settings, self.camera = settings, camera
+        self.light_reference = light_reference or LightReference()  # parte clara típica de dia nesta câmera
+        self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
+        self.detector, self.recognizer, self.quality = detector, recognizer, quality
+        self.tracker = Tracker()
+        self.presence = Presence(settings.presence_timeout)
+        self.motion = MotionGate(settings.motion_sensitivity)
+        self.photos_version = 0  # muda quando a foto de alguém deste cômodo muda
+        self._active_until = 0.0
+        self._last_detection = 0.0
+        self._moved_at = 0.0
+        self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
+        self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
+        self.light: str | None = None  # luz do cômodo para o HA (só muda depois de LIGHT_STABLE s igual)
+        self._light_seen, self._light_since = None, 0.0  # luz do quadro atual e desde quando
+        self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
+        self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
+        self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
+        self._reset_stats(time.time())
+
+    # ------------------------------------------------------------ apoio ---
+    def _reset_stats(self, now: float) -> None:
+        self.stats = {'frames': 0, 'detections': 0, 'ms_det': 0.0, 'faces': 0, 'ms_rec': 0.0, 'followed': 0,
+                      'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
+                      'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
+                      'color_frames': 0, 'color_bright_part': 0.0}
+        self._stats_since = now
+        self.motion.max_motion = 0.0
+
+    def stats_report(self, now: float, every: float = 60.0) -> str | None:
+        """Resumo do último minuto (para o log); None se ainda não deu o tempo."""
+        if now - self._stats_since < every:
+            return None
+        s = self.stats
+        refused = sum(s['learn_refused'].values())
+        reasons = ', '.join(f'{r} {n}' for r, n in s['learn_refused'].most_common())
+        face_light = f"{s['face_brightness'] / s['faces']:.0f}" if s['faces'] else '-'
+        if s['color_frames']:  # minuto com cor (sem infravermelho): entra na referência de dia
+            self.light_reference.add_minute(time.strftime('%Y-%m-%d', time.localtime(now)),
+                                            s['color_bright_part'] / s['color_frames'])
+        ref = self.light_reference.value
+        line = (
+            f"[{self.camera.room}] [1 min] quadros={s['frames']} detecções={s['detections']} "
+            f"({s['ms_det'] / max(s['detections'], 1):.0f} ms cada) rostos={s['faces']} "
+            f"({s['ms_rec'] / max(s['faces'], 1):.0f} ms cada) acompanhados={s['followed']} ignorados={s['ignored']} incertos={s['uncertain']} "
+            f"aprendeu={s['learned']} recusou_aprender={refused}{f' ({reasons})' if reasons else ''} "
+            f"movimento_max={self.motion.max_motion:.4f} cor={s['color'] / max(s['frames'], 1):.1f} "
+            f"brilho={s['brightness'] / max(s['frames'], 1):.0f} "
+            f"brilho_claro={s['bright_part'] / max(s['frames'], 1):.0f} "
+            f"brilho_rosto={face_light} "
+            f"referencia={f'{ref:.0f}' if ref else '-'} "
+            f"pouca_luz={s['night_frames']}/{s['frames']}"
+        )
+        self._reset_stats(now)
+        return line
+
+    def _identity_by_name(self, name: str):
+        return next((i for i in self.gallery.identities if self.gallery.display_name(i) == name), None)
+
+    def _try_photo(self, identity, frame, face, name: str) -> None:
+        score, pose_txt = self.quality.photo_score(frame, face, identity.photo_score)
+        if score > identity.photo_score * PHOTO_IMPROVEMENT and self.gallery.save_photo(
+            identity, face_crop_jpeg(frame, face), score
+        ):
+            log(f'Foto de {name} melhorada (nota {score:.0f}, {pose_txt})')
+            self.photos_version += 1
+
+    # ----------------------------------------------------------- quadro ---
+    def process(self, frame: np.ndarray, now: float | None = None) -> FrameResult:
+        now = time.time() if now is None else now
+        self.stats['frames'] += 1
+        moved, exposure_stable = self.motion.update(frame, now)
+        self.color, self.brightness = light_level(frame)
+        self.bright = bright_part(frame)
+        mode = light_mode(self.color, self.brightness, self._light_seen, self.bright,
+                          self.light_reference.value)  # com histerese
+        self.night = mode != NORMAL
+        self._update_light(mode, now)
+        self.stats['color'] += self.color
+        self.stats['brightness'] += self.brightness
+        self.stats['bright_part'] += self.bright
+        self.stats['night_frames'] += int(self.night)
+        if mode != INFRARED:  # o infravermelho tem outro brilho: não entra na referência de dia
+            self.stats['color_frames'] += 1
+            self.stats['color_bright_part'] += self.bright
+        if moved:
+            self._moved_at = now
+            self._active_until = now + ACTIVE_AFTER_TRIGGER  # alguém pode estar passando
+
+        # ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos
+        # na imagem já reconhecidos e nada se mexendo, a cada `steady_interval` s
+        faces = []
+        fast = now < self._active_until or bool(self.presence) or self.enrollment.candidate is not None
+        interval = self.settings.idle_interval
+        if fast:
+            interval = self.settings.steady_interval if self._steady(now) else 0.0
+        detected = now - self._last_detection >= interval
+        if detected:
+            self._last_detection = now
+            t0 = time.perf_counter()
+            faces = self.detector.detect(frame)
+            self.stats['detections'] += 1
+            self.stats['ms_det'] += (time.perf_counter() - t0) * 1000
+
+        for track in self.tracker.begin_frame(now):
+            self._finish_passage(track)
+        usable = [f for f in faces if f.confidence >= MIN_DETECTION_CONFIDENCE and face_side(f) >= MIN_FACE_SIDE]
+        views, ignored = [], 0
+        for face in usable:
+            track = self.tracker.ignored_at(face, now)
+            if track is not None and now - track.checked_at < IGNORE_RECHECK:
+                self.tracker.touch(track, face, now)  # rosto ignorado: nem calcula o reconhecimento
+                ignored += 1
+                continue
+            track = self._followable(face, now)
+            if track is not None:
+                views.append(self._follow(face, track, now))  # já reconhecida: só acompanha
+                continue
+            view, track = self._process_face(frame, face, now, exposure_stable, len(faces))
+            if track.ignored:
+                ignored += 1
+            else:
+                views.append(view)
+        self.stats['ignored'] += ignored
+        if len(faces) > ignored:
+            self._active_until = now + ACTIVE_AFTER_TRIGGER  # qualquer rosto, mesmo fraco, menos os ignorados
+
+        self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
+        return FrameResult(detected, views)
+
+    def _update_light(self, mode: str, now: float) -> None:
+        """Troca a luz do cômodo só quando a nova luz se mantém por LIGHT_STABLE s."""
+        if mode != self._light_seen:
+            self._light_seen, self._light_since = mode, now
+        if mode != self.light and (self.light is None or now - self._light_since >= LIGHT_STABLE):
+            ref = self.light_reference.value
+            light = (f'parte clara {self.bright:.0f}, {100 * self.bright / ref:.0f}% da referência {ref:.0f}' if ref
+                     else f'brilho {self.brightness:.0f}, ainda sem referência')
+            log(f'[{self.camera.room}] Luz: {mode} (cor {self.color:.1f}, {light})')
+            self.light = mode
+
+    def _steady(self, now: float) -> bool:
+        """Ritmo calmo: nada se mexendo e todo rosto à vista já reconhecido (ou ignorado)."""
+        if self.settings.steady_interval <= 0 or now - self._moved_at < STEADY_AFTER_MOTION:
+            return False
+        if self.enrollment.candidate is not None or self.guided.active:
+            return False
+        visible = [t for t in self.tracker.tracks if now - t.seen < TRACK_VALIDITY]
+        return bool(visible) and all(t.ignored or t.confirmed_at for t in visible)
+
+    def _followable(self, face, now: float) -> Track | None:
+        """Trilha já reconhecida com certeza neste lugar, sem precisar reconhecer o rosto de novo."""
+        if self.settings.recheck_interval <= 0 or self.enrollment.candidate is not None or self.guided.active:
+            return None
+        track = self.tracker.confirmed_at(face, now, self.settings.recheck_interval)
+        if track is None or self._identity_by_id(track.confirmed_id) is None:
+            return None
+        return track
+
+    def _follow(self, face, track: Track, now: float) -> FaceView:
+        """Rosto de quem já foi reconhecido: segue a trilha sem calcular o reconhecimento."""
+        identity = self._identity_by_id(track.confirmed_id)
+        self.tracker.touch(track, face, now)
+        self.stats['followed'] += 1
+        p = track.passage
+        p.add(face_side(face), self._reliable(face), {})
+        p.recognized[track.name] += 1
+        p.outcomes['reconhecido'] += 1
+        self.presence.mark(track.name, now)
+        self.gallery.mark_seen(identity, now, self.camera.room)
+        return FaceView(face, track.name.split(' (')[0], identity.id, track.confirmed_sim, True, track.id, identity.id)
+
+    def _identity_by_id(self, identity_id: str | None):
+        return next((i for i in self.gallery.identities if i.id == identity_id), None)
+
+    def _reliable(self, face) -> bool:
+        """Rosto bom (grande, nítido e de frente): serve para aprender, cadastrar e separar trilhas."""
+        return (face_side(face) >= self.settings.min_enroll_face_size
+                and face.confidence >= MIN_ENROLL_CONFIDENCE and is_frontal(face))
+
+    def pause(self) -> None:
+        """Câmera desligada: encerra as trilhas abertas (viram passagens) e esvazia o cômodo."""
+        for track in self.tracker.tracks:
+            self._finish_passage(track)
+        self.tracker.tracks = []
+        self.presence.seen.clear()
+
+    def take_passages(self) -> list[dict]:
+        passages, self.passages = self.passages, []
+        return passages
+
+    def _finish_passage(self, track: Track) -> None:
+        """A trilha saiu de vista: resume o que aconteceu com ela (histórico e log)."""
+        p = track.passage
+        if track.ignored:
+            # lugar marcado por um tempo: o mesmo rosto ali já começa ignorado
+            self._ignored_spots = [(b, t) for b, t in self._ignored_spots if t > track.seen]
+            self._ignored_spots.append((track.box, track.seen + IGNORE_MEMORY))
+            log(f'[{self.camera.room}] Rosto ignorado saiu de vista ({p.frames} quadros analisados, '
+                f'semelhança máxima {max(p.best.values(), default=0.0):.2f})')
+            return
+        if p.frames < MIN_FRAMES:
+            return
+        if self.enrollment.belongs_to_candidate(track) and not track.name:
+            p.new_person = self.enrollment.offer_note()
+        identity = self._identity_by_name(track.name) if track.name else None
+        ref = identity.face_reference if identity is not None else None
+        if ref and p.light_frames and self._light_seen != INFRARED:  # para comparar com a luz do cômodo
+            p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
+        passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
+        self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
+        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}')
+
+    def _process_face(self, frame, face, now: float, exposure_stable: bool,
+                      faces_in_frame: int) -> tuple[FaceView, Track]:
+        view, track, m, reliable = self._classify(frame, face, now, exposure_stable, faces_in_frame)
+        p = track.passage
+        p.add(face_side(face), reliable, m.scores)
+        self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
+        if view.known:
+            p.recognized[track.name or m.name] += 1
+            p.outcomes['reconhecido'] += 1
+        elif view.title == 'Incerto':
+            p.uncertain[view.detail.rstrip('?')] += 1
+            p.outcomes[UNCERTAIN] += 1
+        elif view.detail.startswith('parecido com') and 'amostras' not in view.detail:
+            p.lookalike[m.name] += 1
+            p.outcomes[LOOKALIKE] += 1
+        elif view.detail == BAD_FACE:
+            p.outcomes[BAD_FACE] += 1
+        else:
+            p.outcomes[GOOD_UNKNOWN] += 1
+        if not view.known:
+            p.photo_score = max(p.photo_score, track.photo_score)
+        return view, track
+
+    def _record_face_light(self, frame, face, track: Track, now: float) -> None:
+        """Luz no rosto (brilho, lados, contraste e, a cada QUALITY_EVERY s, a nota de qualidade).
+
+        Só registro, para comparar com o reconhecimento; ainda não decide em que luz a amostra fica.
+        """
+        p = track.passage
+        bright, sides, contrast = face_light(frame, face)
+        p.add_light(bright, sides, contrast, self._light_seen, is_frontal(face))
+        if now - track.quality_at >= QUALITY_EVERY:
+            track.quality_at = now
+            p.qualities.append(self.quality.face_quality(frame, face))
+        return bright
+
+    def _sample_night(self, identity, bright: float | None) -> tuple[bool, str]:
+        """Em que luz guardar uma amostra desta pessoa: (pouca luz?, como foi decidido).
+
+        No infravermelho é sempre pouca luz (a imagem inteira fica sem cor). Com cor, decide pelo
+        rosto: pouca luz quando o brilho dele fica abaixo de REF_LOW do brilho típico do rosto da
+        própria pessoa com boa luz (o tom de pele não conta). Sem essa referência ainda (pessoa
+        nova, poucos quadros), vale a luz do cômodo.
+        """
+        if self._light_seen == INFRARED:
+            return True, 'infravermelho'
+        ref = identity.face_reference if identity is not None else None
+        if ref is None or bright is None:
+            return self.night, 'cômodo'
+        return bright < REF_LOW * ref, 'rosto'
+
+    def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
+        """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""
+        p = track.passage
+        best = max(p.best.values(), default=0.0)
+        if reliable or sim >= IGNORE_MAX_SIM or track.name or track.samples:
+            if track.ignored:
+                track.ignored = False
+                log(f'[{self.camera.room}] Rosto ignorado voltou a ser analisado (semelhança {sim:.2f}, '
+                    f'{"rosto bom" if reliable else "rosto ruim"})')
+            return
+        if track.ignored:
+            track.checked_at = now
+            return
+        in_spot = any(until > now and same_place(box, track.box) for box, until in self._ignored_spots)
+        steady = p.frames >= IGNORE_AFTER_FRAMES and p.good_frames == 0 and best < IGNORE_MAX_SIM
+        if in_spot or steady:
+            track.ignored, track.checked_at = True, now
+            reason = (f'{p.frames} quadros ruins, semelhança máxima {best:.2f}' if steady
+                      else 'no lugar de um rosto ignorado há pouco')
+            x1, y1, x2, _y2 = (int(v) for v in track.box)
+            log(f'[{self.camera.room}] Rosto ignorado ({reason}, {x2 - x1} px em {x1},{y1})')
+
+    def _classify(self, frame, face, now: float, exposure_stable: bool, faces_in_frame: int):
+        """O que é este rosto: (FaceView, trilha, comparação com a galeria, rosto bom)."""
+        s = self.settings
+        t0 = time.perf_counter()
+        emb = self.recognizer.get_normalized_embedding(frame, face.landmarks)
+        self.stats['faces'] += 1
+        self.stats['face_brightness'] += face_brightness(frame, face)  # só para o log, ainda não decide nada
+        self.stats['ms_rec'] += (time.perf_counter() - t0) * 1000
+
+        reliable = self._reliable(face)
+        track = self.tracker.assign(face, emb, reliable, now)
+        bright = self._record_face_light(frame, face, track, now)
+        track.confirmed_at = 0.0  # volta a valer só se este quadro reconhecer a pessoa com certeza
+        track.add_embedding(emb, reliable, bright)
+        # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim
+        m = self.gallery.evaluate(track.mean_embedding() if len(track.embs) >= 3 else emb)
+
+        if m.name is None:
+            known = False
+        elif m.runner_up is None:  # só uma pessoa na galeria: exige mais semelhança
+            known = m.sim >= s.threshold + SINGLE_PERSON_EXTRA
+        else:
+            known = m.sim >= s.threshold and m.margin >= s.margin
+        uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
+        if self.guided.active and self.guided.offer(
+            track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
+            self._sample_night(self.guided.capture.identity, bright)[0],
+        ):
+            track.samples.clear()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
+            track.passage.guided = self.guided.capture.name
+        inherited = bool(track.name) and now - track.named_at < NAME_INHERITANCE
+        # parece claramente outra pessoa conhecida: não herda o nome da trilha
+        looks_like_other = m.name is not None and m.name != track.name and m.sim >= s.threshold - LOOKALIKE_SLACK
+
+        result = track, m, reliable
+        if known:
+            return (self._known_face(frame, face, emb, track, m, now, exposure_stable, reliable), *result)
+        if inherited and not uncertain and not looks_like_other:
+            # quadro ruim de alguém já reconhecido nesta trilha: continua sendo essa pessoa
+            self.presence.mark(track.name, now)
+            identity = self._identity_by_name(track.name)
+            if (identity is not None and faces_in_frame == 1 and exposure_stable
+                    and m.name == track.name and m.sim >= s.threshold - 2 * LOOKALIKE_SLACK):
+                # um só rosto na imagem e parecido com a própria pessoa: pode melhorar a foto dela
+                self._try_photo(identity, frame, face, track.name)
+            return (FaceView(face, track.name.split(' (')[0], 'acompanhado', m.sim, True, track.id,
+                             identity.id if identity else None), *result)
+        if uncertain:
+            self.stats['uncertain'] += 1
+            return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id), *result
+        lookalike = bool(m.name) and m.sim >= s.threshold - LOOKALIKE_SLACK
+        if lookalike and not (reliable and self.gallery.weak(m.identity)):
+            # parecido com alguém conhecido, mas sem certeza: não vira pessoa nova
+            return (FaceView(face, 'Desconhecido', f'parecido com {m.name.split(" (")[0]}', m.sim, False, track.id),
+                    *result)
+        if reliable:
+            # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
+            # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
+            track.samples = (track.samples + [emb])[-60:]
+            score = self.quality.photo_score(frame, face, track.photo_score / PHOTO_IMPROVEMENT)[0] if exposure_stable else 0.0
+            if score > track.photo_score:
+                track.photo, track.photo_score = face_crop_jpeg(frame, face), score
+            n = len(track.samples)
+            title = 'Pessoa nova' if n >= 8 else 'Desconhecido'
+            detail = f'parecido com {m.name.split(" (")[0]}, {n} amostras' if lookalike else f'{n} amostras'
+            return FaceView(face, title, detail, max(m.sim, 0.0), False, track.id), *result
+        return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id), *result
+
+    def _known_face(self, frame, face, emb, track: Track, m: Match, now: float,
+                    exposure_stable: bool, reliable: bool) -> FaceView:
+        identity = m.identity
+        track.name, track.named_at = m.name, now
+        track.samples.clear()  # era alguém conhecido, não pessoa nova
+        if identity.name is not None or identity.id in self.settings.fixed_names:
+            # pessoa com nome: os próximos quadros só acompanham o rosto até a próxima conferência
+            track.confirmed_at, track.confirmed_id, track.confirmed_sim = now, identity.id, m.sim
+        self.presence.mark(m.name, now)
+        self.gallery.mark_seen(identity, now, self.camera.room)
+        if reliable and track.good_brights and self._light_seen != INFRARED:
+            self.gallery.note_face_light(identity, track.good_brights[-1])  # base da referência no rosto
+        if identity.name is None and identity.id not in self.settings.fixed_names:
+            self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
+        else:
+            self.enrollment.known_person_seen(track, m.name, identity, self.presence, now)
+
+        if len(track.embs) >= 4 and now - track.learned_at >= LEARN_INTERVAL:
+            # de tempos em tempos: conta o reconhecimento e, se o rosto for bom, aprende
+            track.learned_at = now
+            self.gallery.count_recognition(identity)
+            self._learn(frame, face, track, identity, reliable)
+
+        if exposure_stable:
+            self._try_photo(identity, frame, face, m.name)
+        return FaceView(face, m.name.split(' (')[0], identity.id, m.sim, True, track.id, identity.id)
+
+    def _learn(self, frame, face, track: Track, identity, reliable: bool) -> None:
+        """Aprende com a média dos quadros BONS da trilha, só se o rosto atual passar no filtro.
+
+        Reconhecer não basta para aprender: rosto pequeno, de lado, borrado, coberto ou com
+        óculos escuros não entra na galeria (evita que uma amostra ruim fique lá para sempre).
+        """
+        reason = self._learn_refusal(frame, face, track, identity, reliable)
+        if reason is None:
+            self.stats['learned'] += 1
+            track.passage.learn.append(f'aprendeu ({self._learn_note})')
+        else:
+            self.stats['learn_refused'][reason.split(' ')[0]] += 1
+            track.passage.learn.append(f'não aprendeu: {reason}')
+
+    def _learn_refusal(self, frame, face, track: Track, identity, reliable: bool) -> str | None:
+        """Tenta aprender; devolve o motivo da recusa (a primeira palavra agrupa no log) ou None."""
+        if not reliable:
+            return 'rosto_ruim (pequeno, de lado ou pouco nítido)'
+        if len(track.good_embs) < 4:
+            return f'poucos_quadros_bons ({len(track.good_embs)} de 4)'
+        ok, why = self.quality.learn_check(frame, face, self.settings.learn_min_quality)
+        if not ok:
+            return f'filtro ({why})'
+        mean = track.mean_good_embedding()
+        sim = self.gallery.similarity(identity, mean)
+        if sim < self.settings.learn_threshold:
+            return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
+        if sim >= NEAR_DUPLICATE:
+            return f'quase_igual ({sim:.2f}, já tem amostra assim)'
+        bright = float(np.mean(track.good_brights)) if track.good_brights else None
+        night, how = self._sample_night(identity, bright)
+        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self._light_seen}"
+        self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night)
+        return None

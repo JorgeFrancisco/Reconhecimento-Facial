@@ -1,0 +1,43 @@
+configuration:
+  cameras:
+    name: Cameras
+    description: 'One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared.'
+  names:
+    name: Rename IDs (optional)
+    description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed from HA. The easiest way is the "Renomear ID" button in the Gerenciamento tab.
+  threshold:
+    name: Recognition threshold
+    description: Minimum similarity (0.2 to 0.9) to consider it the same person. Higher = stricter.
+  margin:
+    name: Margin between people
+    description: How much the similarity to the best match must exceed the second best to assign the name. When in doubt, shows "Incerto".
+  learn_threshold:
+    name: Learning threshold
+    description: Only stores a new sample of the person when the similarity is above this value (avoids mixing people up).
+  learn_min_quality:
+    name: Minimum quality to learn
+    description: Minimum face quality (0 to 1, eDifFIQA model) to store a new sample. Small faces, far from the camera, score low; 0.35 accepts them without accepting bad frames.
+  presence_timeout:
+    name: Presence time (seconds)
+    description: How long the person is still considered "in the room" after the face was last seen.
+  fps:
+    name: Frames per second
+    description: How many frames to analyze per second when someone is in the room.
+  threads:
+    name: CPU cores
+    description: How many cores each model may use.
+  min_enroll_face_size:
+    name: Minimum new-person face size (px)
+    description: Minimum face size, in pixels, to count as a sample of the new person. Smaller faces are still recognized.
+  motion_sensitivity:
+    name: Motion sensitivity
+    description: Fraction of the image that must change to analyze immediately while the room is empty. Higher ignores blinking lights.
+  idle_interval:
+    name: Empty-room interval (seconds)
+    description: With nobody in the room, looks for faces once every this many seconds.
+  export_gallery:
+    name: Export gallery to /share
+    description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. Keep it off in normal use.
+  delete_ids:
+    name: Delete IDs
+    description: One ID per line (FACE-XXXXXXXX). On start, the App deletes these IDs from the gallery, with samples and photo. It cannot be undone; after deleting, you can empty the list.
