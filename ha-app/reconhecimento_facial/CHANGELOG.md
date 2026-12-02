@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+- Uma pessoa nova em aberto (oferta de cadastro) fazia todas as câmeras reconhecerem de novo,
+  em toda imagem, quem já estava reconhecido: com uma pessoa nova vista na Sala, o Escritório
+  reconheceu 214 vezes em 214 imagens (`nao_acompanhou=(cadastro 214)`) e a CPU do App foi a
+  176%. Agora quem já foi reconhecido continua só acompanhado, com a conferência a cada 2 s, que
+  também cancela a oferta quando a pessoa nova era essa pessoa num quadro ruim. Só o *Juntar
+  amostras do ID* reconhece em toda imagem (motivo `cadastro_guiado` no log).
+
 ## 1.2.0
 
 - O vídeo das câmeras chegava ~3 s atrasado ao App. O filtro do ffmpeg que deixava só os quadros
