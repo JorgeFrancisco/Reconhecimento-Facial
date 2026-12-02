@@ -180,6 +180,13 @@ class FaceMarksTest(unittest.TestCase):
         self.assertFalse(room.marks_on)
         self.assertEqual(self.marks_sent(cli)[-1], {'quantidade': 0, 'rostos': []})  # tira os quadrados
 
+    def test_turning_on_again_republishes_even_without_change(self):
+        room, cli = self.room()
+        room.on_message(cli, f'{m.PREFIX}/sala/marcar/set', 'OFF')
+        room.on_message(cli, f'{m.PREFIX}/sala/marcar/set', 'ON')
+        room.marks([])  # nada mudou para o App, mas o HA pode ter outra coisa no sensor
+        self.assertEqual(len(self.marks_sent(cli)), 2)
+
     def test_same_boxes_are_not_published_again(self):
         room, cli = self.room()
         room.marks([[10.0, 10.0, 5.0, 8.9]])

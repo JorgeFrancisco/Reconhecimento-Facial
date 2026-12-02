@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1
+
+- **Rostos no vídeo** é publicado de novo ao ligar ou desligar o interruptor e quando o HA
+  reinicia. Antes, sem mudança nas caixas, o sensor podia ficar com o valor antigo e mostrar um
+  quadrado velho.
+
 ## 0.27.0
 
 - Novo interruptor por cômodo **Marcar rostos no vídeo** (`switch.marcar_rostos_no_video_sala`,

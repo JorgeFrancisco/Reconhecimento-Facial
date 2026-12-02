@@ -211,8 +211,9 @@ class Room:
             if on != self.marks_on:
                 self.marks_on = on
                 log(f'Marcar rostos no vídeo {self.camera.of_room} {"ligado" if on else "desligado"}')
-                if not on:
-                    self.marks([], cli)  # tira os quadrados do vídeo
+            self._last_marks = None  # ligado: a próxima detecção publica mesmo sem mudança
+            if not on:
+                self.marks([], cli)  # tira os quadrados do vídeo
             cli.publish(f'{self.base}/marcar/estado', 'ON' if on else 'OFF', retain=True)
             return True
         if topic != f'{self.base}/malha/set':
@@ -443,6 +444,7 @@ class Publisher:
                 self.gallery_pending = True
                 for room in self.rooms:
                     room.photos_pending = True
+                    room._last_marks = None  # o sensor de rostos não é retido: a próxima detecção republica
                 self.images_after = time.time() + IMAGES_DELAY
         elif any(room.on_message(cli, topic, text) for room in self.rooms):
             pass
