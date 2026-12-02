@@ -6,8 +6,9 @@ com um único motor usado em dois lugares:
 1. **App (add-on) do Home Assistant**: lê uma ou mais câmeras RTSP e informa no HA **quem está em
    cada cômodo** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e cadastro de
    pessoas pelo próprio HA.
-2. **Programa do computador** (`app.py`): o mesmo motor com uma janela, para testar no notebook
-   (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA.
+2. **Programa do computador** (`app.py`): o mesmo processamento com uma janela, para testar e
+   otimizar no notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA. Com as
+   opções do App copiadas do HA, ele lê os mesmos streams, no mesmo ritmo e com os mesmos ajustes.
 
 Modelos usados: RetinaFace (detecção), ArcFace (reconhecimento), eDifFIQA (qualidade do rosto),
 HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478 pontos).
@@ -32,6 +33,7 @@ facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
   config.py              opções e valores padrão
   models.py              carga dos modelos com CPU limitada
   hub.py                 junta as câmeras: galeria e cadastro comuns, comandos (cadastrar, renomear)
+  room.py                vídeos de um cômodo (um ou dois streams) e resumo de minuto, iguais no HA e no computador
   engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
   tracking.py            acompanha cada rosto entre quadros
   enrollment.py          pessoa nova, oferta de cadastro e visitantes
@@ -62,16 +64,35 @@ as novidades no aviso de atualização).
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+winget install Gyan.FFmpeg                                       # leitor das câmeras de rede (o mesmo do App)
 .venv\Scripts\python app.py                                     # última câmera escolhida (ou a webcam 0)
-.venv\Scripts\python app.py --source rtsp://IP:8554/sala_h264    # câmera de rede
+.venv\Scripts\python app.py --camera Sala                       # câmera de data/cameras.txt pelo nome
+.venv\Scripts\python app.py --source rtsp://IP:8554/sala_sub     # câmera de rede pelo endereço
 .venv\Scripts\python app.py --source video.mp4                   # arquivo de vídeo
 ```
 
+As câmeras de rede são lidas pelo ffmpeg, como no App (no Windows, decodificando no processador).
+
+**Câmeras de rede:** uma por linha em `data/cameras.txt`, `Nome=rtsp://...`. Com dois streams,
+como a opção `detect_source` do App: `Nome=principal | secundário`. O arquivo é criado com
+exemplos comentados e fica fora do git, como a galeria (ele pode ter senhas).
+
 **Escolher a câmera com o programa aberto:** a tecla `c` abre a lista com as webcams do computador
-e as câmeras de rede de `data/cameras.txt` (uma por linha, `Nome=rtsp://...`; o arquivo é criado
-com exemplos comentados e fica fora do git, como a galeria). O número escolhe, e a troca é na
-hora: quem estava na câmera anterior sai do cômodo. A escolha fica em `data/camera_atual.txt`
-e vale na próxima vez que o programa abrir sem `--source`.
+e as câmeras de `cameras.txt`. O número escolhe, e a troca é na hora: quem estava na câmera
+anterior sai do cômodo. A escolha fica em `data/camera_atual.txt` e vale na próxima vez que o
+programa abrir sem `--source`.
+
+**Igual ao HA:** o programa usa o mesmo código do App para ler os vídeos do cômodo (um ou dois
+streams, abrindo o principal só quando precisa), com o detector retangular nas câmeras de rede e
+o mesmo resumo de minuto no log. Os ajustes vêm de `options.json` na pasta de dados, se existir
+(as opções do App copiadas do HA, sem as câmeras); senão, os padrões. Para testar com a galeria e
+as opções do HA, copie-as para uma pasta própria (fora do git, como `data-ha/`) e abra com
+`--data data-ha`.
+
+**Ritmo (tecla `r`):** o modo **HA** (padrão) analisa no ritmo do App, com a mesma economia
+quando o cômodo está vazio ou calmo, e é o que vale para medir e otimizar. O modo **notebook**
+(ou `--notebook`) analisa toda imagem que chega, sem economia: o vídeo fica mais fluido, mas gasta
+mais CPU e deixa de representar o HA.
 
 É o mesmo motor do App: acompanha cada rosto, dá o nome com margem sobre a segunda pessoa
 mais parecida (senão, "Incerto"), oferece o cadastro de pessoas novas (só com foto aceitável)
@@ -79,14 +100,24 @@ e aprende só com rostos bons. A galeria e as fotos ficam em `data/` (outra past
 separadas da galeria do HA. Uma galeria do programa antigo (formato de antes da versão 0.7) é
 deixada de lado, renomeada, e o programa começa com a galeria vazia.
 
-O painel da direita mostra o nome de cada rosto, quem está no cômodo, a oferta de cadastro
-(quando houver) e quantos IDs há na galeria. Só no computador, um rosto coberto (máscara, mão
-na boca) mostra o aviso **"rosto coberto (87%)"**; isso é só informação e não muda o
-reconhecimento.
+O programa abre só com o painel de informações: o nome de cada rosto, quem está no cômodo, a
+oferta de cadastro (quando houver) e quantos IDs há na galeria. Os outros painéis são ligados
+pelas teclas. O título do painel do rosto mostra as análises por segundo, o modo e o tempo de
+processamento de cada análise.
 
-Teclas: `q` sair, `c` escolhe a câmera, `1` mostra/esconde o rosto, `2` mostra/esconde a malha (escondida, nem é
-calculada), `m` modo da malha, `n` dá nome: cadastra a pessoa nova (quando o painel mostra a
-oferta) ou renomeia o rosto reconhecido (Enter salva, Esc cancela).
+Teclas:
+
+| Tecla | O que faz |
+|---|---|
+| `v` | Vídeo com um quadrado e o nome em cada rosto, como o painel do HA (`--video` abre ligado) |
+| `1` | Rosto principal ampliado (`--face`) |
+| `2` | Malha facial; desligada, nem é calculada (`--mesh`) |
+| `b` | Aviso de rosto coberto (máscara, mão na boca), só informação; custa ~20 ms por análise e confunde rosto de lado com coberto (`--covered`) |
+| `m` | Modo de desenho da malha |
+| `r` | Ritmo: modo HA ou notebook |
+| `c` | Escolhe a câmera |
+| `n` | Dá nome: cadastra a pessoa nova (quando o painel mostra a oferta) ou renomeia o rosto reconhecido (Enter salva, Esc cancela) |
+| `q` | Sai |
 
 Modelos extras de laboratório (desligados por padrão; cada um só é carregado quando ligado):
 
@@ -102,8 +133,9 @@ Modelos extras de laboratório (desligados por padrão; cada um só é carregado
 
 A emoção usa PyTorch (opcional): `.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu`. Idade, gênero e etnia são estimativas e erram com frequência.
 
-Outras opções (`app.py --help`): `--threshold`, `--margin`, `--learn-threshold`, `--threads`,
-`--det-size`, `--no-face`, `--no-mesh`, `--no-events`, `--rename ID NOME`, `--delete ID...`,
+Outras opções (`app.py --help`): `--detect-source` (secundário de uma câmera passada por
+`--source`), `--threshold`, `--margin`, `--learn-threshold`, `--threads` (valem por cima de
+`options.json`), `--det-size`, `--no-events`, `--rename ID NOME`, `--delete ID...`,
 `--snapshot arquivo.png`.
 
 ---
@@ -113,14 +145,19 @@ Outras opções (`app.py --help`): `--threshold`, `--margin`, `--learn-threshold
 ### Arquitetura
 
 ```
-Câmera (ex.: Xiaomi C200) ─► go2rtc (App)        ─► App Reconhecimento Facial ─► MQTT ─► Home Assistant
-                              preload: sala            RetinaFace + ArcFace          (Mosquitto)  sensores, câmeras,
-                              sala_ia (H.264, 5 fps)   + acompanhamento de rostos                 botão de cadastro
+Câmera RTSP ─┬─ principal (3 MP) ─────────────────────► App Reconhecimento Facial ─► MQTT ─► Home Assistant
+             └─ secundário ─► go2rtc (sala_sub) ─┬───►  detecção no secundário,    (Mosquitto)  sensores, câmeras,
+                              só repassa         └───►  reconhecimento no principal              botão de cadastro
+                                                   vídeo do card no HA
 ```
 
-- O **go2rtc** mantém uma única conexão com a câmera (`preload`) e entrega um stream leve
-  (`sala_ia`: H.264, 1280 px, 5 fps) para o App. Ele não é obrigatório: uma câmera RTSP com
-  substream H.264 pode ir direto no App.
+- **Dois streams:** o App acha e acompanha os rostos no **secundário** (leve, sempre aberto) e
+  reconhece no recorte do rosto no **principal**, que só fica aberto quando há movimento, rosto
+  ou alguém no cômodo. Com um stream só, o mesmo vídeo faz tudo.
+- O **go2rtc** só repassa o secundário (sem converter), para a câmera mandar esse stream uma vez
+  só, ao App e ao vídeo do card no HA. Câmera sem RTSP (como as Xiaomi) pode entrar pelo go2rtc.
+- O secundário de preferência na proporção do principal (16:9, por exemplo 640x360); se vier
+  achatado (640x480), o App estica de volta.
 - O App publica tudo por **MQTT discovery**, sem configuração manual no HA.
 - Várias câmeras (uma por cômodo) são analisadas pelo mesmo App, com uma galeria só.
 
@@ -189,18 +226,17 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 
 ### Instalação
 
-1. Instale o App **go2rtc** (repositório `https://github.com/AlexxIT/hassio-addons`), adicione a
-   câmera e crie os streams:
+1. (Opcional, com dois streams) Instale o App **go2rtc** (repositório
+   `https://github.com/AlexxIT/hassio-addons`) e crie um stream que só repassa o secundário:
 
    ```yaml
-   preload:
-     sala: video
    streams:
-     sala:
-       - xiaomi://...            # ou rtsp://... da sua câmera
-     sala_ia:
-       - ffmpeg:sala#video=h264#width=1280#raw=-r 5#hardware
+     sala_sub:
+       - rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=1
    ```
+
+   No App, `detect_source` aponta para `rtsp://172.30.32.1:8554/sala_sub` (o go2rtc visto de
+   dentro do HA) e `source` direto para o principal da câmera.
 
 2. Na loja de Apps do Home Assistant, em **Repositórios**, adicione
    `https://github.com/JorgeFrancisco/Reconhecimento-Facial` e instale **Reconhecimento Facial**.

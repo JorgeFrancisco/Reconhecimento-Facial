@@ -30,7 +30,9 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
   `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
 - `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
-  com `subtype=1`, 640x480). Com ele, o App acha e acompanha os rostos no secundário, que é leve e
+  com `subtype=1`; de preferência 640x360, na proporção do principal: um secundário achatado em
+  640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo do
+  painel, use um stream do go2rtc que só o repassa (`rtsp://172.30.32.1:8554/<nome>`). Com ele, o App acha e acompanha os rostos no secundário, que é leve e
   chega sem atraso, e usa o `source` (principal) só para reconhecer: leva a caixa do rosto para o
   principal, acha o rosto de novo só num recorte em volta dela e reconhece com o detalhe dos 3 MP.
   O quadrado do painel sai do secundário e anda junto com o vídeo. Se o principal ficar para trás
@@ -49,7 +51,7 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   ```
 - O App lê o RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (Intel, VAAPI):
   reduz a imagem para no máximo 1920 de largura e fica só com os quadros que analisa (um a mais
-  por segundo que a opção `fps`). Assim o stream principal da câmera, mesmo HEVC de 3 MP a 30
+  por segundo que a opção `fps`), descartando os outros sem segurar nenhum. Assim o stream principal da câmera, mesmo HEVC de 3 MP a 30
   quadros, pesa pouco no processador e chega sem atraso. Se a placa de vídeo falhar, o ffmpeg
   usa o processador (aviso no log). A senha nunca aparece no log.
 - O nome do cômodo vira o identificador das entidades no HA: sem acentos, em minúsculas e com
