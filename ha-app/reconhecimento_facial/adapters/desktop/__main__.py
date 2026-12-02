@@ -1,8 +1,10 @@
 """Programa do computador: o mesmo motor do App do HA, com uma janela no lugar do MQTT.
 
-Mostra lado a lado o rosto principal, a malha facial e um painel com o nome de cada rosto,
-quem está no cômodo e a situação do cadastro. Serve para testar o reconhecimento no
-notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA.
+Mostra lado a lado o vídeo, o rosto principal, a malha facial e um painel com o nome de cada
+rosto, quem está no cômodo e a situação do cadastro. Serve para testar e otimizar no notebook
+o mesmo processamento do HA: os vídeos do cômodo (um ou dois streams), o ritmo de detecção e o
+resumo de minuto vêm do mesmo código (facerec.room), e com <data>/options.json (as opções do
+App do HA) os ajustes também são os mesmos.
 
 Teclas: q/ESC sair | v vídeo com retângulo nos rostos | 1 rosto | 2 malha | m modo da malha | c escolhe a câmera
         n dá nome: cadastra a pessoa nova ou renomeia o rosto reconhecido (Enter salva, Esc cancela)
@@ -19,20 +21,25 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import json
+
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
-from facerec.models import limit_cpu, load_detector, load_mesher, load_recognizer
-from facerec.vision.camera import Camera
+from facerec.models import WIDE, limit_cpu, load_detector, load_mesher, load_recognizer
+from facerec.room import MinuteReport, RoomVideo
+from facerec.vision.dual import iou, stretch
 from facerec.vision.quality import QualityModels
 
 from . import overlay
 from .lab import LAB_KEYS, Lab
-from .sources import Source, WebcamFinder, choices, last_source, save_last_source
+from .sources import Source, WebcamFinder, choices, find_source, last_source, network_sources, save_last_source
 
 WINDOW = 'Reconhecimento Facial'
 DEFAULT_DATA = Path(__file__).resolve().parents[4] / 'data'  # pasta data/ na raiz do repositório
 MESSAGE_SECONDS = 6.0
+REFINE_SIZE = 320  # detector do recorte do principal (o mesmo do App do HA)
+IN_VIEW = 1.5  # s desde o último quadro com o rosto para mostrar o rosto e a malha (como no HA)
 
 
 class EventLog:
@@ -71,12 +78,15 @@ def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--source', help='webcam (0), rtsp://... ou arquivo de vídeo (padrão: a última escolhida '
                     'com a tecla "c", ou a webcam 0)')
+    ap.add_argument('--camera', metavar='NOME', help='câmera de <data>/cameras.txt pelo nome (com o secundário dela)')
+    ap.add_argument('--detect-source', help='stream secundário (como a opção detect_source do App do HA); '
+                    'com uma câmera de cameras.txt, vale o secundário escrito lá')
     ap.add_argument('--data', type=Path, default=DEFAULT_DATA, help='pasta da galeria e das fotos (padrão: data/)')
     ap.add_argument('--det-size', type=int, help='entrada do detector em px (padrão 320 na webcam, 640 no resto)')
-    ap.add_argument('--threshold', type=float, default=d.threshold, help='semelhança mínima para dar o nome')
-    ap.add_argument('--margin', type=float, default=d.margin, help='margem sobre a segunda pessoa mais parecida')
-    ap.add_argument('--learn-threshold', type=float, default=d.learn_threshold, help='semelhança mínima para aprender')
-    ap.add_argument('--threads', type=int, default=4, help='núcleos de CPU por modelo')
+    ap.add_argument('--threshold', type=float, help=f'semelhança mínima para dar o nome (padrão {d.threshold})')
+    ap.add_argument('--margin', type=float, help=f'margem sobre a segunda pessoa mais parecida (padrão {d.margin})')
+    ap.add_argument('--learn-threshold', type=float, help=f'semelhança mínima para aprender (padrão {d.learn_threshold})')
+    ap.add_argument('--threads', type=int, help=f'núcleos de CPU por modelo (padrão {d.threads}, como no HA)')
     ap.add_argument('--no-face', action='store_true', help='não mostra o painel do rosto')
     ap.add_argument('--no-mesh', action='store_true', help='não calcula nem mostra a malha')
     ap.add_argument('--no-video', action='store_true', help='não mostra o vídeo com o retângulo nos rostos')
@@ -89,40 +99,79 @@ def parse_args() -> argparse.Namespace:
     return ap.parse_args()
 
 
+def load_settings(args, source: Source) -> Settings:
+    """Os ajustes do App do HA (<data>/options.json, sem as câmeras), se houver; senão os padrões.
+
+    As opções da linha de comando valem por cima. O ritmo de detecção é o mesmo do HA.
+    """
+    path = args.data / 'options.json'
+    raw = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    settings = Settings.from_options({k: v for k, v in raw.items() if k != 'cameras'})
+    for name, value in (('threshold', args.threshold), ('margin', args.margin),
+                        ('learn_threshold', args.learn_threshold), ('threads', args.threads)):
+        if value is not None:
+            setattr(settings, name, value)
+    settings.detector_size = args.det_size or (320 if source.is_webcam else settings.detector_size)
+    settings.cameras = [camera_config(source)]
+    return settings
+
+
+def camera_config(source: Source) -> CameraConfig:
+    return CameraConfig('Computador', source.source, 'o', detect_source=source.detect_source)
+
+
+def load_detectors(settings: Settings, source: Source, cache: dict) -> tuple:
+    """Detector do quadro (retangular nas câmeras de rede, como no HA) e o do recorte (com dois streams)."""
+    aspect = 1.0 if source.is_webcam else WIDE
+    key = (settings.detector_size, aspect)
+    if key not in cache:
+        cache[key] = load_detector(*key)
+    if source.detect_source and 'refiner' not in cache:
+        cache['refiner'] = load_detector(REFINE_SIZE)
+    return cache[key], cache.get('refiner') if source.detect_source else None
+
+
 def main() -> None:
     args = parse_args()
-    args.source = args.source or last_source(args.data) or '0'
-    webcam = args.source.isdigit()
-    settings = Settings(
-        cameras=[CameraConfig('Computador', args.source, 'o')], threshold=args.threshold, margin=args.margin, learn_threshold=args.learn_threshold,
-        threads=args.threads, detector_size=args.det_size or (320 if webcam else 640),
-        idle_interval=0.0, steady_interval=0.0,  # no computador detecta em todo quadro
-    )
+    source = find_source(args.data, args.source or last_source(args.data) or '0')
+    if args.camera:
+        found = [s for s in network_sources(args.data) if s.name.lower() == args.camera.lower()]
+        if not found:
+            raise SystemExit(f'Câmera "{args.camera}" não está em {args.data / "cameras.txt"}')
+        source = found[0]
+    if args.detect_source:
+        source = Source(source.name, source.source, args.detect_source)
+    settings = load_settings(args, source)
     limit_cpu(settings.threads)
     store = GalleryStore(args.data / 'gallery.json')
-    gallery = Gallery(store, PhotoStore(args.data / 'photos'))
-    detector = load_detector(settings.detector_size)
-    hub = Hub(settings, gallery, detector, load_recognizer(), QualityModels())
+    gallery = Gallery(store, PhotoStore(args.data / 'photos'), settings.fixed_names)
+    cache: dict = {}
+    detector, refiner = load_detectors(settings, source, cache)
+    hub = Hub(settings, gallery, detector, load_recognizer(), QualityModels(), refiner=refiner)
     if args.rename:
         print(hub.rename(*args.rename))
         return
     if args.delete:
         gallery.delete(args.delete)
         return
-    DesktopApp(args, settings, hub, {settings.detector_size: detector}).run()
+    DesktopApp(args, settings, hub, cache, source).run()
 
 
 class DesktopApp:
-    def __init__(self, args, settings: Settings, hub: Hub, detectors: dict) -> None:
+    def __init__(self, args, settings: Settings, hub: Hub, detectors: dict, source: Source) -> None:
         self.args, self.settings, self.hub = args, settings, hub
         self.engine = hub.engines[0]  # uma câmera só no computador
-        self.camera = Camera(settings.cameras[0].source)
+        self.source = source
+        self.det_size = Settings().detector_size if source.is_webcam else settings.detector_size
+        self.room = RoomVideo(settings.cameras[0], self.engine, settings.fps, mirror=source.is_webcam)
+        self.room.open()
+        self.report = MinuteReport()
         self.detectors = detectors  # tamanho de entrada -> detector (webcam 320, câmera de rede 640)
         self.finder = WebcamFinder()  # webcams para a tecla "c" (procura numa thread)
-        self.finder.search(int(self.camera.source) if self.camera.is_webcam else None)
+        self.finder.search(int(self.source.source) if self.source.is_webcam else None)
         self.picker: list[Source] | None = None  # lista aberta pela tecla "c"
         self.lab = Lab({option: getattr(args, option) for _, option, _ in LAB_KEYS})
-        self.lab.set_mirrored(self.camera.is_webcam)  # a webcam é mostrada espelhada
+        self.lab.set_mirrored(self.source.is_webcam)  # a webcam é mostrada espelhada
         self.show_face, self.show_mesh = not args.no_face, not args.no_mesh
         self.show_video = not args.no_video  # vídeo inteiro com retângulo e nome em cada rosto
         self.mesh_mode = 0
@@ -139,52 +188,107 @@ class DesktopApp:
         self.message, self.message_until = msg, time.time() + MESSAGE_SECONDS
 
     def run(self) -> None:
-        seq, last_t = 0, time.perf_counter()
-        warmup = 15 if self.args.snapshot else 0
+        """O mesmo laço do App do HA: no ritmo da opção fps, um quadro novo por volta.
+
+        Entre uma volta e outra, só o painel de vídeo é atualizado, no ritmo da câmera (como o
+        vídeo do card no HA, que não depende do App), com os quadrados da última detecção.
+        """
+        interval = 1.0 / self.settings.fps
+        canvas, live, steps, last_t = None, [], 0, time.perf_counter()
+        marks, mark_views, size = [], [], None
+        next_step = 0.0
         while True:
-            frame, seq = self.camera.wait(seq)
-            if frame is None:
-                if self.args.snapshot:
-                    continue
-                wait = np.full((overlay.PANEL, overlay.PANEL * 2, 3), 18, np.uint8)
-                overlay.put_text(wait, self.camera.status, (20, overlay.PANEL // 2), 0.7, (0, 200, 255))
-                overlay.put_text(wait, 'c: escolher outra câmera', (20, overlay.PANEL // 2 + 40), 0.6, (170, 170, 170))
-                cv2.imshow(WINDOW, self.draw_picker(wait))
-                if not self.handle_key(cv2.waitKey(200) & 0xFF, []):
+            room = self.room
+            if time.time() < next_step:  # entre as voltas: só o vídeo
+                if canvas is not None and self.show_video and size is not None:
+                    video = self.video_frame(size)
+                    if video is not None:
+                        panel = self.video_panel(video, marks, mark_views, size)
+                        if panel.shape[1] <= canvas.shape[1]:
+                            canvas[:, :panel.shape[1]] = panel
+                if not self.args.snapshot:
+                    cv2.imshow(WINDOW, self.draw_picker(canvas if canvas is not None else self.waiting()))
+                if not self.handle_key(cv2.waitKey(15) & 0xFF, live):
                     break
-                if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                if not self.args.snapshot and cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     break
                 continue
+            next_step = time.time() + interval
+            room.sync_detail()  # abre ou fecha o principal (dois streams)
             t0 = time.perf_counter()
-            if self.camera.is_webcam:
-                frame = cv2.flip(frame, 1)  # modo espelho (só na webcam)
-            result = self.engine.process(frame)
+            step = room.step()
             self.hub.tick()
-            if warmup:
-                warmup -= 1
-                continue
-            canvas = self.draw(frame, result.faces)
-            self.proc_ms = 0.9 * self.proc_ms + 0.1 * (time.perf_counter() - t0) * 1000
-            now = time.perf_counter()
-            self.fps = 0.9 * self.fps + 0.1 / max(now - last_t, 1e-6)
-            last_t = now
-            if self.args.snapshot:
-                self.args.snapshot.parent.mkdir(parents=True, exist_ok=True)
-                cv2.imwrite(str(self.args.snapshot), canvas)
-                print(f'snapshot salvo em {self.args.snapshot} | rostos: {[v.title for v in result.faces]}')
+            self.report.run([room])  # resumo de minuto, igual ao do HA
+            if step is not None:
+                result, size = step
+                if result.detected:
+                    marks, mark_views = result.marks, result.faces
+                steps += 1
+                self.proc_ms = 0.9 * self.proc_ms + 0.1 * (time.perf_counter() - t0) * 1000
+                now = time.perf_counter()
+                self.fps = 0.9 * self.fps + 0.1 / max(now - last_t, 1e-6)
+                last_t = now
+                live = room.faces if time.time() - room.faces_at < IN_VIEW else []
+                video = self.video_frame(size)
+                frame = room.frame if room.frame is not None else video
+                canvas = self.draw(frame, live, video, marks, mark_views, size)
+                if self.args.snapshot and steps >= 15:
+                    self.args.snapshot.parent.mkdir(parents=True, exist_ok=True)
+                    cv2.imwrite(str(self.args.snapshot), canvas)
+                    print(f'snapshot salvo em {self.args.snapshot} | rostos: {[v.title for v in mark_views]}')
+                    break
+            if not self.args.snapshot:
+                cv2.imshow(WINDOW, self.draw_picker(canvas if canvas is not None else self.waiting()))
+            if not self.handle_key(cv2.waitKey(1) & 0xFF, live):
                 break
-            cv2.imshow(WINDOW, self.draw_picker(canvas))
-            if not self.handle_key(cv2.waitKey(1) & 0xFF, result.faces):
+            if not self.args.snapshot and cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
-            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
-                break
+            if self.room is not room:  # trocou de câmera: a tela volta a esperar a nova
+                canvas, marks, mark_views = None, [], []
             self.engine.gallery.save()
         self.engine.gallery.save(force=True)
-        self.camera.stop()
+        self.room.close()
         cv2.destroyAllWindows()
 
+    def waiting(self) -> np.ndarray:
+        """Ainda sem imagem: a situação da câmera."""
+        canvas = np.full((overlay.PANEL, overlay.PANEL * 2, 3), 18, np.uint8)
+        pacing = self.room.pacing
+        status = pacing.status if pacing is not None else 'Câmera fechada'
+        overlay.put_text(canvas, status, (20, overlay.PANEL // 2), 0.7, (0, 200, 255))
+        overlay.put_text(canvas, 'c: escolher outra câmera', (20, overlay.PANEL // 2 + 40), 0.6, (170, 170, 170))
+        return canvas
+
+    def video_panel(self, video: np.ndarray, marks: list, mark_views: list, size) -> np.ndarray:
+        """O vídeo com o quadrado do painel do HA em cada rosto, e o nome do rosto reconhecido."""
+        boxes = []
+        sx, sy = video.shape[1] / size[1], video.shape[0] / size[0]
+        for face in marks:
+            bbox = [float(face.bbox[0]) * sx, float(face.bbox[1]) * sy,
+                    float(face.bbox[2]) * sx, float(face.bbox[3]) * sy]
+            view = max(mark_views, key=lambda v: iou(v.face.bbox, face.bbox), default=None)
+            if view is not None and iou(view.face.bbox, face.bbox) > 0.3:
+                boxes.append((bbox, view.title, view.known))
+            else:
+                boxes.append((bbox, '', False))
+        panel = overlay.video_panel(video, boxes)
+        overlay.title(panel, 'Vídeo')
+        return panel
+
+    def video_frame(self, size) -> np.ndarray | None:
+        """A imagem do stream que dita o ritmo (o vídeo do painel), na proporção do principal."""
+        pacing = self.room.pacing
+        frame = pacing.read()[0] if pacing is not None else None
+        if frame is None:
+            return None
+        if self.room.mirror and self.room.detect is None:
+            return cv2.flip(frame, 1)
+        if self.room.detect is not None and size is not None:
+            return stretch(frame, size[1] / size[0])
+        return frame
+
     # ------------------------------------------------------------- tela ---
-    def draw(self, frame: np.ndarray, views: list) -> np.ndarray:
+    def draw(self, frame: np.ndarray, views: list, video, marks: list, mark_views: list, size) -> np.ndarray:
         P = overlay.PANEL
         main = max(views, key=lambda v: (v.face.bbox[2] - v.face.bbox[0]) * (v.face.bbox[3] - v.face.bbox[1]), default=None)
         face_panel = mesh_panel = None
@@ -222,10 +326,8 @@ class DesktopApp:
 
         perf = f'{self.fps:4.1f} fps | proc {self.proc_ms:4.0f} ms'
         panels = []
-        if self.show_video:
-            video = overlay.video_panel(frame, views)
-            overlay.title(video, 'Vídeo')
-            panels.append(video)
+        if self.show_video and video is not None:
+            panels.append(self.video_panel(video, marks, mark_views, size))
         if face_panel is not None:
             overlay.title(face_panel, f'Rosto   {perf}')
             panels.append(face_panel)
@@ -246,10 +348,10 @@ class DesktopApp:
         """Lista de câmeras da tecla "c" por cima da janela (número escolhe, Esc fecha)."""
         if self.picker is None:
             return canvas
-        self.picker = choices(self.finder, self.args.data, self.camera.source)[:9]
+        self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
         lines = ['Escolha a câmera (número) | Esc fecha']
         for i, src in enumerate(self.picker, 1):
-            atual = '  (atual)' if src.source == self.camera.source else ''
+            atual = '  (atual)' if src.source == self.source.source else ''
             lines.append(f'{i}  {src.name}{atual}')
         if self.finder.searching:
             lines.append('procurando webcams…')
@@ -267,17 +369,17 @@ class DesktopApp:
 
     def switch_camera(self, src: Source) -> None:
         """Troca a câmera sem fechar o programa: encerra as trilhas e a presença da anterior."""
-        if src.source == self.camera.source:
+        if src.source == self.source.source:
             self.say(f'Já está na câmera {src.name}')
             return
-        self.camera.stop()
-        self.engine.pause()  # quem estava na câmera anterior sai (vira passagem, como no HA)
-        self.camera = Camera(src.source)
-        self.engine.camera.source = src.source
-        size = self.args.det_size or (320 if src.is_webcam else 640)
-        if size not in self.detectors:
-            self.detectors[size] = load_detector(size)
-        self.engine.detector = self.detectors[size]
+        self.room.close()  # quem estava na câmera anterior sai (vira passagem, como no HA)
+        self.source = src
+        camera = self.engine.camera
+        camera.source, camera.detect_source = src.source, src.detect_source
+        self.settings.detector_size = self.args.det_size or (320 if src.is_webcam else self.det_size)
+        self.engine.detector, self.engine.refiner = load_detectors(self.settings, src, self.detectors)
+        self.room = RoomVideo(camera, self.engine, self.settings.fps, mirror=src.is_webcam)
+        self.room.open()
         self.lab.set_mirrored(src.is_webcam)
         self.roi_smooth = None
         save_last_source(self.args.data, src.source)
@@ -311,8 +413,8 @@ class DesktopApp:
         if key == ord('n'):
             self.start_typing(views)
         elif key == ord('c'):
-            self.finder.search(int(self.camera.source) if self.camera.is_webcam else None)
-            self.picker = choices(self.finder, self.args.data, self.camera.source)[:9]
+            self.finder.search(int(self.source.source) if self.source.is_webcam else None)
+            self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
         elif key == ord('m'):
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
         elif key == ord('v'):

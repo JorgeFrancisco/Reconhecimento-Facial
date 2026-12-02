@@ -188,10 +188,10 @@ class LiveFacesTest(unittest.TestCase):
 
     def setUp(self):
         import types
-        from adapters.homeassistant.__main__ import HomeAssistantApp
         from facerec.engine import FaceView
-        self.live = HomeAssistantApp.live_faces
+        from facerec.room import RoomVideo
         self.room = types.SimpleNamespace(detect=object())
+        self.live = lambda room, *a: RoomVideo.live_faces(room, *a)
         self.view = FaceView(FakeFace(720, 360, 144), 'Ana', '', 0.6, True, 1)
 
     def test_synced_main_stream_gives_the_detail(self):

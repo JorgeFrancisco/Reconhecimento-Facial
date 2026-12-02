@@ -6,6 +6,8 @@ Os imports do uniface ficam dentro das funções: eles precisam acontecer depois
 
 from __future__ import annotations
 
+import numpy as np
+
 import cv2
 import onnxruntime as ort
 
@@ -32,14 +34,37 @@ def limit_cpu(threads: int) -> None:
     cv2.setNumThreads(threads)
 
 
-def load_detector(input_size: int):
-    """RetinaFace MNET_025: 320 px leva ~7 ms (webcam); 640 px acha rostos pequenos (sala inteira)."""
+WIDE = 16 / 9  # proporção das câmeras de rede (o principal e o secundário esticado)
+
+
+def detector_shape(input_size: int, aspect: float = 1.0) -> tuple[int, int]:
+    """Entrada do detector (largura, altura) para imagens na proporção `aspect`.
+
+    A imagem é encaixada na entrada mantendo a proporção; numa entrada quadrada, uma imagem 16:9
+    ocupa só 56% dela e o resto é faixa preta, que custa o mesmo para processar. A altura vira
+    múltiplo de 32 (exigência do modelo) e a resolução no rosto é a mesma da entrada quadrada.
+    """
+    height = min(input_size, int(np.ceil(input_size / aspect / 32) * 32)) if aspect > 1 else input_size
+    return input_size, height
+
+
+def load_detector(input_size: int, aspect: float = 1.0):
+    """RetinaFace MNET_025: 320 px leva ~7 ms (webcam); 640 px acha rostos pequenos (sala inteira).
+
+    Com `aspect` > 1 (câmera 16:9), a entrada é retangular (640x384): os mesmos rostos com ~40%
+    menos tempo (medido nas imagens do Escritório).
+    """
     from uniface import RetinaFace
+    from uniface.common import generate_anchors
     from uniface.constants import RetinaFaceWeights
 
-    return RetinaFace(
-        model_name=RetinaFaceWeights.MNET_025, input_size=(input_size, input_size), confidence_threshold=0.6
-    )
+    width, height = detector_shape(input_size, aspect)
+    detector = RetinaFace(model_name=RetinaFaceWeights.MNET_025, input_size=(width, height), confidence_threshold=0.6)
+    if width != height:
+        # a biblioteca gera as âncoras com largura e altura trocadas (só aparece fora do quadrado:
+        # rostos repetidos e caixas no lugar errado); aqui vão na ordem que ela de fato usa
+        detector._priors = generate_anchors(image_size=(height, width))
+    return detector
 
 
 def load_recognizer():

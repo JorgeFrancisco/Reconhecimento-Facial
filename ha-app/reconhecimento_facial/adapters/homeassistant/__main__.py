@@ -16,7 +16,6 @@ Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria d
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import time
@@ -29,12 +28,11 @@ from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore  # noqa: E402
 from facerec.log import log  # noqa: E402
-from facerec.models import limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
+from facerec.models import WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
-from facerec.vision.camera import Camera, hide_password, process_cpu_seconds, video_card_report  # noqa: E402
-from facerec.engine import DETAIL_IDLE  # noqa: E402
-from facerec.vision.dual import SYNC_TOLERANCE, scale_face, stretch  # noqa: E402
+from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
+from facerec.room import MinuteReport, RoomVideo  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -85,18 +83,12 @@ def camera_text(c) -> str:
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
 
 
-class RoomRuntime:
-    """Uma câmera: o vídeo, o motor dela e as entidades do cômodo."""
+class RoomRuntime(RoomVideo):
+    """Uma câmera: os vídeos e o motor dela (RoomVideo, igual no computador) e as entidades do cômodo."""
 
-    def __init__(self, camera, engine, entities) -> None:
-        self.camera = camera
-        self.video: Camera | None = None  # aberto só com o reconhecimento do cômodo ligado
-        self.detect: Camera | None = None  # stream secundário (opção detect_source), sempre aberto
-        self.on = False  # reconhecimento do cômodo ligado (com dois streams o principal abre e fecha)
-        self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
-        self.engine, self.entities = engine, entities
-        self.last_seq = 0
-        self.frame, self.faces, self.faces_at = None, [], 0.0  # último quadro com detecção (para a malha)
+    def __init__(self, camera, engine, entities, fps: float) -> None:
+        super().__init__(camera, engine, fps)
+        self.entities = entities
         self.list_key: tuple | None = None  # o que a lista publicada mostra
         self.list_sent_at = 0.0
 
@@ -109,13 +101,15 @@ class HomeAssistantApp:
             log('App parado: nenhum cômodo válido na opção "cameras"')
             raise SystemExit(1)
         limit_cpu(s.threads)
-        detector, recognizer = load_detector(s.detector_size), load_recognizer()
+        # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
+        detector, recognizer = load_detector(s.detector_size, WIDE), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE) if any(c.detect_source for c in s.cameras) else None
         self.gallery = open_gallery(s)
         self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
-        self.rooms = [RoomRuntime(c, e, r) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
+        self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
+        self.report = MinuteReport()
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
         for line in video_card_report():
@@ -137,7 +131,7 @@ class HomeAssistantApp:
             for room in self.rooms:
                 if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
                     room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
-                self.sync_detail(room)
+                room.sync_detail()
             for room in self.rooms:  # um quadro de cada câmera por volta
                 self.process_room(room)
                 for passage in room.engine.take_passages():
@@ -152,14 +146,7 @@ class HomeAssistantApp:
             self.publish_gallery()
             self.pub.flush_images()
             self.gallery.save()
-            reported = False
-            for room in self.rooms:
-                report = room.engine.stats_report(time.time())
-                if report and room.on:  # desligado: sem resumo de minuto zerado
-                    log(report)
-                    reported = True
-            if reported:
-                self.log_cpu()
+            self.report.run(self.rooms)  # resumo de minuto (motor, CPU e atraso)
             light_days = self.hub.take_light_days()
             if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
                 storage.save_light_days(light_days)
@@ -167,120 +154,26 @@ class HomeAssistantApp:
 
     def process_room(self, room: RoomRuntime) -> None:
         """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""
-        if not room.on:
+        step = room.step()
+        if step is None:
             return
-        detail, synced, size = None, True, None
-        if room.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
-            frame, seq = room.detect.read()
-            if room.video is not None:
-                detail = room.video.read()[0]
-            if detail is not None:
-                room.main_size = detail.shape[:2]
-                synced = abs(room.detect.frame_time - room.video.frame_time) <= SYNC_TOLERANCE
-            size = room.main_size
-            if size is None:  # o principal ainda não chegou nenhuma vez: as caixas precisam da escala dele
-                return
-        else:
-            frame, seq = room.video.read()
-        if frame is None or seq == room.last_seq:
-            return
-        room.last_seq = seq
-        result = room.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
-        if result.detected:
-            room.frame, room.faces = self.live_faces(room, frame, detail, synced, size, result.faces)
-            room.faces_at = time.time()
-            if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
-                height, width = size if size is not None else frame.shape[:2]
-                room.entities.marks(face_boxes(result.marks, width, height))
-
-    @staticmethod
-    def live_faces(room: RoomRuntime, frame, detail, synced: bool, size, faces: list) -> tuple:
-        """Imagem e rostos para a lista e a malha, sempre do mesmo momento.
-
-        Com o principal em sincronia, o detalhe dele. Atrasado ou fechado, o secundário (na
-        proporção do principal), que está em dia com o quadrado: um pouco menos de detalhe, mas a
-        malha não fica para trás nem some (antes ela esperava o principal e sumia nos atrasos).
-        """
-        if room.detect is None:
-            return frame, faces
-        if detail is not None and synced:
-            return detail, faces
-        height, width = size
-        small = stretch(frame, width / height)
-        sx, sy = small.shape[1] / width, small.shape[0] / height
-        return small, [dataclasses.replace(v, face=scale_face(v.face, sx, sy)) for v in faces]
-
-    def videos(self, room: RoomRuntime) -> list[tuple[str, Camera]]:
-        """Os streams abertos do cômodo, com o nome para o log."""
-        found = [(room.camera.room, room.video)] if room.video is not None else []
-        if room.detect is not None:
-            found.append((f'{room.camera.room} secundário', room.detect))
-        return found
-
-    def log_cpu(self) -> None:
-        """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada câmera."""
-        spent, now = process_cpu_seconds(), time.time()
-        mark, self._cpu_mark = getattr(self, '_cpu_mark', None), (spent, now)
-        parts = []
-        if spent is not None and mark is not None and mark[0] is not None:
-            parts.append(f'App {100 * (spent - mark[0]) / (now - mark[1]):.0f}%')
-        for room in self.rooms:
-            for name, video in self.videos(room):
-                cpu = video.ffmpeg_cpu()
-                if cpu is not None:
-                    parts.append(f'ffmpeg {name} {cpu:.0f}%')
-        if parts:
-            log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
-        delays = []
-        for room in self.rooms:
-            for name, video in self.videos(room):
-                delay = video.take_delay()
-                if delay is not None:
-                    delays.append(f'{name} médio {delay[0]:.1f} s, máximo {delay[1]:.1f} s')
-        if delays:
-            log(f'[Atraso do vídeo 1 min] {"; ".join(delays)}')
+        result, (height, width) = step
+        if result.detected and room.entities.marks_on:  # quadrados no vídeo do painel
+            room.entities.marks(face_boxes(result.marks, width, height))
 
     def sync_video(self, room: RoomRuntime) -> None:
         """Abre ou fecha o vídeo do cômodo conforme os interruptores (geral e do cômodo).
 
-        Desligado, o stream é fechado (o go2rtc também para de converter o vídeo) e quem estava
-        no cômodo sai na hora: o sensor passa a "Desligado", não "Ninguém".
+        Desligado, os streams são fechados e quem estava no cômodo sai na hora: o sensor passa a
+        "Desligado", não "Ninguém".
         """
         active = self.pub.room_active(room.entities)
-        fps = self.settings.fps + 1  # um quadro a mais por segundo do que o App analisa: sempre há um novo
         if active and not room.on:
-            log(f'Reconhecimento {room.camera.of_room}: abrindo o vídeo')
-            room.on, room.last_seq = True, 0
-            if room.camera.detect_source:
-                room.detect = Camera(room.camera.detect_source, max_fps=fps)
-            else:
-                room.video = Camera(room.camera.source, max_fps=fps)
+            room.open()
         elif not active and room.on:
-            log(f'Reconhecimento {room.camera.of_room}: vídeo fechado')
-            room.on = False
-            for video in (room.video, room.detect):
-                if video is not None:
-                    video.stop()
-            room.video = room.detect = None
-            room.engine.pause()
-            room.frame, room.faces, room.faces_at = None, [], 0.0
+            room.close()
             room.entities.marks([])  # sem vídeo, sem quadrados
             room.entities.photos_pending = True
-
-    def sync_detail(self, room: RoomRuntime) -> None:
-        """Com dois streams: abre o principal com movimento, rosto ou alguém no cômodo, e fecha
-        depois de DETAIL_IDLE s sem nada disso (o secundário continua vendo tudo)."""
-        if not room.on or room.detect is None:
-            return
-        wanted = room.engine.wants_detail()
-        if wanted and room.video is None:
-            log(f'Reconhecimento {room.camera.of_room}: abrindo o stream principal')
-            room.video = Camera(room.camera.source, max_fps=self.settings.fps + 1)
-        elif not wanted and room.video is not None:
-            log(f'Reconhecimento {room.camera.of_room}: stream principal fechado '
-                f'({DETAIL_IDLE / 60:.0f} min sem movimento e ninguém no cômodo)')
-            room.video.stop()
-            room.video = None
 
     # ---------------------------------------------------------- comandos ---
     def handle_commands(self) -> None:
@@ -319,8 +212,7 @@ class HomeAssistantApp:
         people = tuple(presence.known) + tuple(presence.unknown)
         self.publish_list(room, presence)
         off = not room.on
-        stream = room.detect if room.detect is not None else room.video  # o que fica sempre aberto
-        connected = not off and stream is not None and stream.connected
+        connected = not off and room.connected
         if off or engine.light:
             entities.light('Desligado' if off else engine.light)
         entities.state(

@@ -10,3 +10,6 @@ data/
 ha-app/reconhecimento_facial/galeria_inicial.json
 ha-app/reconhecimento_facial/galeria*.json
 ha-app/reconhecimento_facial/*gallery*.json
+
+# cópia da galeria do App do HA para testar no notebook (nunca versionar)
+data-ha/

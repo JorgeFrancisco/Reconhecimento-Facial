@@ -2,7 +2,8 @@
 
 - Webcams: índices que abrem e entregam um quadro (procurados numa thread, sem travar a janela).
 - Câmeras de rede: uma por linha em <data>/cameras.txt ("Nome=rtsp://..."); o arquivo fica fora
-  do git, junto com a galeria, então os endereços da casa não vão para o repositório.
+  do git, junto com a galeria, então os endereços da casa não vão para o repositório. Com dois
+  streams, como no App do HA: "Nome=principal | secundário".
 - A última câmera escolhida fica em <data>/camera_atual.txt e vale quando o programa abre sem --source.
 """
 
@@ -19,16 +20,17 @@ MAX_WEBCAMS = 5  # índices procurados (0 a 4)
 NETWORK_FILE = 'cameras.txt'
 LAST_FILE = 'camera_atual.txt'
 NETWORK_TEMPLATE = """# Câmeras de rede para a tecla "c" do programa do computador, uma por linha: Nome=endereço
-# Linhas começando com # são ignoradas. Exemplos (go2rtc do HA):
-# Sala=rtsp://IP_DO_HA:8554/sala_h264
-# Escritório=rtsp://IP_DO_HA:8554/escritorio_h264
+# Linhas começando com # são ignoradas. Com dois streams (como a opção detect_source do App do HA):
+# Nome=principal | secundário
+# Escritório=rtsp://usuario:senha@IP_DA_CAMERA:554/cam/realmonitor?channel=1&subtype=0 | rtsp://IP_DO_HA:8554/escritorio_sub
 """
 
 
 @dataclass(frozen=True)
 class Source:
     name: str
-    source: str  # índice da webcam ("0") ou endereço
+    source: str  # índice da webcam ("0") ou endereço (o principal, com dois streams)
+    detect_source: str = ''  # secundário, como a opção detect_source do App do HA
 
     @property
     def is_webcam(self) -> bool:
@@ -47,8 +49,9 @@ def network_sources(data: Path) -> list[Source]:
         if not line or line.startswith('#') or '=' not in line:
             continue
         name, address = (part.strip() for part in line.split('=', 1))
-        if name and address:
-            found.append(Source(name, address))
+        main, _, sub = (part.strip() for part in address.partition('|'))
+        if name and main:
+            found.append(Source(name, main, sub))
     return found
 
 
@@ -106,6 +109,12 @@ class WebcamFinder:
             if logging:
                 logging.setLogLevel(level)
             self.searching = False
+
+
+def find_source(data: Path, source: str) -> Source:
+    """A câmera do arquivo com este endereço (com o secundário dela), ou só o endereço."""
+    return next((s for s in network_sources(data) if s.source == source),
+                Source(f'Webcam {source}' if source.isdigit() else 'Câmera', source))
 
 
 def choices(finder: WebcamFinder, data: Path, current: str) -> list[Source]:

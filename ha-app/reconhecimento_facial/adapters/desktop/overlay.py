@@ -30,16 +30,17 @@ def square_roi(bbox, shape, margin: float = 0.35) -> tuple[int, int, int]:
     return x0, y0, side
 
 
-def video_panel(frame: np.ndarray, views: list) -> np.ndarray:
-    """O vídeo inteiro (na altura dos painéis) com um retângulo e o nome em cada rosto."""
+def video_panel(frame: np.ndarray, boxes: list) -> np.ndarray:
+    """O vídeo inteiro (na altura dos painéis) com um retângulo em cada rosto: (caixa, nome, conhecido)."""
     h, w = frame.shape[:2]
     k = PANEL / h
     panel = cv2.resize(frame, (int(round(w * k)), PANEL))
-    for view in views:
-        x1, y1, x2, y2 = (int(round(float(v) * k)) for v in view.face.bbox[:4])
-        color = name_color(view.title) if view.known else (150, 150, 150)
+    for bbox, label, known in boxes:
+        x1, y1, x2, y2 = (int(round(float(v) * k)) for v in bbox[:4])
+        color = name_color(label) if known else (150, 150, 150)
         cv2.rectangle(panel, (x1, y1), (x2, y2), color, 2)
-        label = view.title
+        if not label:
+            continue
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
         top = max(y1 - th - 8, 0)
         cv2.rectangle(panel, (x1, top), (x1 + tw + 8, top + th + 8), color, -1)
