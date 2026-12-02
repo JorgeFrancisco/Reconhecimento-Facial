@@ -94,9 +94,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--margin', type=float, help=f'margem sobre a segunda pessoa mais parecida (padrão {d.margin})')
     ap.add_argument('--learn-threshold', type=float, help=f'semelhança mínima para aprender (padrão {d.learn_threshold})')
     ap.add_argument('--threads', type=int, help=f'núcleos de CPU por modelo (padrão {d.threads}, como no HA)')
-    ap.add_argument('--no-face', action='store_true', help='não mostra o painel do rosto')
-    ap.add_argument('--no-mesh', action='store_true', help='não calcula nem mostra a malha')
-    ap.add_argument('--no-video', action='store_true', help='não mostra o vídeo com o retângulo nos rostos')
+    ap.add_argument('--face', action='store_true', help='abre com o painel do rosto ligado (tecla 1)')
+    ap.add_argument('--mesh', action='store_true', help='abre com a malha ligada (tecla 2)')
+    ap.add_argument('--notebook', action='store_true', help='abre no modo notebook (tecla r): analisa toda imagem')
+    ap.add_argument('--video', action='store_true', help='abre com o vídeo ligado (tecla v)')
     ap.add_argument('--covered', action='store_true',
                     help='calcula e mostra o aviso de rosto coberto (~20 ms por análise, que o HA não gasta)')
     ap.add_argument('--no-events', action='store_true', help='não registra o eventos.csv')
@@ -163,7 +164,10 @@ def main() -> None:
     if args.delete:
         gallery.delete(args.delete)
         return
-    DesktopApp(args, settings, hub, cache, source).run()
+    app = DesktopApp(args, settings, hub, cache, source)
+    if args.notebook:
+        app.set_mode(1)
+    app.run()
 
 
 class DesktopApp:
@@ -183,8 +187,9 @@ class DesktopApp:
         self.ha_pace = {k: getattr(settings, k) for k in MODES[1][2]}  # ritmo do HA, para voltar
         self.lab = Lab({option: getattr(args, option) for _, option, _ in LAB_KEYS})
         self.lab.set_mirrored(self.source.is_webcam)  # a webcam é mostrada espelhada
-        self.show_face, self.show_mesh = not args.no_face, not args.no_mesh
-        self.show_video = not args.no_video  # vídeo inteiro com retângulo e nome em cada rosto
+        # tudo desligado ao abrir (só o painel de informações): liga pelas teclas o que quiser ver
+        self.show_face, self.show_mesh = args.face, args.mesh
+        self.show_video = args.video  # vídeo inteiro com retângulo e nome em cada rosto
         # aviso de rosto coberto (tecla b): desligado por padrão, porque o modelo custa ~20 ms por
         # análise que o HA não gasta, e de lado ele confunde o rosto com coberto
         self.show_covered = args.covered
@@ -212,7 +217,9 @@ class DesktopApp:
         next_step = 0.0
         while True:
             room = self.room
-            if time.time() < next_step:  # entre as voltas: só o vídeo
+            if MODES[self.mode][2] is not None:  # modo notebook: analisa assim que chega imagem nova
+                room.wait(0.05)
+            elif time.time() < next_step:  # modo HA, entre as voltas: só o vídeo
                 if canvas is not None and self.show_video and size is not None:
                     video = self.video_frame(size)
                     if video is not None:
