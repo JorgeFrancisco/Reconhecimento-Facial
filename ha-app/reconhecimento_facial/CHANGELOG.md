@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.0
+
+Primeira versão estável: o App lê as câmeras direto (sem conversão do go2rtc), decodificando na
+placa de vídeo, e pode separar a detecção do reconhecimento em dois streams da mesma câmera.
+
+- Nova opção por câmera, `detect_source`: o **stream secundário** (na iM4, `subtype=1`, 640x480).
+  - Nele o App acha e acompanha os rostos, mede o movimento e desenha o quadrado do painel. Ele é
+    leve e chega sem atraso, então o quadrado anda junto com o vídeo (que também usa o secundário).
+  - O stream principal (`source`) fica só para o reconhecimento: a caixa do rosto é levada para o
+    principal, o rosto é achado de novo só num recorte em volta dela (detector de 320 px, barato) e
+    o reconhecimento, a malha, a foto e as medidas de luz do rosto usam o detalhe dos 3 MP.
+  - O secundário é esticado para a proporção do principal antes de detectar (a iM4 manda a imagem
+    16:9 inteira achatada em 640x480).
+  - Os dois streams são casados pelo horário de cada imagem. Se o principal ficar mais de 0,6 s
+    para trás (a rede da câmera tem picos de 1 a 3 s), o quadrado aparece, mas o reconhecimento
+    espera a próxima imagem em sincronia. O log de minuto mostra `sem_sincronia=` e
+    `recorte_sem_rosto=`, e o `[Atraso do vídeo 1 min]` passa a mostrar os dois streams.
+  - Sem a opção, a câmera funciona como antes, com um stream só.
+
 ## 0.29.0
 
 - Mede o atraso do vídeo de cada câmera: o ffmpeg informa o horário de cada imagem no vídeo, e o

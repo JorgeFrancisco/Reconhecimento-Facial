@@ -1,7 +1,7 @@
 configuration:
   cameras:
     name: Cameras
-    description: 'One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.living_room_motion_alarm), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval").'
+    description: 'One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.living_room_motion_alarm), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the dashboard box stays in step with the video) and source is used only to recognize, on the face crop.'
   names:
     name: Rename IDs (optional)
     description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed from HA. The easiest way is the "Renomear ID" button in the Gerenciamento tab.

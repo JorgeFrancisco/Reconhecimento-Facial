@@ -61,6 +61,9 @@ class CameraConfig:
     # sensor de movimento da própria câmera no HA (ex.: binary_sensor.<câmera>_motion_alarm), se ela
     # tiver: acelera a busca por rostos quando ele liga e a deixa mais espaçada com tudo parado
     motion_entity: str = ''
+    # stream secundário da mesma câmera (ex.: subtype=1, 640x480), se houver: nele o App acha e
+    # acompanha os rostos (sem atraso, barato); o principal (`source`) fica só para reconhecer
+    detect_source: str = ''
 
     @property
     def slug(self) -> str:
@@ -135,7 +138,7 @@ class Settings:
         settings.fixed_names = parse_fixed_names(options.get('names', []))
         cameras = [
             CameraConfig(str(c['room']).strip(), str(c['source']).strip(), 'o' if c.get('article') == 'o' else 'a',
-                         str(c.get('motion_entity') or '').strip())
+                         str(c.get('motion_entity') or '').strip(), str(c.get('detect_source') or '').strip())
             for c in options.get('cameras') or []
             if str(c.get('room', '')).strip() and str(c.get('source', '')).strip()
         ]

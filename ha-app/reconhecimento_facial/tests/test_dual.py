@@ -1,0 +1,133 @@
+"""Dois streams: detecção no secundário, reconhecimento no recorte do principal."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from facerec.config import Settings
+from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.hub import Hub
+from facerec.render import face_boxes
+from facerec.vision import dual
+
+from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+
+SUB = np.zeros((480, 640, 3), np.uint8)  # secundário: 640x480 com a imagem 16:9 achatada
+SUB[:] = (90, 140, 200)
+MAIN = np.zeros((1080, 1920, 3), np.uint8)  # principal
+MAIN[:] = (90, 140, 200)
+
+
+class OffsetDetector:
+    """Detector do recorte: devolve o rosto nas coordenadas do recorte que recebeu."""
+
+    def __init__(self, face_in_main=None) -> None:
+        self.face_in_main = face_in_main
+        self.crops = []
+        self.origin = (0, 0)
+
+    def detect(self, crop):
+        self.crops.append(crop.shape[:2])
+        if self.face_in_main is None:
+            return []
+        x, y, side = self.face_in_main
+        ox, oy = self.origin
+        return [FakeFace(x - ox, y - oy, side)]
+
+
+class HelpersTest(unittest.TestCase):
+    def test_sub_is_stretched_to_the_main_proportion(self):
+        self.assertEqual(dual.stretch(SUB, 1920 / 1080).shape[:2], (480, 853))
+        self.assertIs(dual.stretch(MAIN, 1920 / 1080), MAIN)  # já está na proporção: não copia
+
+    def test_scaled_face_keeps_the_original(self):
+        face = FakeFace(100, 100, 50)
+        big = dual.scale_face(face, 2.25, 2.25)
+        self.assertEqual(list(big.bbox), [225, 225, 337.5, 337.5])
+        self.assertAlmostEqual(float(big.landmarks[0][0]), (100 + 15) * 2.25, places=3)
+        self.assertEqual(float(face.bbox[0]), 100)  # o rosto do secundário não muda
+
+    def test_refined_face_comes_back_in_main_coordinates(self):
+        expected = FakeFace(900, 400, 120)  # caixa do secundário já levada ao principal
+        refiner = OffsetDetector((910, 405, 118))  # onde o rosto está de fato no principal
+        x1, y1 = 900 - 120, 400 - 120  # o recorte começa uma caixa antes (REFINE_MARGIN = 1)
+        refiner.origin = (x1, y1)
+        found = dual.refine_face(MAIN, expected, refiner)
+        self.assertIsNotNone(found)
+        self.assertEqual([round(float(v)) for v in found.bbox], [910, 405, 1028, 523])
+        self.assertEqual(refiner.crops, [(360, 360)])  # só o recorte, não a imagem inteira
+
+    def test_face_elsewhere_in_the_crop_is_not_taken(self):
+        expected = FakeFace(900, 400, 120)
+        refiner = OffsetDetector((1100, 600, 60))  # outro rosto no canto do recorte
+        refiner.origin = (780, 280)
+        self.assertIsNone(dual.refine_face(MAIN, expected, refiner))
+
+    def test_marks_accept_plain_faces(self):
+        self.assertEqual(face_boxes([FakeFace(192, 108, 192)], 1920, 1080), [[10.0, 10.0, 10.0, 17.8]])
+
+
+class DualEngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        directory = Path(self.tmp.name)
+        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.ana = random_person()
+        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
+        self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
+        self.refiner = OffsetDetector()
+        settings = Settings(recheck_interval=0.0, steady_interval=0.0)
+        settings.cameras[0].detect_source = 'rtsp://cam/sub'
+        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality(), refiner=self.refiner)
+        self.engine = self.hub.engines[0]
+        self.now = 1000.0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def step(self, synced=True):
+        # no secundário esticado (853x480) o rosto está em 320,160 com 64 px; no principal, 720,360 com 144
+        self.now += 0.25
+        self.detector.faces = [FakeFace(320, 160, 64)]
+        self.refiner.face_in_main = (722, 362, 140)
+        self.refiner.origin = (int(720 - 144), int(360 - 144))
+        self.recognizer.embeddings = {722 + 140 * 0.3: sample_of(self.ana)}
+        return self.engine.process(SUB, self.now, detail=MAIN, detail_synced=synced)
+
+    def test_recognizes_on_the_main_stream(self):
+        result = self.step()
+        self.assertEqual(result.faces[0].title, 'Ana')
+        x1 = float(result.faces[0].face.bbox[0])
+        self.assertAlmostEqual(x1, 722, delta=1)  # caixa do principal, achada no recorte
+        self.assertEqual(len(result.marks), 1)
+
+    def test_out_of_sync_still_marks_the_face_but_waits_to_recognize(self):
+        result = self.step(synced=False)
+        self.assertEqual(result.faces, [])  # sem reconhecer: o principal ficou para trás
+        self.assertEqual(len(result.marks), 1)  # o quadrado do painel aparece mesmo assim
+        x1, y1, x2, _ = (float(v) for v in result.marks[0].bbox)
+        self.assertAlmostEqual(x1, 720, delta=2)  # nas coordenadas do principal
+        self.assertAlmostEqual(x2 - x1, 144, delta=2)
+        self.assertEqual(self.engine.stats['unsynced'], 1)
+        self.assertEqual(self.step().faces[0].title, 'Ana')  # em sincronia de novo: reconhece
+
+    def test_face_missing_in_the_crop_waits_for_the_next_frame(self):
+        self.now += 0.25
+        self.detector.faces = [FakeFace(320, 160, 64)]
+        self.refiner.face_in_main = None
+        result = self.engine.process(SUB, self.now, detail=MAIN)
+        self.assertEqual(result.faces, [])
+        self.assertEqual(len(result.marks), 1)
+        self.assertEqual(self.engine.stats['refine_miss'], 1)
+
+    def test_minute_report_shows_the_sync(self):
+        self.step(synced=False)
+        report = self.engine.stats_report(self.engine._stats_since + 61)
+        self.assertIn('sem_sincronia=1', report)
+
+
+if __name__ == '__main__':
+    unittest.main()

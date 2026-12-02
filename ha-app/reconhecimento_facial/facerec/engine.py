@@ -24,6 +24,7 @@ from .vision.light import (
     INFRARED, LOW, NORMAL, REF_LOW, LightReference, bright_part, face_brightness, face_light, light_level,
     light_mode,
 )
+from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal
 
@@ -66,13 +67,21 @@ class FaceView:
 class FrameResult:
     detected: bool  # se a detecção rodou neste quadro (ritmo adaptativo)
     faces: list[FaceView]
+    # rostos para o quadrado do painel: todos os detectados (menos os ignorados), mesmo os que
+    # ficaram sem reconhecer neste quadro (stream principal fora de sincronia)
+    marks: list = None
+
+    def __post_init__(self) -> None:
+        if self.marks is None:
+            self.marks = [v.face for v in self.faces]
 
 
 class Engine:
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
                  quality: QualityModels, enrollment: Enrollment, guided: Guided,
-                 light_reference: LightReference | None = None) -> None:
+                 light_reference: LightReference | None = None, refiner=None) -> None:
         self.settings, self.camera = settings, camera
+        self.refiner = refiner  # detector pequeno para achar o rosto no recorte do stream principal
         self.light_reference = light_reference or LightReference()  # parte clara típica de dia nesta câmera
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
         self.detector, self.recognizer, self.quality = detector, recognizer, quality
@@ -100,7 +109,8 @@ class Engine:
         self.stats = {'frames': 0, 'detections': 0, 'ms_det': 0.0, 'faces': 0, 'ms_rec': 0.0, 'followed': 0,
                       'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
-                      'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0}
+                      'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
+                      'unsynced': 0, 'refine_miss': 0}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -129,6 +139,8 @@ class Engine:
             f"pouca_luz={s['night_frames']}/{s['frames']}"
             + (f" movimento_camera={s['camera_motion']} economia={s['quiet_frames']}/{s['frames']}"
                if self.camera.motion_entity else '')
+            + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
+               if self.camera.detect_source else '')
         )
         self._reset_stats(now)
         return line
@@ -145,12 +157,22 @@ class Engine:
             self.photos_version += 1
 
     # ----------------------------------------------------------- quadro ---
-    def process(self, frame: np.ndarray, now: float | None = None) -> FrameResult:
+    def process(self, frame: np.ndarray, now: float | None = None, detail: np.ndarray | None = None,
+                detail_synced: bool = True) -> FrameResult:
+        """Analisa um quadro.
+
+        Com `detail` (imagem do stream principal da mesma câmera), `frame` é o stream secundário:
+        a detecção, o acompanhamento e o movimento usam `frame`; as caixas vão para as coordenadas
+        do principal, e o reconhecimento (e tudo que olha o rosto de perto) usa o recorte do
+        principal. Com `detail_synced` falso (o principal ficou para trás, rede da câmera), os
+        rostos novos esperam o próximo quadro para ser reconhecidos.
+        """
         now = time.time() if now is None else now
         self.stats['frames'] += 1
         moved, exposure_stable = self.motion.update(frame, now)
-        self.color, self.brightness = light_level(frame)
-        self.bright = bright_part(frame)
+        light_frame = detail if detail is not None else frame  # a luz é medida na imagem de sempre
+        self.color, self.brightness = light_level(light_frame)
+        self.bright = bright_part(light_frame)
         mode = light_mode(self.color, self.brightness, self._light_seen, self.bright,
                           self.light_reference.value)  # com histerese
         self.night = mode != NORMAL
@@ -180,14 +202,20 @@ class Engine:
         if detected:
             self._last_detection = now
             t0 = time.perf_counter()
-            faces = self.detector.detect(frame)
+            if detail is None:
+                faces = self.detector.detect(frame)
+            else:  # detecta no secundário (na proporção do principal) e leva para as coordenadas dele
+                height, width = detail.shape[:2]
+                small = stretch(frame, width / height)
+                faces = [scale_face(f, width / small.shape[1], height / small.shape[0])
+                         for f in self.detector.detect(small)]
             self.stats['detections'] += 1
             self.stats['ms_det'] += (time.perf_counter() - t0) * 1000
 
         for track in self.tracker.begin_frame(now):
             self._finish_passage(track)
         usable = [f for f in faces if f.confidence >= MIN_DETECTION_CONFIDENCE and face_side(f) >= MIN_FACE_SIDE]
-        views, ignored = [], 0
+        views, marks, ignored = [], [], 0
         for face in usable:
             track = self.tracker.ignored_at(face, now)
             if track is not None and now - track.checked_at < IGNORE_RECHECK:
@@ -197,18 +225,32 @@ class Engine:
             track = self._followable(face, now)
             if track is not None:
                 views.append(self._follow(face, track, now))  # já reconhecida: só acompanha
+                marks.append(face)
                 continue
-            view, track = self._process_face(frame, face, now, exposure_stable, len(faces))
+            image = frame
+            if detail is not None:  # reconhece no recorte do principal
+                if not detail_synced or self.refiner is None:
+                    self.stats['unsynced'] += 1
+                    marks.append(face)  # o quadrado aparece; o reconhecimento espera o próximo quadro
+                    continue
+                refined = refine_face(detail, face, self.refiner)
+                if refined is None:  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
+                    self.stats['refine_miss'] += 1
+                    marks.append(face)
+                    continue
+                image, face = detail, refined
+            view, track = self._process_face(image, face, now, exposure_stable, len(faces))
             if track.ignored:
                 ignored += 1
             else:
                 views.append(view)
+                marks.append(face)
         self.stats['ignored'] += ignored
         if len(faces) > ignored:
             self._active_until = now + ACTIVE_AFTER_TRIGGER  # qualquer rosto, mesmo fraco, menos os ignorados
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
-        return FrameResult(detected, views)
+        return FrameResult(detected, views, marks)
 
     def _update_light(self, mode: str, now: float) -> None:
         """Troca a luz do cômodo só quando a nova luz se mantém por LIGHT_STABLE s."""

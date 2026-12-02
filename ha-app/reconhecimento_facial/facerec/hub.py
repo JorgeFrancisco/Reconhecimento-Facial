@@ -20,7 +20,7 @@ from .vision.quality import QualityModels
 
 class Hub:
     def __init__(self, settings: Settings, gallery: Gallery, detector, recognizer, quality: QualityModels,
-                 light_days: dict | None = None) -> None:
+                 light_days: dict | None = None, refiner=None) -> None:
         """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do cômodo."""
         self.settings, self.gallery = settings, gallery
         self.enrollment = Enrollment(gallery)
@@ -29,7 +29,7 @@ class Hub:
         self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}
         self.engines = [
             Engine(settings, camera, gallery, detector, recognizer, quality, self.enrollment, self.guided,
-                   self.light_references[camera.slug])
+                   self.light_references[camera.slug], refiner)
             for camera in settings.cameras
         ]
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)

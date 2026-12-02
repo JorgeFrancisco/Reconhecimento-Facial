@@ -29,6 +29,20 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
   `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
   `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
+- `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
+  com `subtype=1`, 640x480). Com ele, o App acha e acompanha os rostos no secundário, que é leve e
+  chega sem atraso, e usa o `source` (principal) só para reconhecer: leva a caixa do rosto para o
+  principal, acha o rosto de novo só num recorte em volta dela e reconhece com o detalhe dos 3 MP.
+  O quadrado do painel sai do secundário e anda junto com o vídeo. Se o principal ficar para trás
+  (rede da câmera), o rosto espera a próxima imagem em sincronia para ser reconhecido; o log de
+  minuto mostra `sem_sincronia=` e `recorte_sem_rosto=`.
+
+  ```yaml
+  - room: Escritório
+    source: rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=0
+    detect_source: rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=1
+    article: o
+  ```
 - O App lê o RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (Intel, VAAPI):
   reduz a imagem para no máximo 1920 de largura e fica só com os quadros que analisa (um a mais
   por segundo que a opção `fps`). Assim o stream principal da câmera, mesmo HEVC de 3 MP a 30

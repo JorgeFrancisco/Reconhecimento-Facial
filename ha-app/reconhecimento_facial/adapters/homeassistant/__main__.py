@@ -32,6 +32,7 @@ from facerec.models import limit_cpu, load_detector, load_mesher, load_recognize
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import Camera, hide_password, process_cpu_seconds, video_card_report  # noqa: E402
+from facerec.vision.dual import SYNC_TOLERANCE  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -72,12 +73,23 @@ def open_gallery(settings: Settings) -> Gallery:
     return gallery
 
 
+REFINE_SIZE = 320  # entrada do detector do recorte: o rosto ocupa boa parte dele
+
+
+def camera_text(c) -> str:
+    """Cômodo e endereços para o log, sem a senha."""
+    if not c.detect_source:
+        return f'{c.room} ({hide_password(c.source)})'
+    return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
+
+
 class RoomRuntime:
     """Uma câmera: o vídeo, o motor dela e as entidades do cômodo."""
 
     def __init__(self, camera, engine, entities) -> None:
         self.camera = camera
         self.video: Camera | None = None  # aberto só com o reconhecimento do cômodo ligado
+        self.detect: Camera | None = None  # stream secundário (opção detect_source), aberto junto
         self.engine, self.entities = engine, entities
         self.last_seq = 0
         self.frame, self.faces, self.faces_at = None, [], 0.0  # último quadro com detecção (para a malha)
@@ -94,12 +106,14 @@ class HomeAssistantApp:
             raise SystemExit(1)
         limit_cpu(s.threads)
         detector, recognizer = load_detector(s.detector_size), load_recognizer()
+        # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
+        refiner = load_detector(REFINE_SIZE) if any(c.detect_source for c in s.cameras) else None
         self.gallery = open_gallery(s)
-        self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days())
+        self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
-        log(f'Câmeras: {", ".join(f"{c.room} ({hide_password(c.source)})" for c in s.cameras)}')
+        log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
         for line in video_card_report():
             log(f'Placa de vídeo, driver {line}')
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
@@ -120,14 +134,7 @@ class HomeAssistantApp:
                 if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
                     room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
             for room in self.rooms:  # um quadro de cada câmera por volta
-                frame, seq = room.video.read() if room.video is not None else (None, room.last_seq)
-                if frame is not None and seq != room.last_seq:
-                    room.last_seq = seq
-                    result = room.engine.process(frame)
-                    if result.detected:
-                        room.frame, room.faces, room.faces_at = frame, result.faces, time.time()
-                        if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
-                            room.entities.marks(face_boxes(result.faces, frame.shape[1], frame.shape[0]))
+                self.process_room(room)
                 for passage in room.engine.take_passages():
                     room.entities.passage(passage)
             guided = self.hub.tick()
@@ -153,6 +160,36 @@ class HomeAssistantApp:
                 storage.save_light_days(light_days)
             time.sleep(max(0.0, interval - (time.time() - start)))
 
+    def process_room(self, room: RoomRuntime) -> None:
+        """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""
+        if room.video is None:
+            return
+        detail, synced = None, True
+        if room.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
+            frame, seq = room.detect.read()
+            detail = room.video.read()[0]
+            if detail is None:  # o principal ainda não chegou: as caixas precisam da escala dele
+                return
+            synced = abs(room.detect.frame_time - room.video.frame_time) <= SYNC_TOLERANCE
+        else:
+            frame, seq = room.video.read()
+        if frame is None or seq == room.last_seq:
+            return
+        room.last_seq = seq
+        result = room.engine.process(frame, detail=detail, detail_synced=synced)
+        if result.detected:
+            image = detail if detail is not None else frame  # os rostos estão nas coordenadas desta
+            room.frame, room.faces, room.faces_at = image, result.faces, time.time()
+            if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
+                room.entities.marks(face_boxes(result.marks, image.shape[1], image.shape[0]))
+
+    def videos(self, room: RoomRuntime) -> list[tuple[str, Camera]]:
+        """Os streams abertos do cômodo, com o nome para o log."""
+        found = [(room.camera.room, room.video)] if room.video is not None else []
+        if room.detect is not None:
+            found.append((f'{room.camera.room} secundário', room.detect))
+        return found
+
     def log_cpu(self) -> None:
         """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada câmera."""
         spent, now = process_cpu_seconds(), time.time()
@@ -161,16 +198,18 @@ class HomeAssistantApp:
         if spent is not None and mark is not None and mark[0] is not None:
             parts.append(f'App {100 * (spent - mark[0]) / (now - mark[1]):.0f}%')
         for room in self.rooms:
-            cpu = room.video.ffmpeg_cpu() if room.video is not None else None
-            if cpu is not None:
-                parts.append(f'ffmpeg {room.camera.room} {cpu:.0f}%')
+            for name, video in self.videos(room):
+                cpu = video.ffmpeg_cpu()
+                if cpu is not None:
+                    parts.append(f'ffmpeg {name} {cpu:.0f}%')
         if parts:
             log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
         delays = []
         for room in self.rooms:
-            delay = room.video.take_delay() if room.video is not None else None
-            if delay is not None:
-                delays.append(f'{room.camera.room} médio {delay[0]:.1f} s, máximo {delay[1]:.1f} s')
+            for name, video in self.videos(room):
+                delay = video.take_delay()
+                if delay is not None:
+                    delays.append(f'{name} médio {delay[0]:.1f} s, máximo {delay[1]:.1f} s')
         if delays:
             log(f'[Atraso do vídeo 1 min] {"; ".join(delays)}')
 
@@ -185,10 +224,15 @@ class HomeAssistantApp:
             log(f'Reconhecimento {room.camera.of_room}: abrindo o vídeo')
             # até um quadro a mais por segundo do que o App analisa: sempre há um quadro novo à mão
             room.video, room.last_seq = Camera(room.camera.source, max_fps=self.settings.fps + 1), 0
+            if room.camera.detect_source:
+                room.detect = Camera(room.camera.detect_source, max_fps=self.settings.fps + 1)
         elif not active and room.video is not None:
             log(f'Reconhecimento {room.camera.of_room}: vídeo fechado')
             room.video.stop()
             room.video = None
+            if room.detect is not None:
+                room.detect.stop()
+                room.detect = None
             room.engine.pause()
             room.frame, room.faces, room.faces_at = None, [], 0.0
             room.entities.marks([])  # sem vídeo, sem quadrados

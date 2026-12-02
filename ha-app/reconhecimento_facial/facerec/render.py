@@ -34,7 +34,8 @@ def face_boxes(faces, width: int, height: int) -> list[list[float]]:
     """
     boxes = []
     for view in faces:
-        x1, y1, x2, y2 = (float(v) for v in view.face.bbox[:4])
+        face = getattr(view, 'face', view)  # FaceView ou o rosto direto
+        x1, y1, x2, y2 = (float(v) for v in face.bbox[:4])
         x1, x2 = max(0.0, x1), min(float(width), x2)
         y1, y2 = max(0.0, y1), min(float(height), y2)
         if x2 > x1 and y2 > y1:
