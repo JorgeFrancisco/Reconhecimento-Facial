@@ -97,6 +97,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--no-face', action='store_true', help='não mostra o painel do rosto')
     ap.add_argument('--no-mesh', action='store_true', help='não calcula nem mostra a malha')
     ap.add_argument('--no-video', action='store_true', help='não mostra o vídeo com o retângulo nos rostos')
+    ap.add_argument('--covered', action='store_true',
+                    help='calcula e mostra o aviso de rosto coberto (~20 ms por análise, que o HA não gasta)')
     ap.add_argument('--no-events', action='store_true', help='não registra o eventos.csv')
     for key, option, label in LAB_KEYS:
         ap.add_argument(f'--{option}', action='store_true', help=f'liga o extra "{label}" (tecla {key})')
@@ -183,6 +185,9 @@ class DesktopApp:
         self.lab.set_mirrored(self.source.is_webcam)  # a webcam é mostrada espelhada
         self.show_face, self.show_mesh = not args.no_face, not args.no_mesh
         self.show_video = not args.no_video  # vídeo inteiro com retângulo e nome em cada rosto
+        # aviso de rosto coberto (tecla b): desligado por padrão, porque o modelo custa ~20 ms por
+        # análise que o HA não gasta, e de lado ele confunde o rosto com coberto
+        self.show_covered = args.covered
         self.mesh_mode = 0
         self.mesher = self.draw_mesh = None
         self.events = None if args.no_events or args.snapshot else EventLog(args.data)
@@ -190,7 +195,7 @@ class DesktopApp:
         self.message, self.message_until = '', 0.0
         self.roi_smooth: np.ndarray | None = None
         self.fps, self.proc_ms = 0.0, 0.0
-        self.keys = (overlay.BASE_KEYS + [(k, label, option) for k, option, label in LAB_KEYS]
+        self.keys = (overlay.BASE_KEYS + [('b', 'coberto', 'covered')] + [(k, label, option) for k, option, label in LAB_KEYS]
                      + [('c', 'câmera', None), ('r', 'ritmo', None)] + overlay.ACTION_KEYS)
 
     def say(self, msg: str) -> None:
@@ -315,7 +320,8 @@ class DesktopApp:
             x0, y0, side = (int(round(v)) for v in self.roi_smooth)
             scale = P / side
             # rosto coberto (máscara, mão na boca): só aviso na tela, não muda o reconhecimento
-            covered = self.engine.quality.covered(frame, main.face)
+            if self.show_covered:
+                covered = self.engine.quality.covered(frame, main.face)
             if self.show_face:
                 face_panel = cv2.resize(frame[y0 : y0 + side, x0 : x0 + side], (P, P))
                 color = overlay.name_color(main.title) if main.known else (150, 150, 150)
@@ -345,7 +351,8 @@ class DesktopApp:
         engine, hub = self.engine, self.hub
         presence = engine.presence.update(time.time())
         message = self.message if time.time() < self.message_until else ''
-        active = {'video': self.show_video, 'face': self.show_face, 'mesh': self.show_mesh, **self.lab.enabled}
+        active = {'video': self.show_video, 'face': self.show_face, 'mesh': self.show_mesh,
+                  'covered': self.show_covered, **self.lab.enabled}
         panels.append(overlay.info_panel(
             '' if self.show_face else f'   {perf}', views, presence, hub.enrollment.status,
             len(engine.gallery.identities), self.typing, message, lab_lines, self.keys, active, covered,
@@ -459,6 +466,9 @@ class DesktopApp:
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
         elif key == ord('v'):
             self.show_video = not self.show_video
+        elif key == ord('b'):
+            self.show_covered = not self.show_covered
+            self.say('Rosto coberto: ' + ('ligado (~20 ms a mais por análise)' if self.show_covered else 'desligado'))
         elif key == ord('1'):
             self.show_face = not self.show_face
         elif key == ord('2'):
