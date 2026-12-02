@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.3
+
+- Diagnóstico da CPU com a câmera lida direto: a cada minuto, o log mostra quanto o App (Python) e o
+  ffmpeg de cada câmera gastaram (`[CPU 1 min, % de um núcleo]`). Ao iniciar, mostra o que cada
+  driver da placa de vídeo aceita (decodificar HEVC e H.264, redimensionar).
+- A senha nunca aparece no log, mesmo com `@` escrito sem o código `%40`.
+- O log diz "ffmpeg decodificando na placa de vídeo" (antes, "no placa de vídeo").
+
 ## 0.28.2
 
 - A placa de vídeo só decodifica a câmera (a parte pesada); a redução da imagem para 1920 passa

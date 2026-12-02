@@ -67,6 +67,8 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(c.hide_password('rtsp://admin:p%40ss@cam:554/x: Connection timed out'),
                          'rtsp://***@cam:554/x: Connection timed out')
         self.assertEqual(c.hide_password('rtsp://172.30.32.1:8554/sala_ia'), 'rtsp://172.30.32.1:8554/sala_ia')
+        # senha com @ e # sem codificar: some tudo até o último @ antes do endereço
+        self.assertEqual(c.hide_password('rtsp://admin:a@b#c@cam:554/x'), 'rtsp://***@cam:554/x')
 
 
 class ReadTest(unittest.TestCase):

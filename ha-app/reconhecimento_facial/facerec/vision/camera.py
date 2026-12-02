@@ -37,7 +37,7 @@ MAX_WIDTH = 1920  # largura máxima das imagens entregues pelo ffmpeg (a câmera
 RENDER_DEVICE = '/dev/dri/renderD128'  # placa de vídeo para o ffmpeg (VAAPI)
 # a saída do ffmpeg ("Video: rawvideo (...), bgr24(...), 1920x1080 ..."): largura e altura das imagens
 OUTPUT_SIZE = re.compile(r'rawvideo\b.*?\b(\d{1,5})x(\d{1,5})\b')
-CREDENTIALS = re.compile(r'(\w+://)[^/@\s]*@')  # usuário e senha numa URL (rtsp://admin:senha@...)
+CREDENTIALS = re.compile(r'(\w+://)[^/\s]*@')  # usuário e senha numa URL (rtsp://admin:senha@...)
 
 
 def hide_password(text: str) -> str:
@@ -82,6 +82,42 @@ def hardware_failed(messages: list[str]) -> bool:
     return any(word in text for word in HARDWARE_ERROR)
 
 
+def process_cpu_seconds(pid: int | str = 'self') -> float | None:
+    """CPU gasta até agora por um processo (todas as threads), em segundos; None fora do Linux."""
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            fields = f.read().rsplit(')', 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) / os.sysconf('SC_CLK_TCK')  # utime + stime
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def video_card_report() -> list[str]:
+    """O que cada driver da placa de vídeo aceita (vainfo): decodificar HEVC/H.264 e redimensionar."""
+    if not shutil.which('vainfo') or not os.path.exists(RENDER_DEVICE):
+        return []
+    lines = []
+    for driver in ('', 'iHD', 'i965'):
+        env = dict(os.environ, **({'LIBVA_DRIVER_NAME': driver} if driver else {}))
+        try:
+            out = subprocess.run(['vainfo', '--display', 'drm', '--device', RENDER_DEVICE], env=env,
+                                 capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            lines.append(f'{driver or "padrão"}: {exc}')
+            continue
+        text = out.stdout + out.stderr
+        name = next((ln.split(':', 1)[1].strip() for ln in text.splitlines() if 'Driver version' in ln), None)
+        if name is None:
+            lines.append(f'{driver or "padrão"}: não abriu ({text.strip().splitlines()[-1] if text.strip() else "sem mensagem"})')
+            continue
+        hevc = 'VAProfileHEVCMain' in text and any('VAProfileHEVCMain' in ln and 'VLD' in ln for ln in text.splitlines())
+        h264 = any('H264' in ln and 'VLD' in ln for ln in text.splitlines())
+        scale = 'VAEntrypointVideoProc' in text
+        lines.append(f'{driver or "padrão"}: {name}; decodifica HEVC {"sim" if hevc else "não"}, '
+                     f'H.264 {"sim" if h264 else "não"}; redimensiona {"sim" if scale else "não"}')
+    return lines
+
+
 class _FfmpegMessages:
     """Lê as mensagens do ffmpeg (senão o cano enche e ele trava): o tamanho da saída e as últimas linhas."""
 
@@ -112,6 +148,8 @@ class Camera:
         # câmera RTSP com ffmpeg instalado: ffmpeg na placa de vídeo, se houver uma
         self.use_ffmpeg = source.startswith('rtsp') and shutil.which('ffmpeg') is not None
         self.hardware = os.path.exists(RENDER_DEVICE)
+        self._proc: subprocess.Popen | None = None
+        self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
         self.connected = False
@@ -205,6 +243,7 @@ class Camera:
         """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
         cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware)
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._proc = proc
         messages = _FfmpegMessages()
         threading.Thread(target=messages.drain, args=(proc.stderr,), daemon=True).start()
         last_ok = [time.time()]
@@ -234,8 +273,8 @@ class Camera:
                 frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
                 last_ok[0] = time.time()
                 if frames == 0:
-                    where = 'placa de vídeo' if self.hardware else 'processador'
-                    log(f'Câmera conectada (ffmpeg no {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
+                    where = 'na placa de vídeo' if self.hardware else 'no processador'
+                    log(f'Câmera conectada (ffmpeg decodificando {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
                     self.status, self.connected = 'Conectado', True
                 frames += 1
                 with self.cond:
@@ -245,6 +284,19 @@ class Camera:
         finally:
             proc.kill()
             proc.wait()
+
+    def ffmpeg_cpu(self) -> float | None:
+        """CPU do ffmpeg desde a última chamada, em % de um núcleo (None sem ffmpeg ou na primeira medida)."""
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return None
+        spent, now = process_cpu_seconds(proc.pid), time.time()
+        if spent is None:
+            return None
+        mark, self._cpu_mark = self._cpu_mark, (proc.pid, spent, now)
+        if mark is None or mark[0] != proc.pid or now <= mark[2]:
+            return None
+        return 100 * (spent - mark[1]) / (now - mark[2])
 
     def read(self) -> tuple[np.ndarray | None, int]:
         """Quadro mais recente e o número dele, sem esperar."""

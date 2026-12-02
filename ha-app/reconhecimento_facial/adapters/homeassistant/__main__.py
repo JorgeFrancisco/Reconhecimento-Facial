@@ -31,7 +31,7 @@ from facerec.log import log  # noqa: E402
 from facerec.models import limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
-from facerec.vision.camera import Camera, hide_password  # noqa: E402
+from facerec.vision.camera import Camera, hide_password, process_cpu_seconds, video_card_report  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -100,6 +100,8 @@ class HomeAssistantApp:
         self.rooms = [RoomRuntime(c, e, r) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(f"{c.room} ({hide_password(c.source)})" for c in s.cameras)}')
+        for line in video_card_report():
+            log(f'Placa de vídeo, driver {line}')
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
             f'(qualidade mínima {s.learn_min_quality})')
         self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
@@ -138,14 +140,32 @@ class HomeAssistantApp:
             self.publish_gallery()
             self.pub.flush_images()
             self.gallery.save()
+            reported = False
             for room in self.rooms:
                 report = room.engine.stats_report(time.time())
                 if report and room.video is not None:  # desligado: sem resumo de minuto zerado
                     log(report)
+                    reported = True
+            if reported:
+                self.log_cpu()
             light_days = self.hub.take_light_days()
             if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
                 storage.save_light_days(light_days)
             time.sleep(max(0.0, interval - (time.time() - start)))
+
+    def log_cpu(self) -> None:
+        """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada câmera."""
+        spent, now = process_cpu_seconds(), time.time()
+        mark, self._cpu_mark = getattr(self, '_cpu_mark', None), (spent, now)
+        parts = []
+        if spent is not None and mark is not None and mark[0] is not None:
+            parts.append(f'App {100 * (spent - mark[0]) / (now - mark[1]):.0f}%')
+        for room in self.rooms:
+            cpu = room.video.ffmpeg_cpu() if room.video is not None else None
+            if cpu is not None:
+                parts.append(f'ffmpeg {room.camera.room} {cpu:.0f}%')
+        if parts:
+            log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
 
     def sync_video(self, room: RoomRuntime) -> None:
         """Abre ou fecha o vídeo do cômodo conforme os interruptores (geral e do cômodo).
