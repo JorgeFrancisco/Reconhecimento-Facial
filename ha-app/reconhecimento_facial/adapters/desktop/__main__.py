@@ -39,6 +39,13 @@ WINDOW = 'Reconhecimento Facial'
 DEFAULT_DATA = Path(__file__).resolve().parents[4] / 'data'  # pasta data/ na raiz do repositório
 MESSAGE_SECONDS = 6.0
 REFINE_SIZE = 320  # detector do recorte do principal (o mesmo do App do HA)
+NOTEBOOK_FPS = 15.0  # modo notebook: analisa toda imagem da câmera (as iM4 mandam 15 por segundo)
+# modos da tecla "r": nome, explicação e os ajustes de ritmo que mudam (None = os do HA)
+MODES = [
+    ('HA', 'mesmo ritmo e ajustes do App no HA (padrão)', None),
+    ('notebook', 'analisa toda imagem, sem economia (vídeo mais fluido)',
+     {'fps': NOTEBOOK_FPS, 'idle_interval': 0.0, 'quiet_interval': 0.0, 'steady_interval': 0.0}),
+]
 IN_VIEW = 1.5  # s desde o último quadro com o rosto para mostrar o rosto e a malha (como no HA)
 
 
@@ -170,6 +177,8 @@ class DesktopApp:
         self.finder = WebcamFinder()  # webcams para a tecla "c" (procura numa thread)
         self.finder.search(int(self.source.source) if self.source.is_webcam else None)
         self.picker: list[Source] | None = None  # lista aberta pela tecla "c"
+        self.mode, self.mode_picker = 0, False  # modo da tecla "r" (0 = HA)
+        self.ha_pace = {k: getattr(settings, k) for k in MODES[1][2]}  # ritmo do HA, para voltar
         self.lab = Lab({option: getattr(args, option) for _, option, _ in LAB_KEYS})
         self.lab.set_mirrored(self.source.is_webcam)  # a webcam é mostrada espelhada
         self.show_face, self.show_mesh = not args.no_face, not args.no_mesh
@@ -182,7 +191,7 @@ class DesktopApp:
         self.roi_smooth: np.ndarray | None = None
         self.fps, self.proc_ms = 0.0, 0.0
         self.keys = (overlay.BASE_KEYS + [(k, label, option) for k, option, label in LAB_KEYS]
-                     + [('c', 'câmera', None)] + overlay.ACTION_KEYS)
+                     + [('c', 'câmera', None), ('r', 'ritmo', None)] + overlay.ACTION_KEYS)
 
     def say(self, msg: str) -> None:
         self.message, self.message_until = msg, time.time() + MESSAGE_SECONDS
@@ -193,7 +202,6 @@ class DesktopApp:
         Entre uma volta e outra, só o painel de vídeo é atualizado, no ritmo da câmera (como o
         vídeo do card no HA, que não depende do App), com os quadrados da última detecção.
         """
-        interval = 1.0 / self.settings.fps
         canvas, live, steps, last_t = None, [], 0, time.perf_counter()
         marks, mark_views, size = [], [], None
         next_step = 0.0
@@ -213,7 +221,7 @@ class DesktopApp:
                 if not self.args.snapshot and cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     break
                 continue
-            next_step = time.time() + interval
+            next_step = time.time() + 1.0 / self.settings.fps
             room.sync_detail()  # abre ou fecha o principal (dois streams)
             t0 = time.perf_counter()
             step = room.step()
@@ -324,7 +332,7 @@ class DesktopApp:
             panels = [p for p in (face_panel, mesh_panel) if p is not None]
             lab_lines = self.lab.run(frame, main.face, panels, x0, y0, scale, mesh_points)
 
-        perf = f'{self.fps:4.1f} fps | proc {self.proc_ms:4.0f} ms'
+        perf = f'{self.fps:4.1f} análises/s ({MODES[self.mode][0]}) | proc {self.proc_ms:4.0f} ms'
         panels = []
         if self.show_video and video is not None:
             panels.append(self.video_panel(video, marks, mark_views, size))
@@ -345,7 +353,13 @@ class DesktopApp:
         return np.hstack(panels)
 
     def draw_picker(self, canvas: np.ndarray) -> np.ndarray:
-        """Lista de câmeras da tecla "c" por cima da janela (número escolhe, Esc fecha)."""
+        """Lista de câmeras da tecla "c" (ou de modos, da tecla "r") por cima da janela."""
+        if self.mode_picker:
+            lines = ['Escolha o modo (número) | Esc fecha']
+            for i, (name, about, _) in enumerate(MODES, 1):
+                atual = '  (atual)' if i - 1 == self.mode else ''
+                lines.append(f'{i}  {name}: {about}{atual}')
+            return self.menu(canvas, lines)
         if self.picker is None:
             return canvas
         self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
@@ -357,6 +371,9 @@ class DesktopApp:
             lines.append('procurando webcams…')
         if not any(not s.is_webcam for s in self.picker):
             lines.append(f'câmeras de rede: {self.args.data / "cameras.txt"}')
+        return self.menu(canvas, lines)
+
+    def menu(self, canvas: np.ndarray, lines: list[str]) -> np.ndarray:
         out = canvas.copy()
         h = 40 + 34 * len(lines)
         w = min(out.shape[1] - 40, 760)
@@ -364,7 +381,7 @@ class DesktopApp:
         box[:] = (box * 0.25).astype(np.uint8)
         for n, text in enumerate(lines):
             color = (0, 200, 255) if n == 0 else (230, 230, 230)
-            overlay.put_text(box, text[:70], (16, 34 + 34 * n), 0.62, color)
+            overlay.put_text(box, text[:72], (16, 34 + 34 * n), 0.62, color)
         return out
 
     def switch_camera(self, src: Source) -> None:
@@ -385,9 +402,30 @@ class DesktopApp:
         save_last_source(self.args.data, src.source)
         self.say(f'Câmera: {src.name}')
 
+    def set_mode(self, mode: int) -> None:
+        """Troca o ritmo: HA (o do App) ou notebook (toda imagem). Reabre o vídeo no ritmo novo."""
+        if mode == self.mode:
+            self.say(f'Já está no modo {MODES[mode][0]}')
+            return
+        self.mode = mode
+        for key, value in (MODES[mode][2] or self.ha_pace).items():
+            setattr(self.settings, key, value)
+        self.room.close()
+        self.room = RoomVideo(self.engine.camera, self.engine, self.settings.fps, mirror=self.source.is_webcam)
+        self.room.open()
+        self.roi_smooth = None
+        self.say(f'Modo {MODES[mode][0]}: {MODES[mode][1]}')
+
     # ----------------------------------------------------------- teclas ---
     def handle_key(self, key: int, views: list) -> bool:
         """Trata a tecla; devolve False para sair."""
+        if self.mode_picker:
+            if key in (27, ord('r')):
+                self.mode_picker = False
+            elif ord('1') <= key < ord('1') + len(MODES):
+                self.mode_picker = False
+                self.set_mode(key - ord('1'))
+            return True
         if self.picker is not None:
             # lista de câmeras aberta: número escolhe, Esc (ou c) fecha
             if key in (27, ord('c')):
@@ -415,6 +453,8 @@ class DesktopApp:
         elif key == ord('c'):
             self.finder.search(int(self.source.source) if self.source.is_webcam else None)
             self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
+        elif key == ord('r'):
+            self.mode_picker = True
         elif key == ord('m'):
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
         elif key == ord('v'):
