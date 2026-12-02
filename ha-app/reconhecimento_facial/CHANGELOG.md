@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- O "Pouca luz" falso ao ligar ou reconectar continuava: as imagens verdes do começo da conexão
+  duram até a primeira imagem-chave do stream, mais que as 5 descartadas na 1.0.1. Agora são
+  descartadas as imagens de uma cor só no começo de cada conexão (até 10 s).
+
 ## 1.0.1
 
 - Lista e malha facial não recortam mais o rosto no lugar errado: com o stream principal atrasado

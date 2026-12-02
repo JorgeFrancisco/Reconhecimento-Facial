@@ -31,9 +31,15 @@ from ..log import log
 OPEN_TIMEOUT_MS = 10000  # limite para abrir o stream
 READ_TIMEOUT_MS = 10000  # limite para cada leitura (stream travado não prende a thread)
 NO_FRAME_RECONNECT = 15.0  # s sem nenhum quadro bom: fecha e reconecta
-# imagens descartadas no começo de cada conexão: antes da primeira imagem completa, o decodificador
-# entrega imagens verdes ou cinza, que davam "Pouca luz" falso por alguns segundos
-WARMUP_FRAMES = 5  # 1 s a 5 quadros/s
+# no começo de cada conexão, até a primeira imagem-chave, o decodificador entrega imagens de uma cor
+# só (verdes), que davam "Pouca luz" falso por alguns segundos: são descartadas, até este limite
+WARMUP_FRAMES = 50  # 10 s a 5 quadros/s; depois disso a imagem passa mesmo sendo lisa
+
+
+def blank(frame: np.ndarray) -> bool:
+    """Imagem de uma cor só (decodificador ainda sem imagem-chave); uma cena de verdade sempre varia."""
+    sample = frame[::16, ::16]
+    return bool(sample.std() < 2.0)
 MAX_FAILED_READS = 100  # leituras seguidas com falha antes de reconectar
 FIRST_RETRY = 5  # s até tentar de novo; dobra a cada falha
 MAX_RETRY = 120  # s (não martela o go2rtc nem a câmera)
@@ -295,7 +301,7 @@ class Camera:
                     proc.kill()
 
         threading.Thread(target=watchdog, daemon=True).start()
-        frames, base = 0, None
+        frames, delivered, base = 0, 0, None
         try:
             messages.size_ready.wait(OPEN_TIMEOUT_MS / 1000 + NO_FRAME_RECONNECT)
             if messages.size is None:
@@ -322,9 +328,10 @@ class Camera:
                 else:
                     self.frame_time = arrived
                 frames += 1
-                if frames <= WARMUP_FRAMES:  # primeiras imagens da conexão: podem vir verdes ou cinza
-                    continue
-                if frames == WARMUP_FRAMES + 1:
+                if delivered == 0 and frames <= WARMUP_FRAMES and blank(frame):
+                    continue  # ainda sem imagem-chave: imagem lisa (verde)
+                delivered += 1
+                if delivered == 1:
                     where = 'no processador'
                     if self.hardware:
                         where = 'na placa de vídeo, ' + ('reduzindo nela' if gpu_scale else 'reduzindo no processador')

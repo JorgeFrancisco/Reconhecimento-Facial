@@ -78,11 +78,11 @@ class CommandTest(unittest.TestCase):
 class ReadTest(unittest.TestCase):
     def test_frames_arrive_with_the_size_ffmpeg_reports(self):
         cam = camera_without_thread()
-        first, second = bytes(range(24)), bytes(24 * [7])
+        first, second = bytes(range(0, 240, 10)), bytes(24 * [7])
         info = '[Parsed_showinfo_4 @ 0x55] n:   {} pts:      {} pts_time:{} duration: 1 fmt:bgr24'
         proc = FakeProcess(['Input #0, rtsp', 'Output #0, rawvideo, to \'pipe:1\':', OUTPUT_LINE,
                             info.format(0, 0, 0), info.format(1, 1, 0.2)], [first, second])
-        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'),                 mock.patch.object(c, 'WARMUP_FRAMES', 0):
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'):
             frames, messages = cam._run_ffmpeg()
         self.assertEqual(frames, 2)
         self.assertFalse(any('showinfo' in m for m in messages))  # não esconde as mensagens de erro
@@ -100,14 +100,15 @@ class ReadTest(unittest.TestCase):
     def test_first_frames_of_a_connection_are_dropped(self):
         # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Pouca luz"
         cam = camera_without_thread()
-        frames = [bytes(24 * [n]) for n in range(c.WARMUP_FRAMES + 2)]
+        lisa, cena = bytes(24 * [9]), bytes(range(0, 240, 10))  # 2x4 pixels: lisa e com variação
+        frames = [lisa, lisa, lisa, cena, lisa]
         proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE], frames)
         with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
             count, _ = cam._run_ffmpeg()
-        self.assertEqual(count, c.WARMUP_FRAMES + 2)
+        self.assertEqual(count, 5)
         frame, seq = cam.read()
-        self.assertEqual(seq, 2)  # só as duas depois do descarte
-        self.assertTrue(np.all(frame == c.WARMUP_FRAMES + 1))
+        self.assertEqual(seq, 2)  # só a cena e a lisa depois dela (uma cena lisa de verdade passa)
+        self.assertTrue(np.all(frame == 9))
         self.assertEqual(sum('Câmera conectada' in str(call) for call in log.call_args_list), 1)
 
     def test_no_output_size_means_no_frames(self):
