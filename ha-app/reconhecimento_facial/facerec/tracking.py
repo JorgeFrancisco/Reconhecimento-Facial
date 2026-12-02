@@ -121,6 +121,13 @@ class Tracker:
             return None
         return track
 
+    def near(self, face, now: float) -> Track | None:
+        """Trilha válida mais perto deste rosto, pela posição (sem olhar o reconhecimento)."""
+        box = box_of(face)
+        nearby = [t for t in self.tracks if t.id not in self._used and now - t.seen < TRACK_VALIDITY
+                  and same_place(t.box, box)]
+        return min(nearby, key=lambda t: _center_distance(t.box, box), default=None)
+
     def touch(self, track: Track, face, now: float) -> None:
         """O rosto da trilha foi visto de novo neste quadro (sem reconhecimento)."""
         track.box, track.seen = box_of(face), now

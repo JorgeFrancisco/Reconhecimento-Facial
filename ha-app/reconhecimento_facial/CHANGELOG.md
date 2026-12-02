@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.4
+
+- Com dois streams, o nome se perdia com o rosto virado: quando o recorte do principal não achava
+  o rosto (principal atrasado ou rosto de lado), a trilha não era atualizada e, depois de 2 s,
+  virava outra pessoa, que precisava ser reconhecida do zero. Agora a trilha continua viva pela
+  posição do secundário e, se já estava reconhecida, segue com o nome, como era com um stream só.
+- Fora de sincronia, o recorte do principal é tentado mesmo assim: ele só aceita o rosto que
+  cobre a caixa do secundário, então serve sempre que a pessoa está no mesmo lugar.
+  `sem_sincronia=` no log de minuto agora só conta, não impede o reconhecimento.
+
 ## 1.0.3
 
 - A 1.0.2 não descartava as imagens vazias do começo da conexão: a checagem media a variação

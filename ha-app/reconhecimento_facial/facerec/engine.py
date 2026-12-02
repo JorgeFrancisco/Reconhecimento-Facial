@@ -229,14 +229,17 @@ class Engine:
                 continue
             image = frame
             if detail is not None:  # reconhece no recorte do principal
-                if not detail_synced or self.refiner is None:
+                if not detail_synced:
+                    # principal atrasado: o recorte ainda serve se o rosto estiver no mesmo lugar
+                    # (refine_face só aceita o rosto que cobre a caixa do secundário)
                     self.stats['unsynced'] += 1
-                    marks.append(face)  # o quadrado aparece; o reconhecimento espera o próximo quadro
-                    continue
-                refined = refine_face(detail, face, self.refiner)
+                refined = refine_face(detail, face, self.refiner) if self.refiner is not None else None
                 if refined is None:  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
                     self.stats['refine_miss'] += 1
                     marks.append(face)
+                    followed = self._keep_track(face, now)  # a trilha (e o nome) não se perde
+                    if followed is not None:
+                        views.append(followed)
                     continue
                 image, face = detail, refined
             view, track = self._process_face(image, face, now, exposure_stable, len(faces))
@@ -314,6 +317,22 @@ class Engine:
         self.presence.mark(track.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
         return FaceView(face, track.name.split(' (')[0], identity.id, track.confirmed_sim, True, track.id, identity.id)
+
+    def _keep_track(self, face, now: float) -> FaceView | None:
+        """Rosto visto sem poder ser reconhecido agora (recorte do principal sem ele).
+
+        A trilha do lugar continua viva, como num quadro ruim: sem isso, depois de 2 s ela virava
+        outra pessoa e o rosto (às vezes virado) precisava ser reconhecido do zero. Se a trilha já
+        estava reconhecida com certeza, segue com o nome.
+        """
+        track = self.tracker.near(face, now)
+        if track is None or track.ignored:
+            return None
+        identity = self._identity_by_id(track.confirmed_id) if track.confirmed_at else None
+        if identity is None:
+            self.tracker.touch(track, face, now)
+            return None
+        return self._follow(face, track, now)
 
     def _identity_by_id(self, identity_id: str | None):
         return next((i for i in self.gallery.identities if i.id == identity_id), None)

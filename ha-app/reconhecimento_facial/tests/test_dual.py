@@ -104,15 +104,26 @@ class DualEngineTest(unittest.TestCase):
         self.assertAlmostEqual(x1, 722, delta=1)  # caixa do principal, achada no recorte
         self.assertEqual(len(result.marks), 1)
 
-    def test_out_of_sync_still_marks_the_face_but_waits_to_recognize(self):
+    def test_out_of_sync_still_recognizes_when_the_face_is_in_the_same_place(self):
         result = self.step(synced=False)
-        self.assertEqual(result.faces, [])  # sem reconhecer: o principal ficou para trás
-        self.assertEqual(len(result.marks), 1)  # o quadrado do painel aparece mesmo assim
-        x1, y1, x2, _ = (float(v) for v in result.marks[0].bbox)
-        self.assertAlmostEqual(x1, 720, delta=2)  # nas coordenadas do principal
-        self.assertAlmostEqual(x2 - x1, 144, delta=2)
+        self.assertEqual(result.faces[0].title, 'Ana')  # o recorte achou o rosto no mesmo lugar
+        self.assertEqual(len(result.marks), 1)
         self.assertEqual(self.engine.stats['unsynced'], 1)
-        self.assertEqual(self.step().faces[0].title, 'Ana')  # em sincronia de novo: reconhece
+
+    def miss(self):
+        self.now += 0.25
+        self.detector.faces = [FakeFace(322, 160, 64)]
+        self.refiner.face_in_main = None  # o recorte do principal não acha o rosto
+        return self.engine.process(SUB, self.now, detail=MAIN, detail_synced=False)
+
+    def test_recognized_track_keeps_the_name_while_the_crop_misses(self):
+        first = self.step().faces[0]
+        for _ in range(12):  # 3 s sem achar no recorte: antes, em 2 s a trilha virava outra pessoa
+            result = self.miss()
+        self.assertEqual(result.faces[0].title, 'Ana')
+        self.assertEqual(result.faces[0].track_id, first.track_id)
+        x1 = float(result.marks[0].bbox[0])
+        self.assertAlmostEqual(x1, 322 * 2.25, delta=2)  # o quadrado segue o secundário
 
     def test_face_missing_in_the_crop_waits_for_the_next_frame(self):
         self.now += 0.25
@@ -122,6 +133,11 @@ class DualEngineTest(unittest.TestCase):
         self.assertEqual(result.faces, [])
         self.assertEqual(len(result.marks), 1)
         self.assertEqual(self.engine.stats['refine_miss'], 1)
+
+    def test_unknown_face_track_stays_alive_without_a_name(self):
+        result = self.miss()
+        self.assertEqual(result.faces, [])
+        self.assertEqual(len(result.marks), 1)
 
     def test_minute_report_shows_the_sync(self):
         self.step(synced=False)
