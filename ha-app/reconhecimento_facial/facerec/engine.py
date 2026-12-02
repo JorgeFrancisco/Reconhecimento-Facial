@@ -259,8 +259,14 @@ class Engine:
                     if followed is not None:
                         views.append(followed)
                     continue
-                image, face = detail, refined
+                image, seen, face = detail, face, refined
+            else:
+                seen = face
             view, track = self._process_face(image, face, now, exposure_stable, len(faces))
+            if seen is not face:
+                # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
+                # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
+                track.box = tuple(float(v) for v in seen.bbox[:4])
             if track.ignored:
                 ignored += 1
             else:

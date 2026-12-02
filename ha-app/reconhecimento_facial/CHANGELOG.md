@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1
+
+- Com dois streams, o rosto já reconhecido era reconhecido de novo a cada imagem em vez de só ser
+  acompanhado (105 a 144 reconhecimentos por minuto com uma pessoa, CPU do App em ~100% de um
+  núcleo). A trilha guardava a caixa achada no recorte do principal e comparava com a do
+  secundário na imagem seguinte; com tamanhos diferentes, não reconhecia a trilha. Agora a trilha
+  guarda sempre a caixa do secundário.
+
 ## 1.1.0
 
 - Com dois streams (`detect_source`), o **stream principal só fica aberto quando precisa**: ele

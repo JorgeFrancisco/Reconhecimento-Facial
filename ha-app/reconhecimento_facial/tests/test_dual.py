@@ -88,11 +88,11 @@ class DualEngineTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def step(self, synced=True):
+    def step(self, synced=True, main=(722, 362, 140)):
         # no secundário esticado (853x480) o rosto está em 320,160 com 64 px; no principal, 720,360 com 144
         self.now += 0.25
         self.detector.faces = [FakeFace(320, 160, 64)]
-        self.refiner.face_in_main = (722, 362, 140)
+        self.refiner.face_in_main = main
         self.refiner.origin = (int(720 - 144), int(360 - 144))
         self.recognizer.embeddings = {722 + 140 * 0.3: sample_of(self.ana)}
         return self.engine.process(SUB, self.now, detail=MAIN, detail_synced=synced)
@@ -167,6 +167,14 @@ class DualEngineTest(unittest.TestCase):
         engine.set_camera_motion(False, start + DETAIL_IDLE + 3)
         self.assertTrue(engine.wants_detail(start + 2 * DETAIL_IDLE))  # ainda dentro dos 2 min
         self.assertFalse(engine.wants_detail(start + 3 * DETAIL_IDLE + 10))
+
+    def test_recognized_face_is_then_only_followed(self):
+        # a caixa do recorte (140 px) é diferente da do secundário (144): mesmo assim só acompanha
+        self.engine.settings.recheck_interval = 2.0
+        self.step(main=(700, 340, 205))  # o recorte acha uma caixa bem maior que a do secundário
+        for _ in range(4):
+            self.step(main=(700, 340, 205))
+        self.assertEqual(self.engine.stats['followed'], 4)
 
     def test_minute_report_shows_the_sync(self):
         self.step(synced=False)
