@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+- Com dois streams (`detect_source`), o **stream principal só fica aberto quando precisa**: ele
+  abre com movimento (sensor da câmera ou o detector do App no secundário), com um rosto visto,
+  com alguém no cômodo ou durante cadastro e Juntar amostras, e fecha depois de 2 min sem nada
+  disso. O secundário continua sempre aberto e vê tudo: o quadrado do painel não muda.
+  - Com o cômodo parado, a câmera manda só o secundário (alivia o Wi-Fi dela) e o App não
+    decodifica os 3 MP à toa.
+  - Enquanto o principal abre (2 a 3 s), o rosto é acompanhado pelo secundário: quem já estava
+    reconhecido segue com o nome; rosto novo espera o principal para ser reconhecido. O log de
+    minuto mostra `sem_principal=`, e o log mostra cada abertura e fechamento do principal.
+- Com dois streams, a luz do cômodo passa a ser medida no secundário (o que fica sempre aberto).
+  A referência de luz se ajusta sozinha, como sempre.
+
 ## 1.0.4
 
 - Com dois streams, o nome se perdia com o rosto virado: quando o recorte do principal não achava

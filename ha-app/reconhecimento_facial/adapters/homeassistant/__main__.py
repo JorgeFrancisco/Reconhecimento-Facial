@@ -32,6 +32,7 @@ from facerec.models import limit_cpu, load_detector, load_mesher, load_recognize
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import Camera, hide_password, process_cpu_seconds, video_card_report  # noqa: E402
+from facerec.engine import DETAIL_IDLE  # noqa: E402
 from facerec.vision.dual import SYNC_TOLERANCE  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
@@ -89,7 +90,9 @@ class RoomRuntime:
     def __init__(self, camera, engine, entities) -> None:
         self.camera = camera
         self.video: Camera | None = None  # aberto só com o reconhecimento do cômodo ligado
-        self.detect: Camera | None = None  # stream secundário (opção detect_source), aberto junto
+        self.detect: Camera | None = None  # stream secundário (opção detect_source), sempre aberto
+        self.on = False  # reconhecimento do cômodo ligado (com dois streams o principal abre e fecha)
+        self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
         self.engine, self.entities = engine, entities
         self.last_seq = 0
         self.frame, self.faces, self.faces_at = None, [], 0.0  # último quadro com detecção (para a malha)
@@ -133,6 +136,7 @@ class HomeAssistantApp:
             for room in self.rooms:
                 if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
                     room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
+                self.sync_detail(room)
             for room in self.rooms:  # um quadro de cada câmera por volta
                 self.process_room(room)
                 for passage in room.engine.take_passages():
@@ -150,7 +154,7 @@ class HomeAssistantApp:
             reported = False
             for room in self.rooms:
                 report = room.engine.stats_report(time.time())
-                if report and room.video is not None:  # desligado: sem resumo de minuto zerado
+                if report and room.on:  # desligado: sem resumo de minuto zerado
                     log(report)
                     reported = True
             if reported:
@@ -162,29 +166,34 @@ class HomeAssistantApp:
 
     def process_room(self, room: RoomRuntime) -> None:
         """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""
-        if room.video is None:
+        if not room.on:
             return
-        detail, synced = None, True
+        detail, synced, size = None, True, None
         if room.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
             frame, seq = room.detect.read()
-            detail = room.video.read()[0]
-            if detail is None:  # o principal ainda não chegou: as caixas precisam da escala dele
+            if room.video is not None:
+                detail = room.video.read()[0]
+            if detail is not None:
+                room.main_size = detail.shape[:2]
+                synced = abs(room.detect.frame_time - room.video.frame_time) <= SYNC_TOLERANCE
+            size = room.main_size
+            if size is None:  # o principal ainda não chegou nenhuma vez: as caixas precisam da escala dele
                 return
-            synced = abs(room.detect.frame_time - room.video.frame_time) <= SYNC_TOLERANCE
         else:
             frame, seq = room.video.read()
         if frame is None or seq == room.last_seq:
             return
         room.last_seq = seq
-        result = room.engine.process(frame, detail=detail, detail_synced=synced)
+        result = room.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
         if result.detected:
             image = detail if detail is not None else frame  # os rostos estão nas coordenadas desta
-            # lista e malha recortam o rosto desta imagem: com o principal atrasado, a caixa (do
-            # secundário) e a imagem seriam de momentos diferentes; fica a última em sincronia
-            if synced:
+            # lista e malha recortam o rosto desta imagem: com o principal atrasado ou fechado, a
+            # caixa (do secundário) e a imagem seriam de momentos diferentes; fica a última boa
+            if synced and (detail is not None or room.detect is None):
                 room.frame, room.faces, room.faces_at = image, result.faces, time.time()
             if room.entities.marks_on:  # quadrados no vídeo do painel: as caixas desta detecção
-                room.entities.marks(face_boxes(result.marks, image.shape[1], image.shape[0]))
+                height, width = size if size is not None else image.shape[:2]
+                room.entities.marks(face_boxes(result.marks, width, height))
 
     def videos(self, room: RoomRuntime) -> list[tuple[str, Camera]]:
         """Os streams abertos do cômodo, com o nome para o log."""
@@ -223,23 +232,40 @@ class HomeAssistantApp:
         no cômodo sai na hora: o sensor passa a "Desligado", não "Ninguém".
         """
         active = self.pub.room_active(room.entities)
-        if active and room.video is None:
+        fps = self.settings.fps + 1  # um quadro a mais por segundo do que o App analisa: sempre há um novo
+        if active and not room.on:
             log(f'Reconhecimento {room.camera.of_room}: abrindo o vídeo')
-            # até um quadro a mais por segundo do que o App analisa: sempre há um quadro novo à mão
-            room.video, room.last_seq = Camera(room.camera.source, max_fps=self.settings.fps + 1), 0
+            room.on, room.last_seq = True, 0
             if room.camera.detect_source:
-                room.detect = Camera(room.camera.detect_source, max_fps=self.settings.fps + 1)
-        elif not active and room.video is not None:
+                room.detect = Camera(room.camera.detect_source, max_fps=fps)
+            else:
+                room.video = Camera(room.camera.source, max_fps=fps)
+        elif not active and room.on:
             log(f'Reconhecimento {room.camera.of_room}: vídeo fechado')
-            room.video.stop()
-            room.video = None
-            if room.detect is not None:
-                room.detect.stop()
-                room.detect = None
+            room.on = False
+            for video in (room.video, room.detect):
+                if video is not None:
+                    video.stop()
+            room.video = room.detect = None
             room.engine.pause()
             room.frame, room.faces, room.faces_at = None, [], 0.0
             room.entities.marks([])  # sem vídeo, sem quadrados
             room.entities.photos_pending = True
+
+    def sync_detail(self, room: RoomRuntime) -> None:
+        """Com dois streams: abre o principal com movimento, rosto ou alguém no cômodo, e fecha
+        depois de DETAIL_IDLE s sem nada disso (o secundário continua vendo tudo)."""
+        if not room.on or room.detect is None:
+            return
+        wanted = room.engine.wants_detail()
+        if wanted and room.video is None:
+            log(f'Reconhecimento {room.camera.of_room}: abrindo o stream principal')
+            room.video = Camera(room.camera.source, max_fps=self.settings.fps + 1)
+        elif not wanted and room.video is not None:
+            log(f'Reconhecimento {room.camera.of_room}: stream principal fechado '
+                f'({DETAIL_IDLE / 60:.0f} min sem movimento e ninguém no cômodo)')
+            room.video.stop()
+            room.video = None
 
     # ---------------------------------------------------------- comandos ---
     def handle_commands(self) -> None:
@@ -277,8 +303,9 @@ class HomeAssistantApp:
         entities.countdown(presence.countdown)
         people = tuple(presence.known) + tuple(presence.unknown)
         self.publish_list(room, presence)
-        off = room.video is None
-        connected = not off and room.video.connected
+        off = not room.on
+        stream = room.detect if room.detect is not None else room.video  # o que fica sempre aberto
+        connected = not off and stream is not None and stream.connected
         if off or engine.light:
             entities.light('Desligado' if off else engine.light)
         entities.state(
@@ -336,7 +363,7 @@ class HomeAssistantApp:
             rows += [(Row(v.title, v.detail, None, 'na imagem agora', known=False), v) for v in loose]
 
         live = mesh_on and any(view is not None for _, view in rows)
-        off = room.video is None
+        off = not room.on
         key = (
             tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, off,
             engine.photos_version, self.hub.enrollment.photos_version,

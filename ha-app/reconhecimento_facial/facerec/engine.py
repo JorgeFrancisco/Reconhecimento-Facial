@@ -47,6 +47,9 @@ IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
 IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
 STEADY_AFTER_MOTION = 2.0  # s sem movimento até a detecção entrar no ritmo calmo
 QUIET_AFTER = 5.0  # s com o sensor de movimento da câmera desligado (e nada mexendo) até economizar
+# com dois streams, o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no
+# cômodo (e reabre no primeiro movimento ou rosto visto no secundário, que fica sempre aberto)
+DETAIL_IDLE = 120.0
 LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do cômodo mudar (ignora oscilações)
 
 
@@ -95,6 +98,7 @@ class Engine:
         # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
         self.camera_motion: bool | None = None
         self._camera_quiet_since = 0.0
+        self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
         self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
         self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
         self.light: str | None = None  # luz do cômodo para o HA (só muda depois de LIGHT_STABLE s igual)
@@ -110,7 +114,7 @@ class Engine:
                       'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
                       'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
-                      'unsynced': 0, 'refine_miss': 0}
+                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -140,6 +144,7 @@ class Engine:
             + (f" movimento_camera={s['camera_motion']} economia={s['quiet_frames']}/{s['frames']}"
                if self.camera.motion_entity else '')
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
+               f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
         )
         self._reset_stats(now)
@@ -158,21 +163,27 @@ class Engine:
 
     # ----------------------------------------------------------- quadro ---
     def process(self, frame: np.ndarray, now: float | None = None, detail: np.ndarray | None = None,
-                detail_synced: bool = True) -> FrameResult:
+                detail_synced: bool = True, detail_size: tuple[int, int] | None = None) -> FrameResult:
         """Analisa um quadro.
 
         Com `detail` (imagem do stream principal da mesma câmera), `frame` é o stream secundário:
         a detecção, o acompanhamento e o movimento usam `frame`; as caixas vão para as coordenadas
         do principal, e o reconhecimento (e tudo que olha o rosto de perto) usa o recorte do
-        principal. Com `detail_synced` falso (o principal ficou para trás, rede da câmera), os
-        rostos novos esperam o próximo quadro para ser reconhecidos.
+        principal. Com `detail_synced` falso (o principal ficou para trás, rede da câmera), o
+        recorte só vale se o rosto estiver no mesmo lugar.
+
+        Com `detail_size` (altura, largura do principal) e sem `detail`, o principal está fechado
+        (cômodo parado): detecta e acompanha no secundário, sem reconhecer rosto novo.
         """
         now = time.time() if now is None else now
         self.stats['frames'] += 1
+        dual = detail is not None or detail_size is not None
+        if detail is not None:
+            detail_size = detail.shape[:2]
         moved, exposure_stable = self.motion.update(frame, now)
-        light_frame = detail if detail is not None else frame  # a luz é medida na imagem de sempre
-        self.color, self.brightness = light_level(light_frame)
-        self.bright = bright_part(light_frame)
+        # a luz é medida na imagem que está sempre aberta (com dois streams, o secundário)
+        self.color, self.brightness = light_level(frame)
+        self.bright = bright_part(frame)
         mode = light_mode(self.color, self.brightness, self._light_seen, self.bright,
                           self.light_reference.value)  # com histerese
         self.night = mode != NORMAL
@@ -202,10 +213,10 @@ class Engine:
         if detected:
             self._last_detection = now
             t0 = time.perf_counter()
-            if detail is None:
+            if not dual:
                 faces = self.detector.detect(frame)
             else:  # detecta no secundário (na proporção do principal) e leva para as coordenadas dele
-                height, width = detail.shape[:2]
+                height, width = detail_size
                 small = stretch(frame, width / height)
                 faces = [scale_face(f, width / small.shape[1], height / small.shape[0])
                          for f in self.detector.detect(small)]
@@ -228,6 +239,13 @@ class Engine:
                 marks.append(face)
                 continue
             image = frame
+            if dual and detail is None:  # principal fechado: só acompanha (ele já está abrindo)
+                self.stats['no_detail'] += 1
+                marks.append(face)
+                followed = self._keep_track(face, now)
+                if followed is not None:
+                    views.append(followed)
+                continue
             if detail is not None:  # reconhece no recorte do principal
                 if not detail_synced:
                     # principal atrasado: o recorte ainda serve se o rosto estiver no mesmo lugar
@@ -281,6 +299,15 @@ class Engine:
         if moving is False and self.camera_motion is not False:
             self._camera_quiet_since = now
         self.camera_motion = moving
+
+    def wants_detail(self, now: float | None = None) -> bool:
+        """Com dois streams: o principal deve ficar aberto (movimento, rosto, alguém no cômodo,
+        cadastro) agora ou há menos de DETAIL_IDLE s."""
+        now = time.time() if now is None else now
+        if (now < self._active_until or self.camera_motion is True or bool(self.presence)
+                or self.enrollment.candidate is not None or self.guided.active):
+            self._detail_wanted_at = now
+        return now - self._detail_wanted_at < DETAIL_IDLE
 
     def _quiet(self, now: float) -> bool:
         """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto."""

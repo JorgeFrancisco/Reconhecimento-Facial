@@ -139,6 +139,35 @@ class DualEngineTest(unittest.TestCase):
         self.assertEqual(result.faces, [])
         self.assertEqual(len(result.marks), 1)
 
+    def closed(self):
+        self.now += 0.25
+        self.detector.faces = [FakeFace(320, 160, 64)]
+        return self.engine.process(SUB, self.now, detail_size=(1080, 1920))
+
+    def test_with_the_main_stream_closed_faces_are_followed_but_not_recognized(self):
+        result = self.closed()
+        self.assertEqual(result.faces, [])  # rosto novo: espera o principal abrir
+        self.assertAlmostEqual(float(result.marks[0].bbox[0]), 720, delta=2)  # na escala do principal
+        self.assertEqual(self.engine.stats['no_detail'], 1)
+        self.assertEqual(self.refiner.crops, [])
+
+    def test_recognized_person_keeps_the_name_while_the_main_stream_is_closed(self):
+        first = self.step().faces[0]
+        view = self.closed().faces[0]
+        self.assertEqual((view.title, view.track_id), ('Ana', first.track_id))
+
+    def test_main_stream_is_wanted_with_motion_or_people_and_released_after_idle(self):
+        from facerec.engine import DETAIL_IDLE
+        engine = self.engine
+        start = engine._detail_wanted_at
+        self.assertTrue(engine.wants_detail(start + 1))  # começa aberto
+        self.assertFalse(engine.wants_detail(start + DETAIL_IDLE + 1))  # ninguém, nada se mexendo
+        engine.set_camera_motion(True, start + DETAIL_IDLE + 2)
+        self.assertTrue(engine.wants_detail(start + DETAIL_IDLE + 2))  # o sensor da câmera ligou
+        engine.set_camera_motion(False, start + DETAIL_IDLE + 3)
+        self.assertTrue(engine.wants_detail(start + 2 * DETAIL_IDLE))  # ainda dentro dos 2 min
+        self.assertFalse(engine.wants_detail(start + 3 * DETAIL_IDLE + 10))
+
     def test_minute_report_shows_the_sync(self):
         self.step(synced=False)
         report = self.engine.stats_report(self.engine._stats_since + 61)

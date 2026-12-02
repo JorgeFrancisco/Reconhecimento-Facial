@@ -37,6 +37,10 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   (rede da câmera), o rosto espera a próxima imagem em sincronia para ser reconhecido; o log de
   minuto mostra `sem_sincronia=` e `recorte_sem_rosto=`.
 
+  O principal **só fica aberto quando precisa**: abre com movimento (sensor da câmera ou o
+  detector do App), com um rosto visto, com alguém no cômodo ou durante cadastro e Juntar
+  amostras, e fecha depois de 2 min sem nada disso. O secundário fica sempre aberto.
+
   ```yaml
   - room: Escritório
     source: rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=0
