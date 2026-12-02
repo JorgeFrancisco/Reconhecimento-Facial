@@ -52,8 +52,10 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
                    device: str = RENDER_DEVICE) -> list[str]:
     """Linha de comando do ffmpeg: lê a câmera e entrega imagens BGR cruas, já reduzidas, na saída.
 
-    Na placa de vídeo, as imagens ficam nela até o fim: o filtro de quadros descarta as que
-    sobram antes de reduzir, e só as que o App usa voltam para a memória.
+    Na placa de vídeo, ela decodifica (a parte pesada) e as imagens ficam nela até o filtro de
+    quadros descartar as que sobram; só as que o App usa voltam para a memória e são reduzidas
+    no processador (poucas por segundo, é leve). Reduzir na própria placa de vídeo (scale_vaapi)
+    não funciona no J4125: o driver recusa ("the requested VAProfile is not supported").
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
@@ -62,7 +64,7 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
-        video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12'
+        video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2'
     else:
         video = f'fps={fps:g},scale=w={width}:h=-2'
     return cmd + ['-i', source, '-an', '-vf', video, '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']

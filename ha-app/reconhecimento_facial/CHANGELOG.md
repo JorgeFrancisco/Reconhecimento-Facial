@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.2
+
+- A placa de vídeo só decodifica a câmera (a parte pesada); a redução da imagem para 1920 passa
+  para o processador, já com só os quadros que o App usa. Na 0.28.0 e 0.28.1 a redução também era
+  na placa de vídeo, mas o driver do J4125 recusa ("the requested VAProfile is not supported"), e
+  o App caía para decodificar tudo no processador.
+
 ## 0.28.1
 
 - Quando a placa de vídeo não consegue decodificar a câmera, o log mostra as últimas mensagens do

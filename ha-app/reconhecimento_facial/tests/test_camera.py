@@ -41,7 +41,8 @@ class CommandTest(unittest.TestCase):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
         self.assertIn('vaapi', cmd[cmd.index('-hwaccel') + 1])
         video = cmd[cmd.index('-vf') + 1]
-        self.assertTrue(video.startswith('fps=5,scale_vaapi='))  # descarta quadros antes de reduzir
+        self.assertTrue(video.startswith('fps=5,hwdownload,'))  # descarta quadros antes de tirar da placa
+        self.assertNotIn('scale_vaapi', video)  # o driver do J4125 recusa
         self.assertIn('min(iw\\,1920)', video)  # nunca aumenta a imagem
         self.assertEqual(cmd[-5:], ['-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'])  # imagens cruas, sem recodificar
 
