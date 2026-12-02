@@ -61,6 +61,12 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn('fps=', c.pick_frames(5))
         self.assertIn('0.190', c.pick_frames(5))  # 95% do intervalo de 0,2 s
 
+    def test_video_card_images_keep_gray_gray(self):
+        # nv12 direto para BGR tingia a imagem do infravermelho (cor 2,0 em vez de 0)
+        for gpu_scale in (False, True):
+            cmd = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=gpu_scale)
+            self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',format=yuv420p,showinfo'))
+
     def test_rtsp_goes_over_tcp(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
         self.assertEqual(cmd[cmd.index('-rtsp_transport') + 1], 'tcp')

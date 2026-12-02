@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.2
+
+- O infravermelho não era reconhecido: a conversão direta da imagem da placa de vídeo (nv12)
+  para BGR no ffmpeg tingia a imagem (azul +2, vermelho -2), e a imagem cinza do infravermelho
+  chegava com cor 2,0, acima do limite de 1,0. A Sala ficava em "Luz normal" com o infravermelho
+  ligado. Agora a imagem passa por yuv420p antes de virar BGR e chega com a cor certa (0,0 no
+  infravermelho).
+
 ## 1.2.1
 
 - Uma pessoa nova em aberto (oferta de cadastro) fazia todas as câmeras reconhecerem de novo,

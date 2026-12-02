@@ -82,6 +82,11 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     desde o último), e não com o filtro `fps`: este segura as imagens para alinhar o ritmo pelo
     horário do vídeo, e o principal da iM4 chegava ~3 s atrasado (medido pelo relógio na imagem
     contra o relógio da câmera; com `select`, menos de 1 s, o mesmo que sem filtro nenhum).
+
+    A imagem que sai da placa (nv12) passa por yuv420p antes de virar BGR: a conversão direta de
+    nv12 para BGR do ffmpeg tinge a imagem (azul +2, vermelho -2). Com o infravermelho ligado, a
+    imagem cinza da câmera chegava com cor 2,0 e o App não reconhecia o infravermelho (o limite é
+    1,0); passando por yuv420p, a mesma imagem chega com cor 0,0.
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
@@ -92,14 +97,17 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
         if gpu_scale:
-            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,showinfo'
+            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,{TRUE_COLOR},showinfo'
         else:
-            video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,showinfo'
+            video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,{TRUE_COLOR},showinfo'
     else:
         video = f'{keep},scale=w={width}:h=-2,showinfo'
     # passthrough: cada quadro escolhido sai na hora, sem o ffmpeg repetir ou segurar quadros
     return cmd + ['-i', source, '-an', '-vf', video, '-fps_mode', 'passthrough',
                   '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
+
+
+TRUE_COLOR = 'format=yuv420p'  # nv12 direto para BGR tinge a imagem cinza (veja ffmpeg_command)
 
 
 def pick_frames(fps: float) -> str:
