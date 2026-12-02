@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+
+- A 1.0.2 não descartava as imagens vazias do começo da conexão: a checagem media a variação
+  misturando os canais, e o verde puro (azul 0, verde ~135, vermelho 0) parecia variado. Agora
+  ela olha cada canal e reconhece o verde vazio do decodificador, mesmo com pedaços da cena.
+
 ## 1.0.2
 
 - O "Pouca luz" falso ao ligar ou reconectar continuava: as imagens verdes do começo da conexão

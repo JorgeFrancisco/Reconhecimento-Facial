@@ -37,9 +37,17 @@ WARMUP_FRAMES = 50  # 10 s a 5 quadros/s; depois disso a imagem passa mesmo send
 
 
 def blank(frame: np.ndarray) -> bool:
-    """Imagem de uma cor só (decodificador ainda sem imagem-chave); uma cena de verdade sempre varia."""
-    sample = frame[::16, ::16]
-    return bool(sample.std() < 2.0)
+    """Imagem vazia do decodificador (ainda sem imagem-chave): verde puro ou de uma cor só.
+
+    A imagem vazia vem com Y, U e V zerados, que em BGR é (0, ~135, 0): verde puro, às vezes com
+    pedaços da cena. Uma cena de verdade nunca tem quase tudo verde puro nem uma cor só.
+    """
+    step = 16 if min(frame.shape[:2]) >= 160 else 1  # amostra a cada 16 pixels (a imagem toda se pequena)
+    sample = frame[::step, ::step].reshape(-1, 3).astype(np.int16)
+    if float(sample.std(axis=0).max()) < 2.0:  # uma cor só (em cada canal)
+        return True
+    b, g, r = sample[:, 0], sample[:, 1], sample[:, 2]
+    return bool(((b < 20) & (r < 20) & (g > 100)).mean() > 0.8)
 MAX_FAILED_READS = 100  # leituras seguidas com falha antes de reconectar
 FIRST_RETRY = 5  # s até tentar de novo; dobra a cada falha
 MAX_RETRY = 120  # s (não martela o go2rtc nem a câmera)

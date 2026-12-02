@@ -101,7 +101,8 @@ class ReadTest(unittest.TestCase):
         # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Pouca luz"
         cam = camera_without_thread()
         lisa, cena = bytes(24 * [9]), bytes(range(0, 240, 10))  # 2x4 pixels: lisa e com variação
-        frames = [lisa, lisa, lisa, cena, lisa]
+        verde = bytes([0, 135, 0] * 8)  # imagem vazia do decodificador (Y, U e V zerados)
+        frames = [verde, lisa, verde, cena, lisa]
         proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE], frames)
         with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
             count, _ = cam._run_ffmpeg()
@@ -110,6 +111,15 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(seq, 2)  # só a cena e a lisa depois dela (uma cena lisa de verdade passa)
         self.assertTrue(np.all(frame == 9))
         self.assertEqual(sum('Câmera conectada' in str(call) for call in log.call_args_list), 1)
+
+    def test_empty_decoder_image_is_blank(self):
+        green = np.zeros((1080, 1920, 3), np.uint8)
+        green[..., 1] = 135
+        self.assertTrue(c.blank(green))
+        green[:200, :300] = (80, 120, 160)  # um pedaço da cena já decodificado: ainda vazia
+        self.assertTrue(c.blank(green))
+        scene = np.random.default_rng(1).integers(0, 255, (1080, 1920, 3), dtype=np.uint8)
+        self.assertFalse(c.blank(scene))
 
     def test_no_output_size_means_no_frames(self):
         cam = camera_without_thread()
