@@ -77,21 +77,38 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     para a memória. Sem ele, a imagem inteira vem para a memória e é reduzida no processador: no
     J4125 isso gastava quase um núcleo por câmera de 3 MP. Nem todo driver reduz: o iHD, padrão do
     J4125, recusa ("the requested VAProfile is not supported"); o i965 aceita.
+
+    Os quadros que sobram são descartados com `select` (pega um quadro se já passou o intervalo
+    desde o último), e não com o filtro `fps`: este segura as imagens para alinhar o ritmo pelo
+    horário do vídeo, e o principal da iM4 chegava ~3 s atrasado (medido pelo relógio na imagem
+    contra o relógio da câmera; com `select`, menos de 1 s, o mesmo que sem filtro nenhum).
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
         cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000)]
     cmd += ['-fflags', 'nobuffer', '-flags', 'low_delay']
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
+    keep = pick_frames(fps)
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
         if gpu_scale:
-            video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,showinfo'
+            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,showinfo'
         else:
-            video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2,showinfo'
+            video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,showinfo'
     else:
-        video = f'fps={fps:g},scale=w={width}:h=-2,showinfo'
-    return cmd + ['-i', source, '-an', '-vf', video, '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
+        video = f'{keep},scale=w={width}:h=-2,showinfo'
+    # passthrough: cada quadro escolhido sai na hora, sem o ffmpeg repetir ou segurar quadros
+    return cmd + ['-i', source, '-an', '-vf', video, '-fps_mode', 'passthrough',
+                  '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
+
+
+def pick_frames(fps: float) -> str:
+    """Filtro que deixa passar até `fps` quadros por segundo, sem atrasar nenhum.
+
+    Pega o primeiro quadro e depois cada quadro que chega com pelo menos 95% do intervalo desde o
+    último escolhido (a folga evita perder um quadro por variação pequena no horário).
+    """
+    return f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{0.95 / fps:.3f})'"
 
 
 def output_size(line: str) -> tuple[int, int] | None:

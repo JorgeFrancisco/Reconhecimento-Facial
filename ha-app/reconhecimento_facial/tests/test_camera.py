@@ -41,11 +41,11 @@ class CommandTest(unittest.TestCase):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
         self.assertIn('vaapi', cmd[cmd.index('-hwaccel') + 1])
         video = cmd[cmd.index('-vf') + 1]
-        self.assertTrue(video.startswith('fps=5,hwdownload,'))  # descarta quadros antes de tirar da placa
+        self.assertTrue(video.startswith(c.pick_frames(5) + ',hwdownload,'))  # descarta quadros antes de tirar da placa
         self.assertNotIn('scale_vaapi', video)  # sem driver que reduza (o iHD do J4125 recusa)
         gpu = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=True)
         video = gpu[gpu.index('-vf') + 1]
-        self.assertTrue(video.startswith('fps=5,scale_vaapi='))  # reduz na placa antes de tirar de lá
+        self.assertTrue(video.startswith(c.pick_frames(5) + ',scale_vaapi='))  # reduz na placa antes de tirar de lá
         self.assertIn('hwdownload', video)
         self.assertIn('min(iw\\,1920)', video)  # nunca aumenta a imagem
         self.assertEqual(cmd[-5:], ['-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'])  # imagens cruas, sem recodificar
@@ -53,7 +53,13 @@ class CommandTest(unittest.TestCase):
     def test_processor_fallback_uses_the_plain_scaler(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5, hardware=False)
         self.assertNotIn('-hwaccel', cmd)
-        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=5,scale=w=min(iw\\,1920):h=-2,showinfo')
+        self.assertEqual(cmd[cmd.index('-vf') + 1], c.pick_frames(5) + ',scale=w=min(iw\\,1920):h=-2,showinfo')
+        self.assertEqual(cmd[cmd.index('-fps_mode') + 1], 'passthrough')  # sem segurar nem repetir quadros
+
+    def test_frames_are_picked_without_holding_them(self):
+        # o filtro fps segurava as imagens (~3 s de atraso no principal da iM4); select não segura
+        self.assertNotIn('fps=', c.pick_frames(5))
+        self.assertIn('0.190', c.pick_frames(5))  # 95% do intervalo de 0,2 s
 
     def test_rtsp_goes_over_tcp(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
