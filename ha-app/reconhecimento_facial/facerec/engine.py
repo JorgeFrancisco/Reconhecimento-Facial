@@ -98,6 +98,7 @@ class Engine:
         # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
         self.camera_motion: bool | None = None
         self._camera_quiet_since = 0.0
+        self.follow_misses: Counter = Counter()  # por que o rosto não foi só acompanhado (log de minuto)
         self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
         self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
         self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
@@ -146,7 +147,10 @@ class Engine:
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
                f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
+            + (f" nao_acompanhou=({', '.join(f'{r} {n}' for r, n in self.follow_misses.most_common())})"
+               if self.follow_misses else '')
         )
+        self.follow_misses = Counter()
         self._reset_stats(now)
         return line
 
@@ -332,9 +336,14 @@ class Engine:
     def _followable(self, face, now: float) -> Track | None:
         """Trilha já reconhecida com certeza neste lugar, sem precisar reconhecer o rosto de novo."""
         if self.settings.recheck_interval <= 0 or self.enrollment.candidate is not None or self.guided.active:
+            self.follow_misses['cadastro' if self.settings.recheck_interval > 0 else 'desligado'] += 1
             return None
         track = self.tracker.confirmed_at(face, now, self.settings.recheck_interval)
-        if track is None or self._identity_by_id(track.confirmed_id) is None:
+        if track is None:
+            self.follow_misses[self.tracker.miss] += 1
+            return None
+        if self._identity_by_id(track.confirmed_id) is None:
+            self.follow_misses['sem_id'] += 1
             return None
         return track
 

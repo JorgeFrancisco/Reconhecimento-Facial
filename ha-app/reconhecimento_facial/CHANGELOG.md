@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2
+
+- O log de minuto mostra por que um rosto já reconhecido não foi só acompanhado
+  (`nao_acompanhou=`): sem trilha no lugar, várias trilhas, trilha não confirmada, hora de
+  conferir de novo, tamanho diferente, cadastro em andamento. A 1.1.1 não resolveu os
+  reconhecimentos repetidos com dois streams; isto mostra a causa real.
+
 ## 1.1.1
 
 - Com dois streams, o rosto já reconhecido era reconhecido de novo a cada imagem em vez de só ser

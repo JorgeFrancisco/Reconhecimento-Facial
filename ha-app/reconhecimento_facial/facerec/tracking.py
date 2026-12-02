@@ -88,6 +88,7 @@ class Tracker:
     def __init__(self) -> None:
         self.tracks: list[Track] = []
         self._used: set[int] = set()
+        self.miss = ''  # por que a última busca de trilha reconhecida não achou (para o log)
 
     def begin_frame(self, now: float) -> list[Track]:
         """Descarta as trilhas que saíram de vista e as devolve (viram passagens no histórico)."""
@@ -112,12 +113,18 @@ class Tracker:
         nearby = [t for t in self.tracks if t.id not in self._used and now - t.seen < TRACK_VALIDITY
                   and same_place(t.box, box)]
         if len(nearby) != 1:
+            self.miss = 'sem_trilha' if not nearby else 'varias_trilhas'
             return None
         track = nearby[0]
-        if not track.confirmed_at or now - track.confirmed_at >= recheck:
+        if not track.confirmed_at:
+            self.miss = 'nao_confirmada'
+            return None
+        if now - track.confirmed_at >= recheck:
+            self.miss = 'conferir_de_novo'
             return None
         side, track_side = box[2] - box[0], track.box[2] - track.box[0]
         if not 0.75 <= side / max(track_side, 1.0) <= 1.33:
+            self.miss = 'tamanho'
             return None
         return track
 
