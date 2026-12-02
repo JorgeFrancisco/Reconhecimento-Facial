@@ -332,7 +332,7 @@ class DesktopApp:
             panels = [p for p in (face_panel, mesh_panel) if p is not None]
             lab_lines = self.lab.run(frame, main.face, panels, x0, y0, scale, mesh_points)
 
-        perf = f'{self.fps:4.1f} análises/s ({MODES[self.mode][0]}) | proc {self.proc_ms:4.0f} ms'
+        perf = f'{self.fps:.1f}/s {MODES[self.mode][0]} | {self.proc_ms:.0f} ms'  # análises por segundo, modo e processamento
         panels = []
         if self.show_video and video is not None:
             panels.append(self.video_panel(video, marks, mark_views, size))
