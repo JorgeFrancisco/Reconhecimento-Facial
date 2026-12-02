@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.25.6
+
+- Juntar amostras guarda cada rosto na gaveta da luz em que ele foi visto. Antes, a captura toda ia
+  para *luz normal* ou toda para *pouca luz*, pela maioria: numa captura de 57 rostos na parte clara
+  da sala e 43 no corredor escuro, tudo foi para luz normal. Uma luz com menos de 2 rostos não é
+  guardada.
+- O resultado mostra cada etapa, para cada luz. Ex.: "80 rostos bons. Luz normal: 45 rostos → 9
+  variados (os outros eram quase iguais) → 8 novos (1 já existia): +8 amostras, no lugar de 8 antigas
+  parecidas (limite de 30)". Durante a captura, avisa que no fim entram até 15 amostras variadas.
+- A referência de brilho do rosto é de cada pessoa **em cada câmera**: cada câmera tem a sua exposição
+  e o seu ângulo (de lado no Escritório, o rosto fica em 55 a 65; na Sala, com boa luz, em 76 a 89).
+  Ela só decide a gaveta das amostras novas; as amostras continuam valendo para reconhecer em todas
+  as câmeras. A referência antiga, misturada, é descartada e se forma de novo em cada câmera.
+
 ## 0.25.5
 
 - Juntar amostras não perde a pessoa quando a trilha dela some. Antes só valia a trilha do primeiro

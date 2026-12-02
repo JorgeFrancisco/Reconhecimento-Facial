@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .gallery import Gallery, Identity, normalize
+from .gallery import MAX_PROTOTYPES, VARIED_PER_CAPTURE, Gallery, Identity, normalize
 from .log import log
 
 TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
@@ -28,6 +28,7 @@ DURATION = 30.0  # s juntando amostras (padrão; o usuário pode mudar entre MIN
 MIN_DURATION, MAX_DURATION = 10.0, 180.0
 SAMPLES_PER_SECOND = 40 / 30  # teto de amostras: 40 em 30 s, proporcional ao tempo escolhido
 MIN_SAMPLES = 4  # menos que isso no fim: não guarda nada
+MIN_GROUP = 2  # rostos mínimos de uma luz (normal ou pouca) para guardar amostra dessa luz
 SIM_SAME_PERSON = 0.35  # amostra menos parecida que isso com a média destoa (não entra)
 
 
@@ -41,7 +42,7 @@ class GuidedCapture:
     track_id: int | None = None  # trilha da pessoa (a primeira com rosto bom)
     track_seen: float = 0.0  # última vez que a trilha da pessoa apareceu
     where: str | None = None  # "na Sala": câmera escolhida (None: a primeira que achar o rosto)
-    night_samples: int = 0  # amostras vistas com pouca luz (escuro ou infravermelho)
+    nights: list = field(default_factory=list)  # cada amostra foi vista com pouca luz? (junto de samples)
 
 
 class Guided:
@@ -115,7 +116,7 @@ class Guided:
             c.track_id, c.track_seen = track.id, now
         if reliable and len(c.samples) < self.max_samples(c):
             c.samples.append(emb)
-            c.night_samples += int(night)
+            c.nights.append(bool(night))
         return True
 
     def remaining(self, now: float) -> str:
@@ -130,7 +131,8 @@ class Guided:
             return None
         if now < c.until and len(c.samples) < self.max_samples(c):
             # o tempo que falta fica no sensor próprio (remaining): aqui só muda quando junta rosto
-            msg = f'Juntando amostras de {c.name}: {len(c.samples)} rostos bons até agora'
+            msg = (f'Juntando amostras de {c.name}: {len(c.samples)} rostos bons até agora. No fim, entram '
+                   f'até {VARIED_PER_CAPTURE} amostras variadas (as quase iguais ficam de fora)')
         else:
             msg = self._finish()
         if msg == self.status:
@@ -149,10 +151,36 @@ class Guided:
         if len(good) < MIN_SAMPLES:
             log(f'Cadastro guiado de {c.name}: amostras muito diferentes entre si, nada guardado')
             return f'{c.name}: as amostras ficaram muito diferentes entre si (outra pessoa junto?), nada guardado'
-        night = c.night_samples * 2 > len(c.samples)  # a maioria vista com pouca luz
         before = c.identity.samples_text()
-        added = self.gallery.add_samples(c.identity, good, night)
+        head = f'{c.name}: {len(c.samples)} rostos bons'
+        if len(good) < len(c.samples):
+            head += f' → {len(good)} parecidos entre si (os outros destoavam)'
+        parts = []
+        for night in (False, True):  # cada rosto vai para a gaveta da luz em que foi visto
+            group = [e for e, n in zip(c.samples, c.nights) if n == night and float(e @ mean) >= SIM_SAME_PERSON]
+            if group:
+                parts.append(self._store(c.identity, group, night))
         total = c.identity.samples_text()
-        light = 'com pouca luz' if night else 'com luz normal'
-        log(f'Cadastro guiado de {c.name}: +{added} amostras {light} de {len(good)} rostos bons ({before} -> {total})')
-        return f'{c.name}: +{added} amostras {light} ({total}). Pronto'
+        log(f'Cadastro guiado de {c.name}: {head}. ' + ' '.join(parts) + f' ({before} -> {total})')
+        return f'{head}. ' + ' '.join(parts) + f' Agora: {total}. Pronto'
+
+    def _store(self, identity: Identity, group: list, night: bool) -> str:
+        """Guarda os rostos de uma luz; devolve o que aconteceu com eles, etapa por etapa."""
+        light = 'pouca luz' if night else 'luz normal'
+        if len(group) < MIN_GROUP:
+            return f'{light.capitalize()}: só {len(group)} {"rosto" if len(group) == 1 else "rostos"}, poucos para guardar.'
+        kept = identity.night_prototypes if night else identity.prototypes
+        count_before = len(kept)
+        varied = len(self.gallery.select_prototypes(group))
+        added = self.gallery.add_samples(identity, group, night)
+        kept = identity.night_prototypes if night else identity.prototypes
+        replaced = count_before + added - len(kept)  # saíram para caber no limite
+        steps = [f'{len(group)} {"rosto" if len(group) == 1 else "rostos"}',
+                 f"{varied} {'variado' if varied == 1 else 'variados'} (os outros eram quase iguais)"]
+        if added < varied:
+            steps.append(f"{added} {'novo' if added == 1 else 'novos'} ({varied - added} já "
+                         f"{'existia' if varied - added == 1 else 'existiam'})")
+        text = f'{light.capitalize()}: ' + ' → '.join(steps) + f": +{added} {'amostra' if added == 1 else 'amostras'}"
+        if replaced:
+            text += f', no lugar de {replaced} antigas parecidas (limite de {MAX_PROTOTYPES})'
+        return text + '.'

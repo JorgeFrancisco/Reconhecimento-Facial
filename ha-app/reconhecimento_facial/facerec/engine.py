@@ -277,7 +277,7 @@ class Engine:
         if self.enrollment.belongs_to_candidate(track) and not track.name:
             p.new_person = self.enrollment.offer_note()
         identity = self._identity_by_name(track.name) if track.name else None
-        ref = identity.face_reference if identity is not None else None
+        ref = identity.face_reference(self.camera.slug) if identity is not None else None
         if ref and p.light_frames and self._light_seen != INFRARED:  # para comparar com a luz do cômodo
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
@@ -330,7 +330,7 @@ class Engine:
         """
         if self._light_seen == INFRARED:
             return True, 'infravermelho'
-        ref = identity.face_reference if identity is not None else None
+        ref = identity.face_reference(self.camera.slug) if identity is not None else None
         if ref is None or bright is None:
             return self.night, 'cômodo'
         return bright < REF_LOW * ref, 'rosto'
@@ -436,7 +436,7 @@ class Engine:
         self.presence.mark(m.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
         if reliable and track.good_brights and self._light_seen != INFRARED:
-            self.gallery.note_face_light(identity, track.good_brights[-1])  # base da referência no rosto
+            self.gallery.note_face_light(identity, self.camera.slug, track.good_brights[-1])  # referência
         if identity.name is None and identity.id not in self.settings.fixed_names:
             self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
         else:

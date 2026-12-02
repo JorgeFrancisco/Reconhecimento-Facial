@@ -340,7 +340,7 @@ class EngineTest(unittest.TestCase):
 
     def test_dark_face_in_a_bright_room_learns_into_the_low_light_samples(self):
         ana = self.gallery.by_name('Ana')
-        ana.face_light = [140.0] * 40  # o rosto da Ana com boa luz
+        ana.face_light = {'sala': [140.0] * 40}  # o rosto da Ana com boa luz nesta câmera
         normal = list(ana.prototypes)
         dark_face = FRAME.copy()
         dark_face[100:220, 100:220] = 50  # cômodo claro, rosto no escuro (só o rosto conta)
@@ -359,11 +359,12 @@ class EngineTest(unittest.TestCase):
 
     def test_recognized_good_faces_build_the_persons_face_reference(self):
         ana = self.gallery.by_name('Ana')
-        self.assertIsNone(ana.face_reference)
+        self.assertIsNone(ana.face_reference('sala'))
         for _ in range(200):
             self.step(FakeFace(100, 100), sample_of(self.ana))
-        self.assertGreaterEqual(len(ana.face_light), 1)
-        self.assertAlmostEqual(ana.face_light[-1], float(FRAME.mean()), 0)
+        self.assertGreaterEqual(len(ana.face_light['sala']), 1)
+        self.assertAlmostEqual(ana.face_light['sala'][-1], float(FRAME.mean()), 0)
+        self.assertIsNone(ana.face_reference('escritorio'))  # cada câmera tem a sua
 
     def test_passage_records_the_light_on_the_face(self):
         stranger = random_person()
@@ -391,7 +392,7 @@ class EngineTest(unittest.TestCase):
             if msg:
                 messages.append(msg)
         self.assertFalse(self.hub.guided.active)
-        self.assertIn('Cleo: +', messages[-1])
+        self.assertRegex(messages[-1], r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIsNone(self.hub.enrollment.candidate)  # não virou oferta de pessoa nova
         self.now += 6
@@ -411,7 +412,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
         self.assertEqual(len(weak.prototypes), len(day))  # as de luz normal ficam como estavam
         self.assertTrue(all(any(p is d for d in day) for p in weak.prototypes))
-        self.assertIn('com pouca luz', self.hub.guided.status)
+        self.assertIn('Pouca luz: ', self.hub.guided.status)
 
     def test_learning_in_the_dark_never_replaces_normal_light_samples(self):
         ana = self.gallery.by_name('Ana')
@@ -569,7 +570,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertTrue(self.hub.guided.active)
-        self.assertIn('Cleo: +', self.hub.stop_guided())
+        self.assertRegex(self.hub.stop_guided(), r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
         self.assertFalse(self.hub.guided.active)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIn('Nenhum', self.hub.stop_guided())
@@ -598,6 +599,19 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now + 5.5))
         self.assertEqual(len(guided.capture.samples), 2)
 
+    def test_guided_capture_stores_each_face_in_the_set_of_its_own_light(self):
+        weak, _seen_here = self.guided_setup()
+        guided = self.hub.guided
+        guided.start(weak, self.now)
+        cleo = weak.prototypes[0]
+        for i in range(12):  # metade na parte clara, metade no corredor escuro
+            guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'na Sala', i % 2 == 1, self.now)
+        message = guided.stop()
+        self.assertIn('Luz normal: 6 rostos', message)
+        self.assertIn('Pouca luz: 6 rostos', message)
+        self.assertGreater(len(weak.prototypes), 1)
+        self.assertGreaterEqual(len(weak.night_prototypes), 1)
+
     def test_guided_capture_takes_any_track_recognized_as_the_person(self):
         weak, _seen_here = self.guided_setup()
         guided = self.hub.guided
@@ -617,7 +631,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertFalse(self.hub.guided.active)
-        self.assertIn('Cleo: +', self.hub.guided.status)
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
         self.hub.guided.set_duration(999)
         self.assertEqual(self.hub.guided.duration, 180)
 
@@ -797,7 +811,7 @@ class TwoRoomsTest(unittest.TestCase):
         self.assertEqual(self.hub.guided.capture.samples, [])
         for _ in range(130):
             frame(self.sala, sample_of(seen_here, 0.02))
-        self.assertIn('Cleo: +', self.hub.guided.status)
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
         self.assertTrue(all(float(normalize(p) @ normalize(stranger)) < 0.5 for p in cleo.prototypes))
 
     def test_guided_capture_refuses_an_unknown_camera(self):

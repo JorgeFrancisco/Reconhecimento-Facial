@@ -15,6 +15,7 @@ from .store import GalleryStore
 
 MAX_PROTOTYPES = 30  # amostras guardadas por pessoa em cada conjunto (luz normal e pouca luz)
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
+VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas amostras variadas
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
 PHOTO_SCORE_VERSION = 5  # versão da fórmula da nota da foto
 OLD_PHOTO_SCORE_WEIGHT = {5: 1.0, 4: 0.6, 3: 0.35}  # notas de fórmulas antigas valem menos
@@ -74,16 +75,18 @@ class Identity:
     # amostras com pouca luz (imagem escura ou câmera no infravermelho): um conjunto à parte, para
     # as de noite nunca tirarem o lugar das de luz normal (nem o contrário)
     night_prototypes: list[np.ndarray] = field(default_factory=list)
-    # brilho do rosto em quadros bons e reconhecidos, com cor (mais recentes no fim): a referência de
-    # luz no rosto é da própria pessoa, então o tom de pele não conta
-    face_light: list[float] = field(default_factory=list)
+    # brilho do rosto em quadros bons e reconhecidos, com cor, por câmera (slug do cômodo; mais
+    # recentes no fim). A referência é da própria pessoa (o tom de pele não conta) e de cada câmera
+    # (cada uma tem a sua exposição e o seu ângulo). Só decide a gaveta das amostras novas; as amostras
+    # continuam valendo para reconhecer em todas as câmeras.
+    face_light: dict[str, list[float]] = field(default_factory=dict)
 
-    @property
-    def face_reference(self) -> float | None:
-        """Brilho típico do rosto desta pessoa com boa luz (None enquanto há poucos quadros)."""
-        if len(self.face_light) < FACE_REF_MIN:
+    def face_reference(self, room: str) -> float | None:
+        """Brilho típico do rosto desta pessoa com boa luz nesta câmera (None com poucos quadros)."""
+        values = self.face_light.get(room) or []
+        if len(values) < FACE_REF_MIN:
             return None
-        return float(np.percentile(self.face_light, FACE_REF_PERCENTILE))
+        return float(np.percentile(values, FACE_REF_PERCENTILE))
 
     @property
     def all_prototypes(self) -> list[np.ndarray]:
@@ -107,7 +110,9 @@ class Identity:
             photo_score=float(d.get('photo_score', 0.0)) * weight,
             last_seen=d.get('last_seen'),
             last_room=d.get('last_room'),
-            face_light=[float(v) for v in d.get('face_light') or []],
+            # a de antes da 0.25.6 era uma lista só, misturando as câmeras: é descartada
+            face_light={str(k): [float(v) for v in vals] for k, vals in d['face_light'].items()}
+            if isinstance(d.get('face_light'), dict) else {},
         )
 
     def to_dict(self) -> dict:
@@ -207,9 +212,10 @@ class Gallery:
     def count_recognition(self, identity: Identity) -> None:
         identity.recognitions += 1
 
-    def note_face_light(self, identity: Identity, brightness: float) -> None:
-        """Brilho do rosto num quadro bom e reconhecido, com cor (base da referência de luz no rosto)."""
-        identity.face_light = (identity.face_light + [round(float(brightness), 1)])[-FACE_REF_KEEP:]
+    def note_face_light(self, identity: Identity, room: str, brightness: float) -> None:
+        """Brilho do rosto num quadro bom e reconhecido, com cor, nesta câmera (base da referência)."""
+        values = identity.face_light.get(room, []) + [round(float(brightness), 1)]
+        identity.face_light[room] = values[-FACE_REF_KEEP:]
         self._dirty = True
 
     def mark_seen(self, identity: Identity, now: float, room: str) -> None:
@@ -227,7 +233,7 @@ class Gallery:
         return True
 
     @staticmethod
-    def select_prototypes(embs: list[np.ndarray], maximum: int = 15) -> list[np.ndarray]:
+    def select_prototypes(embs: list[np.ndarray], maximum: int = VARIED_PER_CAPTURE) -> list[np.ndarray]:
         """Média + amostras variadas (ângulos diferentes), sem repetir as quase iguais."""
         chosen = [normalize(np.mean(embs, axis=0))]
         for e in embs:
