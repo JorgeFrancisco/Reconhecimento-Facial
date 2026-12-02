@@ -13,6 +13,7 @@ Se a placa de vídeo falhar, o ffmpeg decodifica no processador; sem ffmpeg, fic
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -49,13 +50,14 @@ HARDWARE_ERROR = ('vaapi', 'hwaccel', 'hardware', 'va_', 'libva', 'hwdownload', 
 
 
 def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware: bool = True,
-                   device: str = RENDER_DEVICE) -> list[str]:
+                   device: str = RENDER_DEVICE, gpu_scale: bool = False) -> list[str]:
     """Linha de comando do ffmpeg: lê a câmera e entrega imagens BGR cruas, já reduzidas, na saída.
 
-    Na placa de vídeo, ela decodifica (a parte pesada) e as imagens ficam nela até o filtro de
-    quadros descartar as que sobram; só as que o App usa voltam para a memória e são reduzidas
-    no processador (poucas por segundo, é leve). Reduzir na própria placa de vídeo (scale_vaapi)
-    não funciona no J4125: o driver recusa ("the requested VAProfile is not supported").
+    Na placa de vídeo, ela decodifica e as imagens ficam nela até o filtro de quadros descartar as
+    que sobram. Com `gpu_scale`, a placa de vídeo também reduz a imagem, e só a imagem pronta vem
+    para a memória. Sem ele, a imagem inteira vem para a memória e é reduzida no processador: no
+    J4125 isso gastava quase um núcleo por câmera de 3 MP. Nem todo driver reduz: o iHD, padrão do
+    J4125, recusa ("the requested VAProfile is not supported"); o i965 aceita.
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
@@ -64,7 +66,10 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
-        video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2'
+        if gpu_scale:
+            video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12'
+        else:
+            video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2'
     else:
         video = f'fps={fps:g},scale=w={width}:h=-2'
     return cmd + ['-i', source, '-an', '-vf', video, '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
@@ -92,30 +97,42 @@ def process_cpu_seconds(pid: int | str = 'self') -> float | None:
         return None
 
 
-def video_card_report() -> list[str]:
-    """O que cada driver da placa de vídeo aceita (vainfo): decodificar HEVC/H.264 e redimensionar."""
+@functools.lru_cache(maxsize=1)
+def video_card_drivers() -> tuple[tuple[str, str, bool], ...]:
+    """Drivers da placa de vídeo (vainfo): (driver, linha de resumo, se redimensiona); '' é o padrão."""
     if not shutil.which('vainfo') or not os.path.exists(RENDER_DEVICE):
-        return []
-    lines = []
+        return ()
+    found = []
     for driver in ('', 'iHD', 'i965'):
         env = dict(os.environ, **({'LIBVA_DRIVER_NAME': driver} if driver else {}))
         try:
             out = subprocess.run(['vainfo', '--display', 'drm', '--device', RENDER_DEVICE], env=env,
                                  capture_output=True, text=True, timeout=15)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            lines.append(f'{driver or "padrão"}: {exc}')
+            found.append((driver, f'{driver or "padrão"}: {exc}', False))
             continue
         text = out.stdout + out.stderr
         name = next((ln.split(':', 1)[1].strip() for ln in text.splitlines() if 'Driver version' in ln), None)
         if name is None:
-            lines.append(f'{driver or "padrão"}: não abriu ({text.strip().splitlines()[-1] if text.strip() else "sem mensagem"})')
+            last = text.strip().splitlines()[-1] if text.strip() else 'sem mensagem'
+            found.append((driver, f'{driver or "padrão"}: não abriu ({last})', False))
             continue
         hevc = 'VAProfileHEVCMain' in text and any('VAProfileHEVCMain' in ln and 'VLD' in ln for ln in text.splitlines())
         h264 = any('H264' in ln and 'VLD' in ln for ln in text.splitlines())
         scale = 'VAEntrypointVideoProc' in text
-        lines.append(f'{driver or "padrão"}: {name}; decodifica HEVC {"sim" if hevc else "não"}, '
-                     f'H.264 {"sim" if h264 else "não"}; redimensiona {"sim" if scale else "não"}')
-    return lines
+        found.append((driver, f'{driver or "padrão"}: {name}; decodifica HEVC {"sim" if hevc else "não"}, '
+                              f'H.264 {"sim" if h264 else "não"}; redimensiona {"sim" if scale else "não"}', scale))
+    return tuple(found)
+
+
+def video_card_report() -> list[str]:
+    """Uma linha por driver da placa de vídeo, para o log."""
+    return [line for _, line, _ in video_card_drivers()]
+
+
+def scaling_driver() -> str | None:
+    """Driver que reduz a imagem na placa de vídeo ('' = o padrão já reduz); None se nenhum reduz."""
+    return next((driver for driver, _, scale in video_card_drivers() if scale), None)
 
 
 class _FfmpegMessages:
@@ -148,6 +165,8 @@ class Camera:
         # câmera RTSP com ffmpeg instalado: ffmpeg na placa de vídeo, se houver uma
         self.use_ffmpeg = source.startswith('rtsp') and shutil.which('ffmpeg') is not None
         self.hardware = os.path.exists(RENDER_DEVICE)
+        # driver que também reduz a imagem na placa de vídeo (None: reduz no processador)
+        self.scale_driver = scaling_driver() if self.use_ffmpeg and self.hardware else None
         self._proc: subprocess.Popen | None = None
         self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
         self.webcam_size = webcam_size
@@ -222,6 +241,12 @@ class Camera:
             if not self.running:
                 return
             detail = hide_password(messages[-1]) if messages else 'sem detalhe'
+            if frames == 0 and self.scale_driver is not None and hardware_failed(messages):
+                self.scale_driver = None  # tenta de novo reduzindo a imagem no processador
+                log('Placa de vídeo não reduziu a imagem; reduzindo no processador. Últimas mensagens do ffmpeg:')
+                for line in messages:
+                    log(f'  ffmpeg: {hide_password(line)}')
+                continue
             if frames == 0 and self.hardware and hardware_failed(messages):
                 self.hardware = False  # tenta de novo já no processador
                 log('Placa de vídeo não decodificou a câmera; usando o processador. Últimas mensagens do ffmpeg:')
@@ -241,8 +266,10 @@ class Camera:
 
     def _run_ffmpeg(self) -> tuple[int, list[str]]:
         """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
-        cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware)
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        gpu_scale = self.hardware and self.scale_driver is not None
+        cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware, gpu_scale=gpu_scale)
+        env = dict(os.environ, LIBVA_DRIVER_NAME=self.scale_driver) if gpu_scale and self.scale_driver else None
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self._proc = proc
         messages = _FfmpegMessages()
         threading.Thread(target=messages.drain, args=(proc.stderr,), daemon=True).start()
@@ -273,7 +300,11 @@ class Camera:
                 frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
                 last_ok[0] = time.time()
                 if frames == 0:
-                    where = 'na placa de vídeo' if self.hardware else 'no processador'
+                    where = 'no processador'
+                    if self.hardware:
+                        where = 'na placa de vídeo, ' + ('reduzindo nela' if gpu_scale else 'reduzindo no processador')
+                        if gpu_scale and self.scale_driver:
+                            where += f' (driver {self.scale_driver})'
                     log(f'Câmera conectada (ffmpeg decodificando {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
                     self.status, self.connected = 'Conectado', True
                 frames += 1

@@ -42,7 +42,11 @@ class CommandTest(unittest.TestCase):
         self.assertIn('vaapi', cmd[cmd.index('-hwaccel') + 1])
         video = cmd[cmd.index('-vf') + 1]
         self.assertTrue(video.startswith('fps=5,hwdownload,'))  # descarta quadros antes de tirar da placa
-        self.assertNotIn('scale_vaapi', video)  # o driver do J4125 recusa
+        self.assertNotIn('scale_vaapi', video)  # sem driver que reduza (o iHD do J4125 recusa)
+        gpu = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=True)
+        video = gpu[gpu.index('-vf') + 1]
+        self.assertTrue(video.startswith('fps=5,scale_vaapi='))  # reduz na placa antes de tirar de lá
+        self.assertIn('hwdownload', video)
         self.assertIn('min(iw\\,1920)', video)  # nunca aumenta a imagem
         self.assertEqual(cmd[-5:], ['-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1'])  # imagens cruas, sem recodificar
 
@@ -95,6 +99,13 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(frames, 0)
         self.assertLess(time.time() - start, 2)  # o ffmpeg terminou: não espera o limite todo
         self.assertIn('Connection refused', messages[-1])
+
+    def test_the_driver_that_scales_is_chosen(self):
+        drivers = (('', 'padrão: iHD; redimensiona não', False), ('iHD', 'iHD', False), ('i965', 'i965', True))
+        with mock.patch.object(c, 'video_card_drivers', return_value=drivers):
+            self.assertEqual(c.scaling_driver(), 'i965')
+        with mock.patch.object(c, 'video_card_drivers', return_value=drivers[:2]):
+            self.assertIsNone(c.scaling_driver())
 
     def test_without_ffmpeg_or_for_a_webcam_opencv_is_used(self):
         with mock.patch.object(c.shutil, 'which', return_value=None):

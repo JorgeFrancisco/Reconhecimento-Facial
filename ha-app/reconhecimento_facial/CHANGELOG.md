@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.4
+
+- A placa de vídeo também reduz a imagem para 1920, e só a imagem pronta vem para o processador.
+  Na 0.28.2 e 0.28.3, a imagem inteira de 3 MP vinha para a memória e era reduzida no processador:
+  o ffmpeg gastava quase um núcleo inteiro por câmera (97% no Escritório).
+- O App escolhe sozinho o driver que reduz: no J4125, o i965 (o iHD, padrão, só decodifica). Sem
+  nenhum que reduza, ou se falhar, reduz no processador como antes, com aviso no log.
+
 ## 0.28.3
 
 - Diagnóstico da CPU com a câmera lida direto: a cada minuto, o log mostra quanto o App (Python) e o
