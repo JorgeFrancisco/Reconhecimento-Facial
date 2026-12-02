@@ -328,15 +328,24 @@ class Engine:
         """Ritmo calmo: nada se mexendo e todo rosto à vista já reconhecido (ou ignorado)."""
         if self.settings.steady_interval <= 0 or now - self._moved_at < STEADY_AFTER_MOTION:
             return False
-        if self.enrollment.candidate is not None or self.guided.active:
+        if self.guided.active:
             return False
+        # com uma pessoa nova à vista, a trilha dela não está confirmada e o ritmo calmo não vale
         visible = [t for t in self.tracker.tracks if now - t.seen < TRACK_VALIDITY]
         return bool(visible) and all(t.ignored or t.confirmed_at for t in visible)
 
     def _followable(self, face, now: float) -> Track | None:
-        """Trilha já reconhecida com certeza neste lugar, sem precisar reconhecer o rosto de novo."""
-        if self.settings.recheck_interval <= 0 or self.enrollment.candidate is not None or self.guided.active:
-            self.follow_misses['cadastro' if self.settings.recheck_interval > 0 else 'desligado'] += 1
+        """Trilha já reconhecida com certeza neste lugar, sem precisar reconhecer o rosto de novo.
+
+        Uma pessoa nova em aberto (oferta de cadastro) não impede: ela é um rosto desconhecido, que
+        nunca é só acompanhado, e o que a oferta precisa de quem já é conhecido (cancelar quando a
+        pessoa nova era essa pessoa num quadro ruim) vem da conferência a cada `recheck_interval`.
+        Antes, uma pessoa nova na Sala fazia o Escritório reconhecer de novo em toda imagem quem já
+        estava reconhecido (214 de 214, CPU do App em 176%) até a oferta acabar. Só o *Juntar
+        amostras*, que guarda uma amostra de cada imagem, reconhece sempre.
+        """
+        if self.settings.recheck_interval <= 0 or self.guided.active:
+            self.follow_misses['cadastro_guiado' if self.settings.recheck_interval > 0 else 'desligado'] += 1
             return None
         track = self.tracker.confirmed_at(face, now, self.settings.recheck_interval)
         if track is None:

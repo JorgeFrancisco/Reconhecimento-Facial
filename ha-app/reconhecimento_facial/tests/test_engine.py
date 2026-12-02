@@ -7,8 +7,10 @@ from pathlib import Path
 import numpy as np
 
 from facerec.config import CameraConfig, Settings
+from facerec.enrollment import Candidate
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryStore, PhotoStore, normalize
+from facerec.presence import Presence
 from facerec.tracking import Tracker
 
 from tests.helpers import (
@@ -672,6 +674,18 @@ class EconomyTest(unittest.TestCase):
         self.frame([(ana, sample_of(self.ana))])  # 2 s: confere de novo
         self.assertEqual(self.recognitions(), 2)
         self.assertEqual(self.engine.presence.update(self.now).text, 'Ana')
+
+    def test_open_new_person_offer_does_not_stop_following(self):
+        # pessoa nova em aberto (de outra câmera): quem já foi reconhecido segue só acompanhado
+        other_room = Presence(20)
+        self.engine.enrollment.candidate = Candidate(track_id=-1, seen=self.now, presence=other_room)
+        self.moving, ana = True, FakeFace(100, 100)
+        self.frame([(ana, sample_of(self.ana))])
+        for _ in range(7):
+            self.frame([(ana, sample_of(self.ana))])
+        self.assertEqual(self.recognitions(), 1)
+        self.assertEqual(self.engine.stats['followed'], 7)
+        self.engine.enrollment.candidate = None
 
     def test_followed_frames_count_in_the_passage(self):
         ana = FakeFace(100, 100)
