@@ -12,7 +12,7 @@ PANEL = 480  # lado de cada painel (quadrado)
 MESH_MODES = ('full', 'partial', 'points')
 
 # (tecla, rótulo, chave do estado ligado/desligado ou None para ação)
-BASE_KEYS = [('1', 'rosto', 'face'), ('2', 'malha', 'mesh')]
+BASE_KEYS = [('v', 'vídeo', 'video'), ('1', 'rosto', 'face'), ('2', 'malha', 'mesh')]
 ACTION_KEYS = [('m', 'modo', None), ('n', 'nome', None), ('q', 'sair', None)]
 
 
@@ -28,6 +28,23 @@ def square_roi(bbox, shape, margin: float = 0.35) -> tuple[int, int, int]:
     x0 = int(np.clip(cx - side / 2, 0, shape[1] - side))
     y0 = int(np.clip(cy - side / 2, 0, shape[0] - side))
     return x0, y0, side
+
+
+def video_panel(frame: np.ndarray, views: list) -> np.ndarray:
+    """O vídeo inteiro (na altura dos painéis) com um retângulo e o nome em cada rosto."""
+    h, w = frame.shape[:2]
+    k = PANEL / h
+    panel = cv2.resize(frame, (int(round(w * k)), PANEL))
+    for view in views:
+        x1, y1, x2, y2 = (int(round(float(v) * k)) for v in view.face.bbox[:4])
+        color = name_color(view.title) if view.known else (150, 150, 150)
+        cv2.rectangle(panel, (x1, y1), (x2, y2), color, 2)
+        label = view.title
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
+        top = max(y1 - th - 8, 0)
+        cv2.rectangle(panel, (x1, top), (x1 + tw + 8, top + th + 8), color, -1)
+        put_text(panel, label, (x1 + 4, top + th + 3), 0.55, (0, 0, 0), 1)
+    return panel
 
 
 def whole_frame(frame: np.ndarray, msg: str) -> np.ndarray:

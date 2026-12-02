@@ -4,7 +4,7 @@ Mostra lado a lado o rosto principal, a malha facial e um painel com o nome de c
 quem está no cômodo e a situação do cadastro. Serve para testar o reconhecimento no
 notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA.
 
-Teclas: q/ESC sair | 1 rosto | 2 malha | m modo da malha | c escolhe a câmera
+Teclas: q/ESC sair | v vídeo com retângulo nos rostos | 1 rosto | 2 malha | m modo da malha | c escolhe a câmera
         n dá nome: cadastra a pessoa nova ou renomeia o rosto reconhecido (Enter salva, Esc cancela)
         3 olhar | 4 estado do rosto | 5 Landmark106 | 6 PIPNet | 7 emoção | 8 idade | 9 FairFace
 """
@@ -79,6 +79,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--threads', type=int, default=4, help='núcleos de CPU por modelo')
     ap.add_argument('--no-face', action='store_true', help='não mostra o painel do rosto')
     ap.add_argument('--no-mesh', action='store_true', help='não calcula nem mostra a malha')
+    ap.add_argument('--no-video', action='store_true', help='não mostra o vídeo com o retângulo nos rostos')
     ap.add_argument('--no-events', action='store_true', help='não registra o eventos.csv')
     for key, option, label in LAB_KEYS:
         ap.add_argument(f'--{option}', action='store_true', help=f'liga o extra "{label}" (tecla {key})')
@@ -123,6 +124,7 @@ class DesktopApp:
         self.lab = Lab({option: getattr(args, option) for _, option, _ in LAB_KEYS})
         self.lab.set_mirrored(self.camera.is_webcam)  # a webcam é mostrada espelhada
         self.show_face, self.show_mesh = not args.no_face, not args.no_mesh
+        self.show_video = not args.no_video  # vídeo inteiro com retângulo e nome em cada rosto
         self.mesh_mode = 0
         self.mesher = self.draw_mesh = None
         self.events = None if args.no_events or args.snapshot else EventLog(args.data)
@@ -220,6 +222,10 @@ class DesktopApp:
 
         perf = f'{self.fps:4.1f} fps | proc {self.proc_ms:4.0f} ms'
         panels = []
+        if self.show_video:
+            video = overlay.video_panel(frame, views)
+            overlay.title(video, 'Vídeo')
+            panels.append(video)
         if face_panel is not None:
             overlay.title(face_panel, f'Rosto   {perf}')
             panels.append(face_panel)
@@ -229,7 +235,7 @@ class DesktopApp:
         engine, hub = self.engine, self.hub
         presence = engine.presence.update(time.time())
         message = self.message if time.time() < self.message_until else ''
-        active = {'face': self.show_face, 'mesh': self.show_mesh, **self.lab.enabled}
+        active = {'video': self.show_video, 'face': self.show_face, 'mesh': self.show_mesh, **self.lab.enabled}
         panels.append(overlay.info_panel(
             '' if self.show_face else f'   {perf}', views, presence, hub.enrollment.status,
             len(engine.gallery.identities), self.typing, message, lab_lines, self.keys, active, covered,
@@ -309,6 +315,8 @@ class DesktopApp:
             self.picker = choices(self.finder, self.args.data, self.camera.source)[:9]
         elif key == ord('m'):
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
+        elif key == ord('v'):
+            self.show_video = not self.show_video
         elif key == ord('1'):
             self.show_face = not self.show_face
         elif key == ord('2'):
