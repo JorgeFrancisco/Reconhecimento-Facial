@@ -46,6 +46,8 @@ def hide_password(text: str) -> str:
     return CREDENTIALS.sub(r'\1***@', text)
 
 
+# showinfo: o número e o horário (no relógio da câmera) de cada imagem entregue
+SHOWINFO = re.compile(r'Parsed_showinfo.*?\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*(-?[\d.]+)')
 HARDWARE_ERROR = ('vaapi', 'hwaccel', 'hardware', 'va_', 'libva', 'hwdownload', 'device creation')
 
 
@@ -67,11 +69,11 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
         if gpu_scale:
-            video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12'
+            video = f'fps={fps:g},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,showinfo'
         else:
-            video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2'
+            video = f'fps={fps:g},hwdownload,format=nv12,scale=w={width}:h=-2,showinfo'
     else:
-        video = f'fps={fps:g},scale=w={width}:h=-2'
+        video = f'fps={fps:g},scale=w={width}:h=-2,showinfo'
     return cmd + ['-i', source, '-an', '-vf', video, '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
 
 
@@ -142,12 +144,18 @@ class _FfmpegMessages:
         self.size: tuple[int, int] | None = None
         self.size_ready = threading.Event()
         self.tail: deque[str] = deque(maxlen=25)
+        self.pts: dict[int, float] = {}  # número da imagem -> horário dela no vídeo (s)
 
     def drain(self, stream) -> None:
         output = False
         for raw in iter(stream.readline, b''):
             line = raw.decode(errors='replace').strip()
             if not line:
+                continue
+            if (info := SHOWINFO.search(line)) is not None:  # uma linha por imagem: fora das mensagens
+                self.pts[int(info.group(1))] = float(info.group(2))
+                if len(self.pts) > 300:
+                    del self.pts[min(self.pts)]
                 continue
             self.tail.append(line)
             output = output or line.startswith('Output #0')
@@ -169,6 +177,8 @@ class Camera:
         self.scale_driver = scaling_driver() if self.use_ffmpeg and self.hardware else None
         self._proc: subprocess.Popen | None = None
         self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
+        self.frame_time = 0.0  # hora estimada em que a imagem atual foi filmada (com o ffmpeg)
+        self._delays: list[float] = []  # atraso de cada imagem desde a última medida (s)
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
         self.connected = False
@@ -282,7 +292,7 @@ class Camera:
                     proc.kill()
 
         threading.Thread(target=watchdog, daemon=True).start()
-        frames = 0
+        frames, base = 0, None
         try:
             messages.size_ready.wait(OPEN_TIMEOUT_MS / 1000 + NO_FRAME_RECONNECT)
             if messages.size is None:
@@ -298,7 +308,16 @@ class Camera:
                         return frames, list(messages.tail)
                     got += n
                 frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
-                last_ok[0] = time.time()
+                last_ok[0] = arrived = time.time()
+                pts = messages.pts.pop(frames, None)
+                if pts is not None:
+                    # o relógio do vídeo anda junto com o real: chegada - horário no vídeo só cresce
+                    # quando as imagens chegam atrasadas. A imagem que chegou mais rápido é a referência.
+                    base = arrived - pts if base is None else min(base, arrived - pts)
+                    self.frame_time = base + pts
+                    self._delays.append(arrived - self.frame_time)
+                else:
+                    self.frame_time = arrived
                 if frames == 0:
                     where = 'no processador'
                     if self.hardware:
@@ -315,6 +334,15 @@ class Camera:
         finally:
             proc.kill()
             proc.wait()
+
+    def take_delay(self) -> tuple[float, float] | None:
+        """Atraso das imagens desde a última chamada: (médio, máximo) em s; None sem medida.
+
+        É o atraso a mais em relação à imagem que chegou mais rápido desde a conexão: mostra o vídeo
+        ficando para trás (rede lenta, retransmissões), não a demora fixa da câmera.
+        """
+        delays, self._delays = self._delays, []
+        return (sum(delays) / len(delays), max(delays)) if delays else None
 
     def ffmpeg_cpu(self) -> float | None:
         """CPU do ffmpeg desde a última chamada, em % de um núcleo (None sem ffmpeg ou na primeira medida)."""

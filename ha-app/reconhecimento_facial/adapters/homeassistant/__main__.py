@@ -166,6 +166,13 @@ class HomeAssistantApp:
                 parts.append(f'ffmpeg {room.camera.room} {cpu:.0f}%')
         if parts:
             log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
+        delays = []
+        for room in self.rooms:
+            delay = room.video.take_delay() if room.video is not None else None
+            if delay is not None:
+                delays.append(f'{room.camera.room} médio {delay[0]:.1f} s, máximo {delay[1]:.1f} s')
+        if delays:
+            log(f'[Atraso do vídeo 1 min] {"; ".join(delays)}')
 
     def sync_video(self, room: RoomRuntime) -> None:
         """Abre ou fecha o vídeo do cômodo conforme os interruptores (geral e do cômodo).

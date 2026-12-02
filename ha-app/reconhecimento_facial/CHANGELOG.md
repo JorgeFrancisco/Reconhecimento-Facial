@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.0
+
+- Mede o atraso do vídeo de cada câmera: o ffmpeg informa o horário de cada imagem no vídeo, e o
+  App compara com a hora em que ela chegou. A cada minuto o log mostra `[Atraso do vídeo 1 min]`
+  com o atraso médio e o máximo, em relação à imagem que chegou mais rápido desde a conexão.
+  Serve para saber quanto o stream principal fica para trás (rede da câmera) antes de separar a
+  detecção (stream secundário) do reconhecimento (stream principal).
+
 ## 0.28.4
 
 - A placa de vídeo também reduz a imagem para 1920, e só a imagem pronta vem para o processador.

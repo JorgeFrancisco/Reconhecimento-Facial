@@ -53,7 +53,7 @@ class CommandTest(unittest.TestCase):
     def test_processor_fallback_uses_the_plain_scaler(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5, hardware=False)
         self.assertNotIn('-hwaccel', cmd)
-        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=5,scale=w=min(iw\\,1920):h=-2')
+        self.assertEqual(cmd[cmd.index('-vf') + 1], 'fps=5,scale=w=min(iw\\,1920):h=-2,showinfo')
 
     def test_rtsp_goes_over_tcp(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
@@ -79,10 +79,17 @@ class ReadTest(unittest.TestCase):
     def test_frames_arrive_with_the_size_ffmpeg_reports(self):
         cam = camera_without_thread()
         first, second = bytes(range(24)), bytes(24 * [7])
-        proc = FakeProcess(['Input #0, rtsp', 'Output #0, rawvideo, to \'pipe:1\':', OUTPUT_LINE], [first, second])
+        info = '[Parsed_showinfo_4 @ 0x55] n:   {} pts:      {} pts_time:{} duration: 1 fmt:bgr24'
+        proc = FakeProcess(['Input #0, rtsp', 'Output #0, rawvideo, to \'pipe:1\':', OUTPUT_LINE,
+                            info.format(0, 0, 0), info.format(1, 1, 0.2)], [first, second])
         with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log'):
-            frames, _ = cam._run_ffmpeg()
+            frames, messages = cam._run_ffmpeg()
         self.assertEqual(frames, 2)
+        self.assertFalse(any('showinfo' in m for m in messages))  # não esconde as mensagens de erro
+        delay = cam.take_delay()
+        self.assertIsNotNone(delay)
+        self.assertGreaterEqual(delay[0], 0.0)
+        self.assertIsNone(cam.take_delay())  # zera a cada medida
         frame, seq = cam.read()
         self.assertEqual(seq, 2)
         self.assertEqual(frame.shape, (2, 4, 3))
