@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- O vídeo das câmeras chegava ~3 s atrasado ao App. O filtro do ffmpeg que deixava só os quadros
+  analisados (`fps`) segurava as imagens; medido pelo relógio na imagem contra o relógio da
+  câmera, o principal da iM4 chegava ~3 s atrasado, e lido sem o filtro, menos de 1 s. Agora os
+  quadros que sobram são descartados com `select`, que não segura nenhum: menos de 1,3 s,
+  então o rosto é reconhecido e a malha aparece mais perto do momento real.
+- Detecção ~40% mais rápida nas câmeras de rede: o detector recebe a imagem 16:9 inteira numa
+  entrada retangular (640x384) em vez de quadrada (640x640), com os mesmos rostos achados.
+- Um secundário já na proporção do principal (por exemplo 640x360) é usado como vem, sem esticar.
+- Os vídeos do cômodo e o resumo de minuto passaram para o código comum, o mesmo do programa do
+  computador, que agora roda exatamente o processamento do App para testar e otimizar fora do HA.
+
 ## 1.1.3
 
 - A malha facial e o rosto da lista não somem nem ficam para trás com o stream principal
