@@ -10,6 +10,8 @@ em qualquer cômodo, e o cômodo onde ela está é o que mostra "Desconhecido".
 - Sem nome até o fim da oferta, ela fica guardada como "Visitante" (se tiver amostras com
   qualidade e alguma foto, mesmo ruim) e a oferta reaparece quando ela voltar. O nome também
   pode ser dado depois, sem ela presente, pelo "Renomear ID".
+- A oferta (e o aviso "Pessoa nova para cadastrar") só aparece com amostras com qualidade
+  suficientes para cadastrar (MIN_SAMPLES_ENROLL); antes disso junta amostras em silêncio.
 - A oferta aparece mesmo sem foto aceitável: com foto ruim, o status pede para conferir quem é
   antes de cadastrar (a foto é trocada sozinha quando aparecer uma melhor).
 - Só entram no cadastro as amostras com qualidade mínima (a mesma do aprendizado) e parecidas
@@ -272,6 +274,11 @@ class Enrollment:
         c = self.candidate
         if c is None:
             return
+        good = c.with_quality(self.min_quality)
+        if not c.offered and good < MIN_SAMPLES_ENROLL:
+            # ainda não dá para cadastrar: junta amostras em silêncio, sem aviso nem oferta
+            # (avisava por quadros ruins de quem já é cadastrado, com 0 amostras com qualidade)
+            return
         similar = self.resembles()
         if not c.offered:
             c.offered = True
@@ -280,7 +287,6 @@ class Enrollment:
             # mesmo foto ruim ajuda a ver quem é; sem nenhuma, o quadro diz que ainda não há foto boa
             self.photo_outbox.append(c.photo)
         n = len(c.samples)
-        good = c.with_quality(self.min_quality)
         missing = [] if good >= MIN_SAMPLES_ENROLL else [f'faltam {MIN_SAMPLES_ENROLL - good} amostras com qualidade']
         existing = self.gallery.by_name(typed_name, exclude=c.identity) if typed_name else None
         photo_ok = c.has_photo() or (existing is not None and self.gallery.has_photo(existing))

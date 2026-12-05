@@ -166,13 +166,15 @@ class EngineTest(unittest.TestCase):
         self.quality.face_q = 0.2  # rosto de longe e escuro: amostras com ruído
         self.stranger_offer(random_person())
         enrollment = self.hub.enrollment
-        self.assertTrue(enrollment.active)
-        self.assertIn('0 com qualidade (faltam 8 amostras com qualidade', enrollment.status)
+        self.assertIsNotNone(enrollment.candidate)  # junta amostras em silêncio
+        self.assertFalse(enrollment.active)  # sem aviso: ainda não dá para cadastrar
+        self.assertEqual(enrollment.take_photos(), [])
         self.assertFalse(self.hub.enroll('Duda'))
         self.assertIn('Não cadastrado: só 0 de', enrollment.status)
         self.assertIsNone(self.gallery.by_name('Duda'))
         self.quality.face_q = 0.5  # chegou perto da câmera
         self.stranger_offer(sample_of(enrollment.candidate.samples[0], 0.01))
+        self.assertTrue(enrollment.active)  # agora com amostras para cadastrar: o aviso aparece
         self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
         self.assertIn('Duda cadastrado(a) com', enrollment.status)
 

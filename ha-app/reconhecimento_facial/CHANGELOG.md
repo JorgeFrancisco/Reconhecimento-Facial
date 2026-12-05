@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1
+
+- O aviso "Pessoa nova para cadastrar" chegava sem ninguém para cadastrar: em 05/12 veio duas
+  vezes, e nas duas era uma pessoa já cadastrada vista de lado, com 3 e 0 amostras com
+  qualidade. A oferta foi encerrada em 21 s na primeira e cancelada ("A pessoa nova era ...")
+  na segunda; antes disso a lista do cômodo já mostrava ninguém. Agora a oferta e o aviso só
+  aparecem quando a pessoa nova tem 8 amostras com qualidade, o mínimo para cadastrar. Antes
+  disso o App junta as amostras em silêncio.
+
 ## 1.3.0
 
 - A oferta de cadastro de pessoa nova não aparecia para quem só era visto de longe: na quinta
