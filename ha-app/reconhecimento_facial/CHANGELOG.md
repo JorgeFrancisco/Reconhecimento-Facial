@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0
+
+- A oferta de cadastro de pessoa nova não aparecia para quem só era visto de longe: na quinta
+  (03/12) a diarista chegou às 8 amostras 28 vezes, mas a oferta ficou escondida em todas por
+  falta de foto aceitável (melhor nota 0 a 70, mínimo 120). Agora a oferta aparece mesmo com
+  foto ruim, com o aviso `foto ruim: confira quem é antes de cadastrar` (e `ATENÇÃO, parece
+  Fulana` na frente quando ela se parece com alguém cadastrado). A foto ruim fica no cadastro
+  até aparecer uma aceitável, que a troca sozinha.
+- A nota da foto não zera mais com qualidade (eDifFIQA) abaixo de 0,40: fica um peso pequeno,
+  então a foto continua ruim, mas a melhor das ruins vence as outras. Antes quase todas davam 0.
+- Só entram no cadastro amostras com a qualidade mínima do aprendizado (0,35): rosto pequeno
+  ou escuro tem ruído e deixaria o cadastro "genérico". O status mostra quantas têm qualidade
+  (`24 amostras, 11 com qualidade`); com menos de 8, o cadastro é recusado e diz por quê.
+- A pessoa nova sem nome no fim da oferta fica guardada como Visitante com foto ruim também
+  (antes era descartada sem foto aceitável), se tiver 16 amostras com qualidade. Dá para dar o
+  nome depois, sem ela presente, pelo **Renomear ID**.
+- Com foto ruim, a pessoa nova não completa o cadastro de quem já tem cadastro completo (seria
+  rosto duvidoso dessa pessoa).
+
 ## 1.2.3
 
 - O *Juntar amostras* numa câmera fazia todas as câmeras reconhecerem de novo, em toda imagem,

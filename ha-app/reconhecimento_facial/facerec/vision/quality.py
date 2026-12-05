@@ -78,6 +78,16 @@ def gaze_factor(head_pose, frame: np.ndarray, face) -> tuple[float, float, float
     return factor, pose.pitch, pose.yaw
 
 
+def quality_factor(q: float) -> float:
+    """Peso da qualidade (eDifFIQA) na nota da foto: sobe de 0,4 até 1 em 0,75 ou mais.
+
+    Abaixo de 0,4 fica um peso pequeno (até 0,05) em vez de zero: a foto continua ruim (nunca
+    chega à nota aceitável), mas a melhor das ruins ainda vence as outras. Antes todas davam 0,
+    e a pessoa nova vista sempre de longe ficava sem nenhuma foto para conferir quem era.
+    """
+    return max(min(max((q - 0.4) / 0.35, 0.0), 1.0), max(q, 0.0) / 8.0)
+
+
 def photo_label(score: float) -> str:
     return 'boa' if score >= GOOD_PHOTO_SCORE else 'aceitável' if score >= MIN_PHOTO_SCORE else 'ruim'
 
@@ -141,7 +151,7 @@ class QualityModels:
         if score <= limit:
             return float(score), pose_txt
         q = float(self.quality.predict(frame, face.landmarks).score)
-        score *= min(max((q - 0.4) / 0.35, 0.0), 1.0)
+        score *= quality_factor(q)
         if score <= limit:
             return float(score), f'{pose_txt}, qualidade {q:.2f}'
         state = self.attributes.predict(frame, face)

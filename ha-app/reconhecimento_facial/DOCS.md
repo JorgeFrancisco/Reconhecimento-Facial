@@ -87,7 +87,7 @@ como
 - `13:00:50 Ana (semelhança: Ana 0.71, Fulana 0.03)`
 - `13:38:31 Desconhecido: parecido com Fulana, sem semelhança suficiente para dar o nome (semelhança: Fulana 0.44, Ana 0.02)`
 - `09:54:56 Desconhecido: rosto pequeno, borrado ou de lado em 12 de 14 quadros (...)`
-- `13:00:50 Pessoa nova: oferta não apareceu: sem foto aceitável (melhor nota 80, mínimo 120) ...`
+- `13:00:50 Pessoa nova: oferta de cadastro aberta (24 amostras, 11 com qualidade) ...`
 
 Os atributos trazem os detalhes: início, fim, duração, semelhança com cada pessoa,
 quantos quadros (e quantos bons), maior tamanho do rosto em px, como cada quadro foi
@@ -98,20 +98,31 @@ também. Só texto e números: nenhuma imagem.
 ## Cadastrar uma pessoa nova
 
 Quando entra alguém que o App não conhece, ele começa a juntar amostras do rosto
-(só em memória) e o cômodo mostra "Desconhecido". **Assim que houver uma foto aceitável**
-dessa pessoa, ele liga o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto
-dela, o campo **Nome para cadastrar** e o botão **Cadastrar pessoa**. Sem foto aceitável
-(sala escura, rosto de lado) a oferta não aparece, porque não daria para cadastrar, a não
-ser que a pessoa nova se pareça com alguém já cadastrado com foto (veja abaixo).
+(só em memória) e o cômodo mostra "Desconhecido". Com 8 amostras do mesmo rosto
+acompanhado (não precisam ser seguidas: quadro ruim não conta, mas também não zera), ele liga
+o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto dela, o campo **Nome para
+cadastrar** e o botão **Cadastrar pessoa**.
+
+- **Foto ruim** (pessoa vista sempre de longe ou no escuro): a oferta aparece mesmo assim,
+  com a melhor foto que houver e o aviso `foto ruim: confira quem é antes de cadastrar`. Se
+  ela se parecer com alguém cadastrado, o status começa com `ATENÇÃO, parece Fulana`. A foto
+  é trocada sozinha quando aparecer uma aceitável.
+- **Só amostras com qualidade entram no cadastro**: a mesma qualidade mínima do aprendizado
+  (opção **Qualidade mínima para aprender**, 0,35). Rosto pequeno ou escuro gera amostra com
+  ruído, e um cadastro feito só com elas atrairia quadros ruins de outras pessoas. O status
+  mostra quantas têm qualidade (`24 amostras, 11 com qualidade`); com menos de 8, o cadastro
+  é recusado e diz por quê.
 
 ### Completar um cadastro fraco
 
 Um cadastro com poucas amostras (menos de 3, por exemplo feito por outra câmera) pode não
 reconhecer a pessoa nesta câmera: ela aparece como "parecido com Fulana" ou "pessoa nova".
-Nesse caso o App junta amostras dela como pessoa nova, a oferta aparece mesmo sem foto boa
-agora (a foto do cadastro serve) e o status diz com quem ela se parece:
+Nesse caso o App junta amostras dela como pessoa nova, a oferta aparece e o status diz com
+quem ela se parece:
 `Parece Fulana (0.45): se for, digite "Fulana" para completar o cadastro`. Digitando o nome
-e apertando **Cadastrar pessoa**, as amostras vão para o ID que já existe.
+e apertando **Cadastrar pessoa**, as amostras vão para o ID que já existe. Um cadastro que
+já é completo só recebe amostras da pessoa nova com foto aceitável, para dar para conferir
+que é a mesma pessoa.
 
 ### Cadastro guiado (juntar amostras de um ID)
 
@@ -136,11 +147,12 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 - Se entrar **outra** pessoa desconhecida, o cadastro passa para ela (a mais recente
   tem prioridade).
 - Se o nome digitado já existir, as amostras são somadas a essa pessoa.
-- **Só cadastra com foto:** a foto precisa ser **aceitável** (nota 120 ou mais) ou **boa**
-  (400 ou mais). A foto é trocada sozinha quando aparece uma melhor.
+- Foto **aceitável** é nota 120 ou mais, **boa** 400 ou mais; abaixo disso é ruim. A foto é
+  trocada sozinha quando aparece uma melhor.
 - Se ninguém der nome até o fim da oferta, a pessoa fica guardada como **Visitante**
-  (amostras e melhor foto). Quando ela voltar, a oferta reaparece para dar o nome; dá
-  também para dar o nome pela troca de nome dos IDs.
+  (amostras com qualidade, pelo menos 16, e a melhor foto, mesmo ruim). Quando ela voltar, a
+  oferta reaparece para dar o nome; dá também para dar o nome depois, **sem ela presente**,
+  pela troca de nome dos IDs (**Renomear ID**).
 
 ## Gerenciar os cadastrados
 

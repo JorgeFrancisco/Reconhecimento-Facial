@@ -536,7 +536,7 @@ class Engine:
             track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
             self._sample_night(self.guided.capture.identity, bright)[0], now,
         ):
-            track.samples.clear()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
+            track.clear_samples()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
             track.passage.guided = self.guided.capture.name
         inherited = bool(track.name) and now - track.named_at < NAME_INHERITANCE
         # parece claramente outra pessoa conhecida: não herda o nome da trilha
@@ -566,7 +566,7 @@ class Engine:
         if reliable:
             # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
             # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
-            track.samples = (track.samples + [emb])[-60:]
+            track.add_sample(emb, self.quality.face_quality(frame, face))  # ~15 ms, só de rosto desconhecido
             score = self.quality.photo_score(frame, face, track.photo_score / PHOTO_IMPROVEMENT)[0] if exposure_stable else 0.0
             if score > track.photo_score:
                 track.photo, track.photo_score = face_crop_jpeg(frame, face), score
@@ -580,7 +580,7 @@ class Engine:
                     exposure_stable: bool, reliable: bool) -> FaceView:
         identity = m.identity
         track.name, track.named_at = m.name, now
-        track.samples.clear()  # era alguém conhecido, não pessoa nova
+        track.clear_samples()  # era alguém conhecido, não pessoa nova
         if identity.name is not None or identity.id in self.settings.fixed_names:
             # pessoa com nome: os próximos quadros só acompanham o rosto até a próxima conferência
             track.confirmed_at, track.confirmed_id, track.confirmed_sim = now, identity.id, m.sim

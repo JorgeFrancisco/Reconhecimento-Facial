@@ -139,18 +139,61 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), emb)
             self.hub.tick()
 
-    def test_offer_waits_for_an_acceptable_photo(self):
+    def test_offer_appears_even_with_a_poor_photo(self):
         self.stranger_offer(random_person())
         enrollment = self.hub.enrollment
-        self.assertIsNotNone(enrollment.candidate)  # amostras sendo juntadas em silêncio
-        self.assertFalse(enrollment.active)
-        self.assertEqual(enrollment.status, 'Pronto para cadastrar')
-        self.assertEqual(self.engine.presence.update(self.now).text, 'Desconhecido')
+        self.assertTrue(enrollment.active)  # sem foto aceitável, mas a oferta aparece
+        self.assertIn('Pessoa nova', enrollment.status)
+        self.assertIn('foto ruim: confira quem é antes de cadastrar', enrollment.status)
+        self.assertEqual(enrollment.take_photos(), [None])  # o painel diz que ainda não há foto boa
         enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg', 300.0
         self.hub.tick()
+        self.assertNotIn('foto ruim', enrollment.status)
+        self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
+        self.assertIn('Duda cadastrado(a)', enrollment.status)
+
+    def test_poor_photo_is_stored_until_a_better_one_appears(self):
+        self.stranger_offer(random_person())
+        enrollment = self.hub.enrollment
+        enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg-ruim', 6.0
+        self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
+        self.assertIn('com foto ruim (troca sozinha quando aparecer uma boa)', enrollment.status)
+        duda = self.gallery.by_name('Duda')
+        self.assertEqual(self.gallery.photo(duda), b'jpeg-ruim')
+        self.assertTrue(self.gallery.save_photo(duda, b'jpeg-boa', 300.0))  # a primeira aceitável troca
+
+    def test_only_samples_with_quality_enter_the_enrollment(self):
+        self.quality.face_q = 0.2  # rosto de longe e escuro: amostras com ruído
+        self.stranger_offer(random_person())
+        enrollment = self.hub.enrollment
         self.assertTrue(enrollment.active)
-        self.assertIn('Pessoa nova', enrollment.status)
-        self.assertEqual(enrollment.take_photos(), [b'jpeg'])
+        self.assertIn('0 com qualidade (faltam 8 amostras com qualidade', enrollment.status)
+        self.assertFalse(self.hub.enroll('Duda'))
+        self.assertIn('Não cadastrado: só 0 de', enrollment.status)
+        self.assertIsNone(self.gallery.by_name('Duda'))
+        self.quality.face_q = 0.5  # chegou perto da câmera
+        self.stranger_offer(sample_of(enrollment.candidate.samples[0], 0.01))
+        self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
+        self.assertIn('Duda cadastrado(a) com', enrollment.status)
+
+    def test_stranger_with_poor_photo_is_kept_as_visitor_to_be_named_later(self):
+        self.stranger_offer(random_person())
+        self.stranger_offer(sample_of(self.hub.enrollment.candidate.samples[0], 0.01))  # mais amostras (16+)
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg-ruim', 6.0
+        self.now += 60
+        self.step(FakeFace(300, 100), sample_of(self.ana))  # outra pessoa apareceu depois
+        [visitor] = self.visitors()
+        self.assertEqual(self.gallery.photo(visitor), b'jpeg-ruim')
+        self.assertEqual(self.hub.rename(visitor.id, 'Duda'), f'{visitor.id} agora se chama Duda')  # sem ela presente
+
+    def test_stranger_without_quality_is_not_kept_as_visitor(self):
+        self.quality.face_q = 0.2
+        self.stranger_offer(random_person())
+        self.stranger_offer(sample_of(self.hub.enrollment.candidate.samples[0], 0.01))
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg-ruim', 6.0
+        self.now += 60
+        self.step(FakeFace(300, 100), sample_of(self.ana))
+        self.assertEqual(self.visitors(), [])
 
     def test_known_person_in_the_room_cancels_a_lookalike_offer(self):
         # Ana num quadro ruim (escuro): pouco parecida, vira "pessoa nova"; depois aparece reconhecida
@@ -320,18 +363,22 @@ class EngineTest(unittest.TestCase):
         # volta: agora é reconhecida
         self.assertEqual(self.step(FakeFace(100, 100), sample_of(seen_here, 0.01)).title, 'Cleo')
 
-    def test_lookalike_of_a_strong_enrollment_without_photo_gets_no_offer(self):
+    def test_lookalike_of_a_strong_enrollment_with_poor_photo_does_not_complete_it(self):
         ana = random_person()
         strong = self.gallery.enroll([sample_of(ana, 0.05) for _ in range(6)], 'Ana')
         self.gallery.save_photo(strong, b'jpeg-da-ana', 500.0)
         self.assertFalse(self.gallery.weak(strong))
+        before = len(strong.all_prototypes)
         seen_here = with_similarity(ana, 0.37)  # a própria Ana de lado: parecida, sem dar o nome
         for _ in range(20):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.01))
             self.hub.tick()
         enrollment = self.hub.enrollment
-        self.assertIsNotNone(enrollment.candidate)  # as amostras seguem sendo juntadas
-        self.assertFalse(enrollment.active)  # mas sem foto boa não há oferta para "completar" a Ana
+        self.assertTrue(enrollment.active)  # a oferta aparece, com o aviso na frente
+        self.assertTrue(enrollment.status.startswith('ATENÇÃO, parece Ana'), enrollment.status)
+        self.assertFalse(self.hub.enroll('Ana'))  # foto ruim: não completa um cadastro bom
+        self.assertIn('Ana já tem cadastro completo', enrollment.status)
+        self.assertEqual(len(strong.all_prototypes), before)
 
     # ------------------------------------------------ cadastro guiado ---
     def guided_setup(self):

@@ -64,6 +64,7 @@ class FakeQuality:
         self.learn_ok = learn_ok
         self.learn_checks = 0
         self.mask = 0.0  # probabilidade de rosto coberto devolvida pelo FaceAttribNet falso
+        self.face_q = 0.5  # nota de qualidade (eDifFIQA) de todo rosto
 
     def covered(self, _frame, _face):
         return self.mask
@@ -72,7 +73,7 @@ class FakeQuality:
         return 0.0, ''
 
     def face_quality(self, _frame, _face):
-        return 0.5
+        return self.face_q
 
     def learn_check(self, _frame, _face, _min_quality=0.35):
         self.learn_checks += 1

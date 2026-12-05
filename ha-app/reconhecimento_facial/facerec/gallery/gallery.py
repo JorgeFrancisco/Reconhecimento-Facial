@@ -348,9 +348,13 @@ class Gallery:
     def photo(self, identity: Identity) -> bytes | None:
         return self.photos.read(identity.id)
 
-    def save_photo(self, identity: Identity, jpeg: bytes, score: float) -> bool:
-        """Guarda a foto se for melhor que a atual (uma por pessoa, a melhor até agora)."""
-        if score < MIN_PHOTO_SCORE or score <= identity.photo_score * PHOTO_IMPROVEMENT:
+    def save_photo(self, identity: Identity, jpeg: bytes, score: float, minimum: float = MIN_PHOTO_SCORE) -> bool:
+        """Guarda a foto se for melhor que a atual (uma por pessoa, a melhor até agora).
+
+        `minimum` 0 só no cadastro feito pelo usuário: uma foto ruim mostra quem é até aparecer
+        uma aceitável, que a troca sozinha.
+        """
+        if score < minimum or score <= identity.photo_score * PHOTO_IMPROVEMENT:
             return False
         self.photos.write(identity.id, jpeg)
         identity.photo_score = float(score)

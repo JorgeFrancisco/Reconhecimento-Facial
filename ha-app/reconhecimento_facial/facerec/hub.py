@@ -23,7 +23,7 @@ class Hub:
                  light_days: dict | None = None, refiner=None) -> None:
         """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do cômodo."""
         self.settings, self.gallery = settings, gallery
-        self.enrollment = Enrollment(gallery)
+        self.enrollment = Enrollment(gallery, settings.learn_min_quality)
         self.guided = Guided(gallery)  # cadastro guiado (juntar amostras de um ID já cadastrado)
         light_days = light_days or {}
         self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}

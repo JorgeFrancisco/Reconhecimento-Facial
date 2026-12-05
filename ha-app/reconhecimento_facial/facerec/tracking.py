@@ -20,6 +20,7 @@ FRAMES_AVERAGE = 8  # últimos quadros usados na média do reconhecimento
 # Rosto bom (de frente, nítido) muito diferente da média da trilha é OUTRA pessoa no mesmo
 # lugar (ex.: duas pessoas se cruzando). A mesma pessoa, de frente, fica bem acima disso.
 MIN_SIM_SAME_TRACK = 0.3
+MAX_SAMPLES = 60  # amostras de pessoa nova guardadas (em memória) por trilha
 # números de trilha únicos entre todas as câmeras (o cadastro compartilhado guarda esses números)
 _TRACK_IDS = itertools.count(1)
 
@@ -36,6 +37,7 @@ class Track:
     good_embs: list = field(default_factory=list)  # últimos quadros bons (média do aprendizado)
     good_brights: list = field(default_factory=list)  # brilho do rosto nesses quadros bons
     samples: list = field(default_factory=list)  # amostras de pessoa nova (desconhecida)
+    sample_qualities: list = field(default_factory=list)  # qualidade (eDifFIQA) de cada amostra, na mesma ordem
     learned_at: float = 0.0
     photo: bytes | None = None  # melhor rosto da pessoa nova nesta trilha
     photo_score: float = 0.0
@@ -47,6 +49,14 @@ class Track:
     confirmed_at: float = 0.0
     confirmed_id: str | None = None  # ID reconhecido nessa conferência
     confirmed_sim: float = 0.0
+
+    def add_sample(self, emb: np.ndarray, quality: float) -> None:
+        """Amostra de pessoa nova, com a qualidade do rosto (só as boas entram no cadastro)."""
+        self.samples = (self.samples + [emb])[-MAX_SAMPLES:]
+        self.sample_qualities = (self.sample_qualities + [quality])[-MAX_SAMPLES:]
+
+    def clear_samples(self) -> None:
+        self.samples, self.sample_qualities = [], []
 
     def add_embedding(self, emb: np.ndarray, good: bool, brightness: float | None = None) -> None:
         self.embs = (self.embs + [emb])[-FRAMES_AVERAGE:]
