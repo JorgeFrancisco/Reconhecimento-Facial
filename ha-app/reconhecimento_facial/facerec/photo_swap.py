@@ -93,7 +93,14 @@ class PhotoSwap:
         """Chegou foto aceitável: durante a troca a nota fica zero até alguma foto ser guardada."""
         return s.identity.photo_score > 0
 
-    def finish(self) -> str:
+    def stop(self) -> str:
+        """Botão "Parar Trocar foto": encerra agora (fica a foto nova, se veio; senão a anterior)."""
+        if self.swap is None:
+            return 'Nenhuma troca de foto em andamento'
+        self._last = self.finish(stopped=True)
+        return self._last
+
+    def finish(self, stopped: bool = False) -> str:
         s, self.swap = self.swap, None
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
@@ -102,6 +109,7 @@ class PhotoSwap:
             return f'Foto de {name} trocada (foto {label})'
         s.identity.photo_score = s.old_score  # nenhuma aceitável: volta a nota da foto anterior
         self.gallery.mark_dirty()
-        log(f'Trocar foto de {name}: nenhuma foto aceitável no tempo, ficou a anterior')
-        return (f'Nenhuma foto aceitável de {name} em {self.duration:g} s: ficou a anterior. '
+        when = 'até parar' if stopped else f'em {self.duration:g} s'
+        log(f'Trocar foto de {name}: nenhuma foto aceitável {when}, ficou a anterior')
+        return (f'Nenhuma foto aceitável de {name} {when}: ficou a anterior. '
                 'Tente de frente para a câmera, perto e com luz')

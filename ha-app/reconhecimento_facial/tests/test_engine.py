@@ -203,6 +203,20 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(swap.allows(self.gallery.by_name('Bia'), 'Escritório'))  # outra pessoa: normal
         self.assertIn('não existe', self.hub.swap_photo(ana.id, room='Cozinha'))
 
+    def test_photo_swap_can_be_stopped(self):
+        ana, jpeg = self.stored_photo(800.0)
+        swap = self.hub.photo_swap
+        self.assertEqual(swap.stop(), 'Nenhuma troca de foto em andamento')
+        self.hub.swap_photo(ana.id, now=0.0)
+        self.assertIn('Nenhuma foto aceitável de Ana até parar', swap.stop())  # sem foto nova: volta a anterior
+        self.assertEqual((self.gallery.photo(ana), ana.photo_score), (jpeg, 800.0))
+        self.hub.swap_photo(ana.id, now=0.0)
+        self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
+        self.assertIn('Foto de Ana trocada', swap.stop())
+        self.assertFalse(swap.active)
+        self.assertIsNone(swap.tick(500.0))
+        self.assertEqual(self.gallery.photo(ana), b'de-frente')
+
     def test_photo_swap_needs_an_id(self):
         self.assertIn('Escolha um ID', self.hub.swap_photo(''))
         self.assertFalse(self.hub.photo_swap.active)

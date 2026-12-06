@@ -193,6 +193,9 @@ class HomeAssistantApp:
             pub.photo_reset_requested = False
             self.hub.photo_swap.set_duration(pub.photo_seconds)
             pub.photo_status(self.hub.swap_photo(pub.selected_id(), room=pub.photo_room))
+        if pub.photo_stop_requested:  # botão "Parar Trocar foto"
+            pub.photo_stop_requested = False
+            pub.photo_status(self.hub.photo_swap.stop())
         if pub.guided_requested:  # botão "Juntar amostras do ID"
             pub.guided_requested = False
             self.hub.guided.set_duration(pub.guided_seconds)

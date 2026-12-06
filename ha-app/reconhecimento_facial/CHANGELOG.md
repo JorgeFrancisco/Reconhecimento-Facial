@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6
+
+- Botão **Parar Trocar foto**, como o do Juntar amostras: encerra antes do tempo. Fica a foto
+  nova, se veio alguma aceitável; senão volta a anterior.
+
 ## 1.3.5
 
 - **Câmera do Trocar foto**: só a câmera escolhida troca a foto durante o tempo (guardada em
