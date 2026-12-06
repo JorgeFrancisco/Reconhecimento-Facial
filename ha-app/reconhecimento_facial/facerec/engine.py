@@ -92,6 +92,7 @@ class Engine:
         self.presence = Presence(settings.presence_timeout)
         self.motion = MotionGate(settings.motion_sensitivity)
         self.photos_version = 0  # muda quando a foto de alguém deste cômodo muda
+        self.photo_swap = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
         self._active_until = 0.0
         self._last_detection = 0.0
         self._moved_at = 0.0
@@ -158,6 +159,8 @@ class Engine:
         return next((i for i in self.gallery.identities if self.gallery.display_name(i) == name), None)
 
     def _try_photo(self, identity, frame, face, name: str) -> None:
+        if self.photo_swap is not None and not self.photo_swap.allows(identity, self.camera.room):
+            return  # trocando a foto dessa pessoa em outra câmera
         score, pose_txt = self.quality.photo_score(frame, face, identity.photo_score)
         if score > identity.photo_score * PHOTO_IMPROVEMENT and self.gallery.save_photo(
             identity, face_crop_jpeg(frame, face), score

@@ -38,6 +38,8 @@ class Hub:
             for camera in settings.cameras
         ]
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
+        for engine in self.engines:
+            engine.photo_swap = self.photo_swap
         self.recheck_photos(detector, quality)
 
     def recheck_photos(self, detector, quality: QualityModels) -> None:
@@ -111,10 +113,12 @@ class Hub:
         """Cadastra a pessoa nova com o nome. O resultado fica em `enrollment.status`."""
         return self.enrollment.enroll(clean_name(name), self.engines, time.time())
 
-    def swap_photo(self, identity_id: str, now: float | None = None) -> str:
+    def swap_photo(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
         """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
         identity = self.gallery.get(identity_id) if identity_id else None
-        return self.photo_swap.start(identity, time.time() if now is None else now)
+        if room is not None and room not in {c.room for c in self.settings.cameras}:
+            return f'Câmera {room} não existe'
+        return self.photo_swap.start(identity, time.time() if now is None else now, room)
 
     def rename(self, identity_id: str, new_name: str) -> str:
         """Troca o nome de um ID (o ID continua o mesmo). Devolve a mensagem para o usuário."""

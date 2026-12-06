@@ -163,11 +163,12 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
   e aperte **Renomear ID**. O resultado aparece em **Edição de nomes**. Não dá para usar o
   nome de outro ID.
 - Para trocar uma foto ruim (ex.: mão na frente do rosto): escolha o ID em **ID para editar**
-  e aperte **Trocar foto do ID**. Durante o **Tempo do Trocar foto** (padrão 120 s, de 10 a
+  e a câmera em **Câmera do Trocar foto** (só ela troca a foto) e aperte **Trocar foto do ID**.
+  Durante o **Tempo do Trocar foto** (padrão 120 s, de 10 a
   600; contagem em **Tempo restante do Trocar foto**), a primeira foto aceitável da pessoa
   (de frente, nítida e com luz) troca a atual, e uma melhor ainda a troca até o fim do tempo.
   Sem nenhuma aceitável no tempo, fica a foto anterior. O andamento e o resultado aparecem em
-  **Edição de nomes**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
+  **Trocar foto - resultado**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
   mas o App nem sempre percebe a mão.
 - Para apagar IDs: coloque-os na opção **Apagar IDs** (um por linha) e reinicie o App.
 

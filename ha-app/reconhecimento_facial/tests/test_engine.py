@@ -194,6 +194,15 @@ class EngineTest(unittest.TestCase):
         self.assertIn('Nenhuma foto aceitável de Ana em 30 s', self.hub.photo_swap.tick(30.0))
         self.assertEqual((self.gallery.photo(ana), ana.photo_score), (jpeg, 800.0))
 
+    def test_photo_swap_only_takes_photos_from_the_chosen_camera(self):
+        ana, _ = self.stored_photo(800.0)
+        swap = self.hub.photo_swap
+        self.assertIn('de frente para a câmera Sala', self.hub.swap_photo(ana.id, now=0.0, room='Sala'))
+        self.assertTrue(swap.allows(ana, 'Sala'))
+        self.assertFalse(swap.allows(ana, 'Escritório'))
+        self.assertTrue(swap.allows(self.gallery.by_name('Bia'), 'Escritório'))  # outra pessoa: normal
+        self.assertIn('não existe', self.hub.swap_photo(ana.id, room='Cozinha'))
+
     def test_photo_swap_needs_an_id(self):
         self.assertIn('Escolha um ID', self.hub.swap_photo(''))
         self.assertFalse(self.hub.photo_swap.active)

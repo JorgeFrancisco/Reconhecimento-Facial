@@ -36,6 +36,7 @@ IMAGES_DELAY = 5.0  # s depois de anunciar as câmeras (ou de o HA reiniciar) an
 FLUSH_DELAY = 1.0
 READY = 'Pronto para cadastrar'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
+PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
 PREFIX = 'reconhecimento_facial'
 MODEL = {'manufacturer': 'uniface', 'model': 'RetinaFace + ArcFace'}
@@ -51,7 +52,7 @@ SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
-    '_trocar_foto_tempo', '_trocar_foto_falta',
+    '_trocar_foto_tempo', '_trocar_foto_falta', '_trocar_foto_resultado', '_trocar_foto_camera',
 )
 
 
@@ -305,6 +306,9 @@ class Publisher:
         rooms = [r.camera.room for r in self.rooms]
         # campo "Câmera do Juntar amostras" (salvo em /data): só essa câmera conta no cadastro guiado
         self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
+        # campo "Câmera do Trocar foto" (salvo em /data): só essa câmera troca a foto
+        self.photo_room = prefs.get('photo_swap_room') if prefs.get('photo_swap_room') in rooms else rooms[0]
+        self._last_photo = ''
         self._last_edit = ''
         self._last_guided = ''
         self._new_person = False
@@ -399,6 +403,15 @@ class Publisher:
             'name': 'Tempo restante do Trocar foto', 'state_topic': f'{b}/editar/trocar_foto/falta',
             'icon': 'mdi:timer-sand',
         }, 'sensor.reconhecimento_facial_tempo_restante_trocar_foto')
+        self._shared(cli, 'sensor', '_trocar_foto_resultado', {
+            'name': 'Trocar foto - resultado', 'state_topic': f'{b}/editar/trocar_foto/status',
+            'icon': 'mdi:camera-retake',
+        }, 'sensor.reconhecimento_facial_trocar_foto_resultado')
+        self._shared(cli, 'select', '_trocar_foto_camera', {
+            'name': 'Câmera do Trocar foto', 'command_topic': f'{b}/editar/trocar_foto/camera/set',
+            'state_topic': f'{b}/editar/trocar_foto/camera', 'options': [r.camera.room for r in self.rooms],
+            'icon': 'mdi:cctv',
+        }, 'select.reconhecimento_facial_camera_do_trocar_foto')
         self._shared(cli, 'button', '_juntar_amostras', {
             'name': 'Juntar amostras do ID', 'command_topic': f'{b}/editar/juntar', 'icon': 'mdi:account-sync',
         })
@@ -440,7 +453,8 @@ class Publisher:
         self.images_after = time.time() + IMAGES_DELAY
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
-                      'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set'):
+                      'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
+                      'editar/trocar_foto/camera/set'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
@@ -452,6 +466,8 @@ class Publisher:
         cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
         cli.publish(f'{b}/editar/trocar_foto/tempo', f'{self.photo_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/trocar_foto/falta', self._photo_left, retain=True)
+        cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
+        cli.publish(f'{b}/editar/trocar_foto/status', self._last_photo or PHOTO_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
         cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
         cli.publish(self.availability, 'online', retain=True)
@@ -508,6 +524,12 @@ class Publisher:
             self.rename_requested = True
         elif topic == f'{b}/editar/trocar_foto':
             self.photo_reset_requested = True
+        elif topic == f'{b}/editar/trocar_foto/camera/set':
+            if text in [r.camera.room for r in self.rooms] and text != self.photo_room:
+                self.photo_room = text
+                storage.save_prefs({**storage.load_prefs(), 'photo_swap_room': text})
+                log(f'Câmera do Trocar foto: {text}')
+            cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
         elif topic == f'{b}/editar/trocar_foto/tempo/set':
             seconds = photo_seconds(text, self.photo_seconds)
             if seconds != self.photo_seconds:
@@ -568,7 +590,7 @@ class Publisher:
                 self.cli.publish(f'{self.base}/editar/id', '', retain=True)
 
     def edit_status(self, msg: str) -> None:
-        """Resultado do Renomear e do Trocar foto."""
+        """Resultado do Renomear."""
         self._last_edit = msg
         self.cli.publish(f'{self.base}/editar/status', msg, retain=True)
 
@@ -576,6 +598,11 @@ class Publisher:
         """Andamento e resultado do Juntar amostras (cadastro guiado)."""
         self._last_guided = msg
         self.cli.publish(f'{self.base}/editar/juntar/status', guided_payload(msg), retain=True)
+
+    def photo_status(self, msg: str) -> None:
+        """Andamento e resultado do Trocar foto."""
+        self._last_photo = msg
+        self.cli.publish(f'{self.base}/editar/trocar_foto/status', msg[:STATE_MAX], retain=True)
 
     def photo_left(self, text: str) -> None:
         """Tempo que falta no Trocar foto ('43 s' ou '—'); só publica quando muda."""

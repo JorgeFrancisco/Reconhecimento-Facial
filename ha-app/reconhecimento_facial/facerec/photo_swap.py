@@ -23,6 +23,7 @@ class _Swap:
     identity: Identity
     until: float
     old_score: float
+    room: str | None  # só a câmera desse cômodo conta (None: qualquer uma)
 
 
 class PhotoSwap:
@@ -39,7 +40,12 @@ class PhotoSwap:
     def active(self) -> bool:
         return self.swap is not None
 
-    def start(self, identity: Identity | None, now: float) -> str:
+    def allows(self, identity: Identity, room: str) -> bool:
+        """A câmera desse cômodo pode trocar a foto dessa pessoa agora."""
+        s = self.swap
+        return s is None or s.identity is not identity or s.room is None or s.room == room
+
+    def start(self, identity: Identity | None, now: float, room: str | None = None) -> str:
         if identity is None:
             return 'Escolha um ID na lista antes de trocar a foto'
         name = self.gallery.display_name(identity)
@@ -47,12 +53,14 @@ class PhotoSwap:
             return f'{name} ainda não tem foto: a primeira aceitável entra sozinha'
         if self.swap is not None:
             if self.swap.identity is identity:
-                self.swap.until = now + self.duration
-                return self._running_text(now)
+                self.swap.until, self.swap.room = now + self.duration, room
+                self._last = self._running_text(now)
+                return self._last
             self.finish()  # outro ID: encerra a troca anterior
-        self.swap = _Swap(identity, now + self.duration, identity.photo_score)
+        self.swap = _Swap(identity, now + self.duration, identity.photo_score, room)
         self.gallery.demote_photo(identity)
-        log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável')
+        where = f' na câmera {room}' if room else ''
+        log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável{where}')
         self._last = self._running_text(now)
         return self._last
 
@@ -61,7 +69,8 @@ class PhotoSwap:
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
             return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do tempo, uma melhor ainda a troca'
-        return f'Trocando a foto de {name}: fique de frente para a câmera, perto e com luz'
+        camera = f'a câmera {s.room}' if s.room else 'a câmera'
+        return f'Trocando a foto de {name}: fique de frente para {camera}, perto e com luz'
 
     def remaining(self, now: float) -> str:
         """Tempo que falta, de segundo em segundo ('43 s'), ou '—' sem troca de foto."""

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.5
+
+- **Câmera do Trocar foto**: só a câmera escolhida troca a foto durante o tempo (guardada em
+  /data, como a do Juntar amostras). As outras câmeras seguem a regra normal para essa pessoa.
+- O Trocar foto tem resultado próprio, **Trocar foto - resultado**, separado do Renomear.
+
 ## 1.3.4
 
 - O botão **Trocar foto do ID** da 1.3.3 não fazia nada: o App não estava inscrito no tópico
