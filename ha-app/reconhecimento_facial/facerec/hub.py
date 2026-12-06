@@ -109,6 +109,18 @@ class Hub:
         """Cadastra a pessoa nova com o nome. O resultado fica em `enrollment.status`."""
         return self.enrollment.enroll(clean_name(name), self.engines, time.time())
 
+    def reset_photo(self, identity_id: str) -> str:
+        """Botão "Trocar foto do ID": a foto atual fica até chegar uma aceitável, que a troca."""
+        identity = self.gallery.get(identity_id) if identity_id else None
+        if identity is None:
+            return 'Escolha um ID na lista antes de trocar a foto'
+        name = self.gallery.display_name(identity)
+        if not self.gallery.has_photo(identity):
+            return f'{name} ainda não tem foto: a primeira aceitável entra sozinha'
+        self.gallery.demote_photo(identity)
+        log(f'Foto de {name} ({identity.id}) será trocada pela próxima aceitável (pedido no painel)')
+        return f'A foto de {name} será trocada pela próxima aceitável (de frente, nítida e com luz)'
+
     def rename(self, identity_id: str, new_name: str) -> str:
         """Troca o nome de um ID (o ID continua o mesmo). Devolve a mensagem para o usuário."""
         new_name = clean_name(new_name)

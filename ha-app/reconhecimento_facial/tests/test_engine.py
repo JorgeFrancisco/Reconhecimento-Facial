@@ -173,6 +173,14 @@ class EngineTest(unittest.TestCase):
         Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
         self.assertEqual(ana.photo_score, 800.0)
 
+    def test_photo_reset_keeps_the_photo_until_an_acceptable_one(self):
+        ana, jpeg = self.stored_photo(800.0)
+        self.assertIn('será trocada pela próxima aceitável', self.hub.reset_photo(ana.id))
+        self.assertEqual(self.gallery.photo(ana), jpeg)
+        self.assertFalse(self.gallery.save_photo(ana, b'ruim', 50.0))  # abaixo da aceitável: fica a atual
+        self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
+        self.assertIn('Escolha um ID', self.hub.reset_photo(''))
+
     def test_poor_photo_is_stored_until_a_better_one_appears(self):
         self.stranger_offer(random_person())
         enrollment = self.hub.enrollment

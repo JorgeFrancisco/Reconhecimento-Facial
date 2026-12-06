@@ -49,7 +49,7 @@ ROOM_SUFFIXES = (
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
-    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta',
+    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
 )
 
 
@@ -283,6 +283,7 @@ class Publisher:
         self.edit_id = ''  # ID escolhido na lista
         self.edit_name = ''  # campo "Novo nome do ID"
         self.rename_requested = False  # botão "Renomear ID" apertado
+        self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
         self.guided_requested = False  # botão "Juntar amostras do ID" apertado
         self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
         self.guided_stop_requested = False  # botão "Parar e guardar" apertado
@@ -371,6 +372,10 @@ class Publisher:
         })
         self._shared(cli, 'button', '_renomear', {
             'name': 'Renomear ID', 'command_topic': f'{b}/editar/renomear', 'icon': 'mdi:account-check',
+        })
+        self._shared(cli, 'button', '_trocar_foto', {
+            # a foto atual fica até chegar uma aceitável (ex.: mão na frente do rosto que o App não viu)
+            'name': 'Trocar foto do ID', 'command_topic': f'{b}/editar/trocar_foto', 'icon': 'mdi:camera-retake',
         })
         self._shared(cli, 'button', '_juntar_amostras', {
             'name': 'Juntar amostras do ID', 'command_topic': f'{b}/editar/juntar', 'icon': 'mdi:account-sync',
@@ -477,6 +482,8 @@ class Publisher:
             cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
         elif topic == f'{b}/editar/renomear':
             self.rename_requested = True
+        elif topic == f'{b}/editar/trocar_foto':
+            self.photo_reset_requested = True
         elif topic == f'{b}/editar/juntar':
             self.guided_requested = True
         elif topic == f'{b}/editar/juntar/cancelar':

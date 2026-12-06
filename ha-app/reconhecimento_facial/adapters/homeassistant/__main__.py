@@ -185,6 +185,9 @@ class HomeAssistantApp:
         if pub.rename_requested:  # botão "Renomear ID"
             pub.rename_requested = False
             pub.edit_status(self.hub.rename(pub.selected_id(), pub.edit_name))
+        if pub.photo_reset_requested:  # botão "Trocar foto do ID"
+            pub.photo_reset_requested = False
+            pub.edit_status(self.hub.reset_photo(pub.selected_id()))
         if pub.guided_requested:  # botão "Juntar amostras do ID"
             pub.guided_requested = False
             self.hub.guided.set_duration(pub.guided_seconds)

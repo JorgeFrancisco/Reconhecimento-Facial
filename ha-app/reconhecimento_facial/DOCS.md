@@ -162,6 +162,10 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 - Para trocar o nome de um ID: escolha em **ID para editar**, digite em **Novo nome do ID**
   e aperte **Renomear ID**. O resultado aparece em **Edição de nomes**. Não dá para usar o
   nome de outro ID.
+- Para trocar uma foto ruim (ex.: mão na frente do rosto): escolha o ID em **ID para editar**
+  e aperte **Trocar foto do ID**. A foto atual continua aparecendo até chegar a próxima
+  aceitável (de frente, nítida e com luz), que a troca sozinha. A foto com o rosto coberto
+  (mão, máscara) já vale um décimo da nota, mas o App nem sempre percebe a mão.
 - Para apagar IDs: coloque-os na opção **Apagar IDs** (um por linha) e reinicie o App.
 
 ## Aprendizado

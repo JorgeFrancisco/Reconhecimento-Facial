@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.3
+
+- Botão **Trocar foto do ID** (aba Gerenciamento, com o ID escolhido em **ID para editar**): a
+  foto atual continua aparecendo até chegar a próxima aceitável, que a troca sozinha. Serve
+  para foto ruim que o App não percebe, como uma mão gesticulando na frente do rosto (a
+  conferência da 1.3.2 não pegou a foto que motivou a mudança). O resultado aparece em
+  **Edição de nomes**.
+
+## 1.3.2
+
+- A foto do cadastro podia ficar com a mão na frente do rosto: a nota da foto não olhava o rosto
+  coberto, e uma foto de perto e nítida com a mão na frente ganhava das fotos de frente (e só
+  troca por outra 15% melhor, então não saía mais). Agora rosto coberto (mão, máscara) divide a
+  nota da foto por 10, como os olhos fechados. O log da foto melhorada mostra `coberto N%`.
+- Ao iniciar, o App confere as fotos guardadas: com o rosto coberto, a nota vai a zero. A foto
+  continua aparecendo até chegar uma aceitável, que a troca sozinha (log `Foto de ... com o rosto
+  coberto`).
+
 ## 1.3.1
 
 - O aviso "Pessoa nova para cadastrar" chegava sem ninguém para cadastrar: em 05/12 veio duas
