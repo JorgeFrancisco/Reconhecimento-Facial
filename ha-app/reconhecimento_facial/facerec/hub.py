@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import time
 
+import cv2
+import numpy as np
+
 from .config import Settings, clean_name
 from .engine import Engine
 from .enrollment import Enrollment
@@ -15,7 +18,7 @@ from .gallery import Gallery
 from .guided import Guided
 from .log import log
 from .vision.light import LightReference
-from .vision.quality import QualityModels
+from .vision.quality import COVERED, QualityModels
 
 
 class Hub:
@@ -33,6 +36,32 @@ class Hub:
             for camera in settings.cameras
         ]
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
+        self.recheck_photos(detector, quality)
+
+    def recheck_photos(self, detector, quality: QualityModels) -> None:
+        """Confere as fotos guardadas: rosto coberto (mão, máscara) perde a nota.
+
+        Antes a nota da foto não olhava o rosto coberto, e uma foto de perto com a mão na frente
+        ganhava das fotos de frente e não saía mais (só troca por nota 15% maior).
+        """
+        for identity in self.gallery.identities:
+            jpeg = self.gallery.photo(identity) if identity.photo_score > 0 else None
+            img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) if jpeg else None
+            if img is None:
+                continue
+            try:
+                faces = detector.detect(img)
+                if not faces:
+                    continue
+                face = max(faces, key=lambda f: float((f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])))
+                covered = quality.covered(img, face)
+            except Exception as e:  # noqa: BLE001 - conferir a foto nunca impede o App de começar
+                log(f'Foto de {self.gallery.display_name(identity)} não conferida: {e}')
+                continue
+            if covered >= COVERED:
+                log(f'Foto de {self.gallery.display_name(identity)} com o rosto coberto ({covered:.0%}): '
+                    f'fica até aparecer uma aceitável')
+                self.gallery.demote_photo(identity)
 
     def tick(self, now: float | None = None) -> str | None:
         """Atualiza a oferta de cadastro e o cadastro guiado. Uma vez por volta do laço.

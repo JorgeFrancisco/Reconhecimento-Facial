@@ -361,6 +361,12 @@ class Gallery:
         self._dirty = True
         return True
 
+    def demote_photo(self, identity: Identity) -> None:
+        """Zera a nota da foto: ela continua aparecendo até chegar uma aceitável, que a troca."""
+        identity.photo_score = 0.0
+        self._dirty = True
+        self.save(force=True)
+
     def best_photo(self, name: str) -> bytes | None:
         """Melhor foto entre os IDs com esse nome exibido."""
         found = [i for i in self.identities if self.display_name(i) == name and self.photos.exists(i.id)]

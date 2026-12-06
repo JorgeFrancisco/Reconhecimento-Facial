@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from facerec.config import CameraConfig, Settings
@@ -151,6 +152,26 @@ class EngineTest(unittest.TestCase):
         self.assertNotIn('foto ruim', enrollment.status)
         self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
         self.assertIn('Duda cadastrado(a)', enrollment.status)
+
+    def stored_photo(self, score):
+        ana = self.gallery.by_name('Ana')
+        jpeg = cv2.imencode('.jpg', np.full((240, 240, 3), 128, np.uint8))[1].tobytes()
+        self.assertTrue(self.gallery.save_photo(ana, jpeg, score))
+        self.detector.faces = [FakeFace(60, 60)]
+        return ana, jpeg
+
+    def test_stored_photo_with_covered_face_loses_its_score_at_start(self):
+        ana, jpeg = self.stored_photo(800.0)  # de perto, com a mão na frente do rosto
+        self.quality.mask = 0.9
+        Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        self.assertEqual(ana.photo_score, 0.0)
+        self.assertEqual(self.gallery.photo(ana), jpeg)  # fica até chegar uma aceitável
+        self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
+
+    def test_stored_photo_with_uncovered_face_keeps_its_score(self):
+        ana, _ = self.stored_photo(800.0)
+        Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        self.assertEqual(ana.photo_score, 800.0)
 
     def test_poor_photo_is_stored_until_a_better_one_appears(self):
         self.stranger_offer(random_person())

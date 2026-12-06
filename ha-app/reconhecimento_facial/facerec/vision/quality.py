@@ -137,7 +137,8 @@ class QualityModels:
         return float(self.attributes.predict(frame, face).mask)
 
     def photo_score(self, frame: np.ndarray, face, current: float) -> tuple[float, str]:
-        """Nota final = nota da imagem x olhando para a câmera x qualidade (eDifFIQA) x olhos abertos.
+        """Nota final = nota da imagem x olhando para a câmera x qualidade (eDifFIQA) x olhos abertos
+        x rosto descoberto.
 
         Os modelos extras só rodam enquanto a foto ainda pode vencer a atual (custo quase zero).
         """
@@ -159,7 +160,9 @@ class QualityModels:
         score *= eyes if eyes >= 0.5 else 0.1  # piscando: quase descarta
         if state.sunglasses >= 0.5:
             score *= 0.2
-        return float(score), f'{pose_txt}, qualidade {q:.2f}, olhos abertos {eyes:.0%}'
+        if state.mask >= COVERED:
+            score *= 0.1  # mão ou máscara na frente do rosto: quase descarta, como piscando
+        return float(score), f'{pose_txt}, qualidade {q:.2f}, olhos abertos {eyes:.0%}, coberto {state.mask:.0%}'
 
     def face_quality(self, frame: np.ndarray, face) -> float:
         """Nota de qualidade do rosto (eDifFIQA, ~15 ms): luz, foco e ângulo juntos."""
