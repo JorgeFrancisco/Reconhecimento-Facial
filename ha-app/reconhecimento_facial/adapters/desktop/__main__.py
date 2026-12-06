@@ -238,6 +238,9 @@ class DesktopApp:
             t0 = time.perf_counter()
             step = room.step()
             self.hub.tick()
+            name = self.hub.suggested_name(self.hub.enroll_name)
+            if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
+                self.hub.enroll_name = name
             self.report.run([room])  # resumo de minuto, igual ao do HA
             if step is not None:
                 result, size = step

@@ -20,6 +20,10 @@ em qualquer cômodo, e o cômodo onde ela está é o que mostra "Desconhecido".
   para o ID que já existe.
 - Se alguém conhecido aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era ele num
   quadro ruim (escuro, de lado): a oferta é cancelada.
+- Quando a pessoa nova se parece com alguém cadastrado, o nome dele é sugerido no campo do nome
+  (se estiver vazio); dá para trocar antes de cadastrar.
+- Cadastro recusado: a mensagem fica no status por NOTICE_HOLD segundos (antes o status da oferta
+  escrevia por cima na volta seguinte e a recusa não aparecia) e vai para o log.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ AGE_FOR_OFFER = 3.0  # s acompanhando o rosto antes de oferecer (dá tempo de re
 SIM_KNOWN_CANCEL = 0.25  # pessoa nova parecida assim com alguém conhecido era essa pessoa
 SIM_HINT = 0.3  # a partir disso o status diz com quem a pessoa nova se parece
 CANDIDATE_GONE = 3.0  # s sem ver a pessoa nova para quem aparece depois encerrar a oferta
+NOTICE_HOLD = 60.0  # s que a mensagem de um cadastro recusado fica no status
 READY = 'Pronto para cadastrar'
 
 
@@ -59,6 +64,7 @@ class Candidate:
     photo_score: float = 0.0
     from_tracks: dict = field(default_factory=dict)  # trilha -> amostras dela já somadas
     offered: bool = False  # a oferta já apareceu (só com foto aceitável)
+    suggested: bool = False  # o nome de quem ela se parece já foi sugerido no campo do nome
     night_samples: int = 0  # amostras vistas com pouca luz (escuro ou infravermelho)
 
     @property
@@ -100,17 +106,33 @@ class Enrollment:
         self.active = False  # sensor "Pessoa nova para cadastrar"
         self.photo_outbox: list[bytes | None] = []  # rosto da pessoa nova a exibir (None = nenhuma)
         self.photos_version = 0  # muda quando a foto da pessoa nova ou um cadastro muda
+        self.name_outbox: list[str | None] = []  # nome sugerido para o campo (None = oferta encerrada)
+        self.notice = ''  # recusa do último "Cadastrar pessoa", mostrada no lugar do status da oferta
+        self.notice_until = 0.0
 
     # ------------------------------------------------------------ apoio ---
     def take_photos(self) -> list[bytes | None]:
         photos, self.photo_outbox = self.photo_outbox, []
         return photos
 
+    def take_names(self) -> list[str | None]:
+        names, self.name_outbox = self.name_outbox, []
+        return names
+
     def close(self, msg: str) -> None:
         self.candidate = None
         self.active = False
         self.photo_outbox.append(None)
+        self.name_outbox.append(None)
+        self.notice = ''
         self.status = msg
+
+    def _refuse(self, msg: str, name: str, now: float) -> bool:
+        """Cadastro recusado: a mensagem fica no status por um tempo e vai para o log."""
+        self.status = self.notice = msg
+        self.notice_until = now + NOTICE_HOLD
+        log(f'Cadastro de {name} recusado: {msg}')
+        return False
 
     def belongs_to_candidate(self, track: Track) -> bool:
         c = self.candidate
@@ -265,7 +287,7 @@ class Enrollment:
         return (f'oferta de cadastro aberta ({len(c.samples)} amostras, '
                 f'{c.with_quality(self.min_quality)} com qualidade)')
 
-    def tick(self, typed_name: str) -> None:
+    def tick(self, typed_name: str, now: float | None = None) -> None:
         """Abre a oferta e atualiza o status (amostras, foto, quando foi vista, com quem se parece).
 
         `typed_name`: campo "Nome para cadastrar" (com o nome de quem já tem foto, a foto ruim
@@ -279,7 +301,11 @@ class Enrollment:
             # ainda não dá para cadastrar: junta amostras em silêncio, sem aviso nem oferta
             # (avisava por quadros ruins de quem já é cadastrado, com 0 amostras com qualidade)
             return
+        now = time.time() if now is None else now
         similar = self.resembles()
+        if similar and not c.suggested:
+            c.suggested = True
+            self.name_outbox.append(self.gallery.display_name(similar[0]))  # vai para o campo, se vazio
         if not c.offered:
             c.offered = True
             label = 'aceitável' if c.has_photo() else f'ruim, nota {c.photo_score:.0f}'
@@ -294,6 +320,10 @@ class Enrollment:
             missing.append('foto ruim: confira quem é antes de cadastrar')
         detail = f' ({", ".join(missing)})' if missing else ''
         self.active = True
+        if self.notice and now < self.notice_until:
+            self.status = self.notice  # a recusa do último "Cadastrar pessoa" fica visível
+            return
+        self.notice = ''
         seen = time.strftime('%H:%M', time.localtime(c.seen))
         hint = ''
         if similar:
@@ -313,7 +343,8 @@ class Enrollment:
         c = self.candidate
         hint = 'Peça para a pessoa olhar para a câmera, mais perto, de frente e com luz'
         if not name:
-            self.status = 'Digite um nome antes de cadastrar'
+            self.status = self.notice = 'Digite um nome antes de cadastrar'
+            self.notice_until = now + NOTICE_HOLD
         elif c is None:
             self.status = 'Nenhuma pessoa nova para cadastrar'
         elif c.identity is not None:
@@ -335,16 +366,13 @@ class Enrollment:
             if known is not None and not self.gallery.weak(known) and not c.has_photo():
                 # parecer alguém com cadastro bom e não dar o nome é rosto duvidoso dessa pessoa;
                 # sem foto aceitável para conferir, não vira amostra dela
-                self.status = (f'Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é '
-                               f'ruim para conferir se é a mesma pessoa. {hint}')
-                return False
+                return self._refuse(f'Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é '
+                                    f'ruim para conferir se é a mesma pessoa. {hint}', name, now)
             if len(good) < MIN_SAMPLES_ENROLL:
                 with_quality = c.with_quality(self.min_quality)
                 why = (f'só {with_quality} de {len(c.samples)} amostras com qualidade' if with_quality < MIN_SAMPLES_ENROLL
                        else f'só {len(good)} amostras com qualidade parecidas entre si')
-                self.status = f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}'
-                log(f'Cadastro de {name} recusado: {why} (qualidade mínima {self.min_quality:.2f})')
-                return False
+                return self._refuse(f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}', name, now)
             existing = self.gallery.by_name(name)
             identity = self.gallery.enroll(good, name, c.night)  # nome que já existe: amostras vão para esse ID
             photo_status = self._store_photo(identity)

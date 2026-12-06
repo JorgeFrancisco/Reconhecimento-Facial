@@ -649,6 +649,6 @@ class Publisher:
                 del self._flush[topic]
                 self.cli.publish(topic, jpeg, retain=False)
 
-    def clear_enroll_name(self) -> None:
-        self.enroll_name = ''
-        self.cli.publish(f'{self.base}/cadastro/nome', '', retain=True)
+    def set_enroll_name(self, name: str) -> None:
+        self.enroll_name = name
+        self.cli.publish(f'{self.base}/cadastro/nome', name, retain=True)

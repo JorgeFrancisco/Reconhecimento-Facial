@@ -107,6 +107,11 @@ cadastrar** e o botão **Cadastrar pessoa**.
   com a melhor foto que houver e o aviso `foto ruim: confira quem é antes de cadastrar`. Se
   ela se parecer com alguém cadastrado, o status começa com `ATENÇÃO, parece Fulana`. A foto
   é trocada sozinha quando aparecer uma aceitável.
+- **Nome sugerido**: se a pessoa nova se parece com alguém cadastrado, o campo **Nome para
+  cadastrar** já vem com o nome dele (só com o campo vazio); se não for, troque antes de
+  cadastrar. Quando a oferta encerra, a sugestão sai do campo.
+- **Cadastro recusado**: o motivo fica 1 minuto no status **Cadastro de rosto** e vai para o
+  log (`Cadastro de Fulana recusado: ...`); a oferta continua aberta.
 - **Só amostras com qualidade entram no cadastro**: a mesma qualidade mínima do aprendizado
   (opção **Qualidade mínima para aprender**, 0,35). Rosto pequeno ou escuro gera amostra com
   ruído, e um cadastro feito só com elas atrairia quadros ruins de outras pessoas. O status

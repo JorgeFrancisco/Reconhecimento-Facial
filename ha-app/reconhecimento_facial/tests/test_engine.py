@@ -456,9 +456,27 @@ class EngineTest(unittest.TestCase):
         enrollment = self.hub.enrollment
         self.assertTrue(enrollment.active)  # a oferta aparece, com o aviso na frente
         self.assertTrue(enrollment.status.startswith('ATENÇÃO, parece Ana'), enrollment.status)
+        self.assertEqual(self.hub.suggested_name(''), 'Ana')  # o nome já vem no campo
         self.assertFalse(self.hub.enroll('Ana'))  # foto ruim: não completa um cadastro bom
+        self.hub.tick()  # a volta seguinte do laço não apaga a recusa
         self.assertIn('Ana já tem cadastro completo', enrollment.status)
         self.assertEqual(len(strong.all_prototypes), before)
+
+    def test_suggested_name_fills_only_an_empty_field_and_leaves_with_the_offer(self):
+        ana = random_person()
+        self.gallery.enroll([sample_of(ana, 0.05) for _ in range(6)], 'Ana')
+        seen_here = with_similarity(ana, 0.37)
+        for _ in range(20):
+            self.step(FakeFace(100, 100), sample_of(seen_here, 0.01))
+            self.hub.tick()
+        self.assertEqual(self.hub.suggested_name('Bia'), None)  # o que foi digitado fica
+        self.hub.enrollment.close('Pronto para cadastrar')
+        self.assertEqual(self.hub.suggested_name('Bia'), None)
+        # campo vazio: recebe a sugestão; quando a oferta encerra, a sugestão sai
+        self.hub.enrollment.name_outbox.append('Ana')
+        self.assertEqual(self.hub.suggested_name(''), 'Ana')
+        self.hub.enrollment.close('Pronto para cadastrar')
+        self.assertEqual(self.hub.suggested_name('Ana'), '')
 
     # ------------------------------------------------ cadastro guiado ---
     def guided_setup(self):

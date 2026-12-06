@@ -38,6 +38,7 @@ class Hub:
             for camera in settings.cameras
         ]
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
+        self._suggested = ''  # nome que a oferta sugeriu no campo (sai quando a oferta encerra)
         for engine in self.engines:
             engine.photo_swap = self.photo_swap
         self.recheck_photos(detector, quality)
@@ -72,8 +73,25 @@ class Hub:
 
         Devolve a mensagem nova do cadastro guiado, se houver (para mostrar ao usuário).
         """
-        self.enrollment.tick(self.enroll_name)
-        return self.guided.tick(time.time() if now is None else now)
+        now = time.time() if now is None else now
+        self.enrollment.tick(self.enroll_name, now)
+        return self.guided.tick(now)
+
+    def suggested_name(self, typed: str) -> str | None:
+        """Novo valor do campo "Nome para cadastrar" pelas sugestões da oferta (None: fica como está).
+
+        A oferta sugere o nome de quem a pessoa nova se parece, só com o campo vazio (não apaga o
+        que foi digitado). Quando a oferta encerra, a sugestão sai do campo se ninguém a trocou.
+        """
+        current, changed = typed, False
+        for name in self.enrollment.take_names():
+            if name and not current.strip():
+                current, changed, self._suggested = name, True, name
+            elif name is None:
+                if self._suggested and current == self._suggested:
+                    current, changed = '', True
+                self._suggested = ''
+        return current if changed else None
 
     def take_light_days(self) -> dict | None:
         """Minutos da referência de luz para guardar, se mudaram desde a última vez (senão None)."""

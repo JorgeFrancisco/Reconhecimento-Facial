@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.8
+
+- Quando a pessoa nova se parece com alguém cadastrado, o campo **Nome para cadastrar** já
+  vem com o nome dele (só se estiver vazio). Se não for, é só trocar. Quando a oferta encerra,
+  a sugestão sai do campo.
+- Cadastro recusado (por exemplo, parecida com quem já tem cadastro completo e com foto ruim
+  para conferir) agora aparece: a mensagem fica no status **Cadastro de rosto** por 1 minuto e
+  vai para o log (`Cadastro de Fulana recusado: ...`). Antes o status da oferta escrevia por
+  cima na volta seguinte e a recusa sumia sem aviso.
+
 ## 1.3.7
 
 - Botão **Cancelar e voltar foto**, como o *Cancelar e descartar* do Juntar amostras: encerra a

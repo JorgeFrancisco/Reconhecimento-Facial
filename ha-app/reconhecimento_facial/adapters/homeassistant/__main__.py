@@ -137,6 +137,9 @@ class HomeAssistantApp:
                 for passage in room.engine.take_passages():
                     room.entities.passage(passage)
             guided = self.hub.tick()
+            name = self.hub.suggested_name(self.pub.enroll_name)
+            if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
+                self.pub.set_enroll_name(name)
             if guided:
                 self.pub.guided_status(guided)  # andamento do cadastro guiado
             self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
@@ -185,7 +188,7 @@ class HomeAssistantApp:
         if pub.enroll_requested:  # botão "Cadastrar pessoa"
             pub.enroll_requested = False
             if self.hub.enroll(pub.enroll_name):
-                pub.clear_enroll_name()
+                pub.set_enroll_name('')
         if pub.rename_requested:  # botão "Renomear ID"
             pub.rename_requested = False
             pub.edit_status(self.hub.rename(pub.selected_id(), pub.edit_name))
