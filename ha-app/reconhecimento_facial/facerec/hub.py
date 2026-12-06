@@ -17,6 +17,7 @@ from .enrollment import Enrollment
 from .gallery import Gallery
 from .guided import Guided
 from .log import log
+from .photo_swap import PhotoSwap
 from .vision.light import LightReference
 from .vision.quality import COVERED, QualityModels
 
@@ -28,6 +29,7 @@ class Hub:
         self.settings, self.gallery = settings, gallery
         self.enrollment = Enrollment(gallery, settings.learn_min_quality)
         self.guided = Guided(gallery)  # cadastro guiado (juntar amostras de um ID já cadastrado)
+        self.photo_swap = PhotoSwap(gallery)  # "Trocar foto do ID" por um tempo
         light_days = light_days or {}
         self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}
         self.engines = [
@@ -109,17 +111,10 @@ class Hub:
         """Cadastra a pessoa nova com o nome. O resultado fica em `enrollment.status`."""
         return self.enrollment.enroll(clean_name(name), self.engines, time.time())
 
-    def reset_photo(self, identity_id: str) -> str:
-        """Botão "Trocar foto do ID": a foto atual fica até chegar uma aceitável, que a troca."""
+    def swap_photo(self, identity_id: str, now: float | None = None) -> str:
+        """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
         identity = self.gallery.get(identity_id) if identity_id else None
-        if identity is None:
-            return 'Escolha um ID na lista antes de trocar a foto'
-        name = self.gallery.display_name(identity)
-        if not self.gallery.has_photo(identity):
-            return f'{name} ainda não tem foto: a primeira aceitável entra sozinha'
-        self.gallery.demote_photo(identity)
-        log(f'Foto de {name} ({identity.id}) será trocada pela próxima aceitável (pedido no painel)')
-        return f'A foto de {name} será trocada pela próxima aceitável (de frente, nítida e com luz)'
+        return self.photo_swap.start(identity, time.time() if now is None else now)
 
     def rename(self, identity_id: str, new_name: str) -> str:
         """Troca o nome de um ID (o ID continua o mesmo). Devolve a mensagem para o usuário."""

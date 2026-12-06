@@ -140,6 +140,10 @@ class HomeAssistantApp:
             if guided:
                 self.pub.guided_status(guided)  # andamento do cadastro guiado
             self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
+            swap = self.hub.photo_swap.tick(time.time())
+            if swap:
+                self.pub.edit_status(swap)  # andamento e resultado do Trocar foto
+            self.pub.photo_left(self.hub.photo_swap.remaining(time.time()))
             self.publish_enrollment()
             for room in self.rooms:
                 self.publish_presence(room)
@@ -187,7 +191,8 @@ class HomeAssistantApp:
             pub.edit_status(self.hub.rename(pub.selected_id(), pub.edit_name))
         if pub.photo_reset_requested:  # botão "Trocar foto do ID"
             pub.photo_reset_requested = False
-            pub.edit_status(self.hub.reset_photo(pub.selected_id()))
+            self.hub.photo_swap.set_duration(pub.photo_seconds)
+            pub.edit_status(self.hub.swap_photo(pub.selected_id()))
         if pub.guided_requested:  # botão "Juntar amostras do ID"
             pub.guided_requested = False
             self.hub.guided.set_duration(pub.guided_seconds)

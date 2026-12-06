@@ -361,6 +361,10 @@ class Gallery:
         self._dirty = True
         return True
 
+    def mark_dirty(self) -> None:
+        self._dirty = True
+        self.save(force=True)
+
     def demote_photo(self, identity: Identity) -> None:
         """Zera a nota da foto: ela continua aparecendo até chegar uma aceitável, que a troca."""
         identity.photo_score = 0.0

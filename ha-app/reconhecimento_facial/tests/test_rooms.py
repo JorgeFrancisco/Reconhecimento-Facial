@@ -13,12 +13,13 @@ class FakeClient:
 
     def __init__(self):
         self.published = []
+        self.subscribed = []
 
     def publish(self, topic, payload=None, retain=False):
         self.published.append((topic, payload))
 
     def subscribe(self, topic):
-        pass
+        self.subscribed.append(topic)
 
 
 def announced(rooms: list[str]) -> list[tuple[str, str]]:
@@ -32,6 +33,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     pub._last_edit = pub._last_guided = pub._last_enroll_status = ''
     pub._new_person, pub.id_options = False, []
     pub.guided_seconds, pub.guided_room, pub._guided_left = 30.0, pub.rooms[0].camera.room, '—'
+    pub.photo_seconds, pub._photo_left = 120.0, '—'
     pub.cli = cli = FakeClient()
     pub._on_connect(cli)
     found = []
@@ -40,7 +42,15 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
             uid = topic.split('/')[2]
             owner = json.loads(payload)['device']['name'] if payload else 'apagada'
             found.append((uid, owner))
+    announced.client = cli
     return found
+
+
+def command_topics(cli) -> set[str]:
+    """Tópicos de comando de tudo que o App anuncia (botões, campos, interruptores)."""
+    return {json.loads(payload)['command_topic'] for topic, payload in cli.published
+            if topic.startswith('homeassistant/') and topic.endswith('/config') and payload
+            and 'command_topic' in json.loads(payload)}
 
 
 def rooms_of(names: list[str]) -> list[str]:
@@ -53,6 +63,13 @@ class SuffixListTest(unittest.TestCase):
         expected = {f'{m.PREFIX}_sala{s}' for s in m.ROOM_SUFFIXES + m.SHARED_SUFFIXES}
         expected |= {f'{m.PREFIX}_escritorio{s}' for s in m.ROOM_SUFFIXES}
         self.assertEqual({uid for uid, _ in announced(['Sala', 'Escritório'])}, expected)
+
+
+    def test_the_app_listens_to_every_command_it_announces(self):
+        # o botão "Trocar foto do ID" saiu na 1.3.3 sem inscrição: apertar não fazia nada
+        announced(['Sala', 'Escritório'])
+        cli = announced.client
+        self.assertEqual(command_topics(cli) - set(cli.subscribed), set())
 
 
 class AcceptedCamerasTest(unittest.TestCase):

@@ -21,6 +21,7 @@ import time
 import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
+from facerec import photo_swap
 from facerec.guided import DURATION, MAX_DURATION, MIN_DURATION
 from facerec.log import log
 
@@ -50,6 +51,7 @@ SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
+    '_trocar_foto_tempo', '_trocar_foto_falta',
 )
 
 
@@ -100,6 +102,14 @@ def guided_payload(msg: str) -> str:
 
 def saved_guided_seconds() -> float:
     return guided_seconds(storage.load_prefs().get('guided_seconds', DURATION))
+
+
+def photo_seconds(value, fallback: float = photo_swap.DURATION) -> float:
+    """Tempo do Trocar foto vindo do HA ou do arquivo, dentro dos limites (inválido: fica o anterior)."""
+    try:
+        return min(max(float(value), photo_swap.MIN_DURATION), photo_swap.MAX_DURATION)
+    except (TypeError, ValueError):
+        return fallback
 
 
 class Room:
@@ -284,12 +294,14 @@ class Publisher:
         self.edit_name = ''  # campo "Novo nome do ID"
         self.rename_requested = False  # botão "Renomear ID" apertado
         self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
+        self._photo_left = '—'  # tempo restante do Trocar foto publicado por último
         self.guided_requested = False  # botão "Juntar amostras do ID" apertado
         self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
         self.guided_stop_requested = False  # botão "Parar e guardar" apertado
         self._guided_left = '—'  # tempo restante publicado por último
         self.guided_seconds = saved_guided_seconds()  # campo "Tempo do Juntar amostras" (salvo em /data)
         prefs = storage.load_prefs()
+        self.photo_seconds = photo_seconds(prefs.get('photo_swap_seconds', photo_swap.DURATION))  # salvo em /data
         rooms = [r.camera.room for r in self.rooms]
         # campo "Câmera do Juntar amostras" (salvo em /data): só essa câmera conta no cadastro guiado
         self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
@@ -376,7 +388,17 @@ class Publisher:
         self._shared(cli, 'button', '_trocar_foto', {
             # a foto atual fica até chegar uma aceitável (ex.: mão na frente do rosto que o App não viu)
             'name': 'Trocar foto do ID', 'command_topic': f'{b}/editar/trocar_foto', 'icon': 'mdi:camera-retake',
-        })
+        }, 'button.reconhecimento_facial_trocar_foto_do_id')
+        self._shared(cli, 'number', '_trocar_foto_tempo', {
+            'name': 'Tempo do Trocar foto', 'command_topic': f'{b}/editar/trocar_foto/tempo/set',
+            'state_topic': f'{b}/editar/trocar_foto/tempo', 'min': photo_swap.MIN_DURATION,
+            'max': photo_swap.MAX_DURATION, 'step': 10, 'unit_of_measurement': 's', 'mode': 'slider',
+            'icon': 'mdi:timer-cog-outline',
+        }, 'number.reconhecimento_facial_tempo_do_trocar_foto')
+        self._shared(cli, 'sensor', '_trocar_foto_falta', {
+            'name': 'Tempo restante do Trocar foto', 'state_topic': f'{b}/editar/trocar_foto/falta',
+            'icon': 'mdi:timer-sand',
+        }, 'sensor.reconhecimento_facial_tempo_restante_trocar_foto')
         self._shared(cli, 'button', '_juntar_amostras', {
             'name': 'Juntar amostras do ID', 'command_topic': f'{b}/editar/juntar', 'icon': 'mdi:account-sync',
         })
@@ -418,7 +440,7 @@ class Publisher:
         self.images_after = time.time() + IMAGES_DELAY
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
-                      'editar/juntar/camera/set', 'editar/id'):
+                      'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
@@ -428,6 +450,8 @@ class Publisher:
         cli.publish(f'{b}/editar/juntar/status', guided_payload(self._last_guided or GUIDED_HINT), retain=True)
         cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
+        cli.publish(f'{b}/editar/trocar_foto/tempo', f'{self.photo_seconds:g}', retain=True)
+        cli.publish(f'{b}/editar/trocar_foto/falta', self._photo_left, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
         cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
         cli.publish(self.availability, 'online', retain=True)
@@ -484,6 +508,13 @@ class Publisher:
             self.rename_requested = True
         elif topic == f'{b}/editar/trocar_foto':
             self.photo_reset_requested = True
+        elif topic == f'{b}/editar/trocar_foto/tempo/set':
+            seconds = photo_seconds(text, self.photo_seconds)
+            if seconds != self.photo_seconds:
+                self.photo_seconds = seconds
+                storage.save_prefs({**storage.load_prefs(), 'photo_swap_seconds': seconds})
+                log(f'Tempo do Trocar foto: {seconds:g} s')
+            cli.publish(f'{b}/editar/trocar_foto/tempo', f'{seconds:g}', retain=True)
         elif topic == f'{b}/editar/juntar':
             self.guided_requested = True
         elif topic == f'{b}/editar/juntar/cancelar':
@@ -537,7 +568,7 @@ class Publisher:
                 self.cli.publish(f'{self.base}/editar/id', '', retain=True)
 
     def edit_status(self, msg: str) -> None:
-        """Resultado do Renomear."""
+        """Resultado do Renomear e do Trocar foto."""
         self._last_edit = msg
         self.cli.publish(f'{self.base}/editar/status', msg, retain=True)
 
@@ -545,6 +576,12 @@ class Publisher:
         """Andamento e resultado do Juntar amostras (cadastro guiado)."""
         self._last_guided = msg
         self.cli.publish(f'{self.base}/editar/juntar/status', guided_payload(msg), retain=True)
+
+    def photo_left(self, text: str) -> None:
+        """Tempo que falta no Trocar foto ('43 s' ou '—'); só publica quando muda."""
+        if text != self._photo_left:
+            self._photo_left = text
+            self.cli.publish(f'{self.base}/editar/trocar_foto/falta', text, retain=True)
 
     def guided_left(self, text: str) -> None:
         """Tempo que falta no Juntar amostras ('43 s' ou '—'); só publica quando muda."""

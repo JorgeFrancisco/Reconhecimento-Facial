@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.4
+
+- O botão **Trocar foto do ID** da 1.3.3 não fazia nada: o App não estava inscrito no tópico
+  dele. Um teste agora confere que o App escuta todo comando que anuncia.
+- A troca de foto passa a ter tempo: **Tempo do Trocar foto** (padrão 120 s, de 10 a 600,
+  guardado em /data) e a contagem em **Tempo restante do Trocar foto**, como no Juntar
+  amostras. Nesse tempo a primeira foto aceitável troca a atual (e uma melhor ainda a troca);
+  sem nenhuma, volta a foto anterior. Andamento e resultado em **Edição de nomes**.
+
 ## 1.3.3
 
 - Botão **Trocar foto do ID** (aba Gerenciamento, com o ID escolhido em **ID para editar**): a

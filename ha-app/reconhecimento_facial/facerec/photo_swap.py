@@ -1,0 +1,98 @@
+"""Trocar foto do ID: por um tempo, a foto da pessoa pode ser trocada por qualquer foto aceitável.
+
+Fora disso, a foto só troca por outra 15% melhor: uma foto ruim com nota alta (ex.: de perto e
+nítida, com a mão na frente do rosto) não sai mais. Durante o tempo, a nota da foto atual vale
+zero, então a primeira foto aceitável entra, e as melhores que vierem depois a trocam de novo.
+Se nenhuma aceitável aparecer, a foto e a nota anteriores voltam.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .gallery import Gallery, Identity
+from .log import log
+from .vision.quality import photo_label
+
+DURATION = 120.0  # s (padrão; o usuário pode mudar entre MIN_DURATION e MAX_DURATION)
+MIN_DURATION, MAX_DURATION = 10.0, 600.0
+
+
+@dataclass
+class _Swap:
+    identity: Identity
+    until: float
+    old_score: float
+
+
+class PhotoSwap:
+    def __init__(self, gallery: Gallery) -> None:
+        self.gallery = gallery
+        self.duration = DURATION
+        self.swap: _Swap | None = None
+        self._last = ''  # última mensagem devolvida (tick só devolve quando muda)
+
+    def set_duration(self, seconds: float) -> None:
+        self.duration = min(max(float(seconds), MIN_DURATION), MAX_DURATION)
+
+    @property
+    def active(self) -> bool:
+        return self.swap is not None
+
+    def start(self, identity: Identity | None, now: float) -> str:
+        if identity is None:
+            return 'Escolha um ID na lista antes de trocar a foto'
+        name = self.gallery.display_name(identity)
+        if not self.gallery.has_photo(identity):
+            return f'{name} ainda não tem foto: a primeira aceitável entra sozinha'
+        if self.swap is not None:
+            if self.swap.identity is identity:
+                self.swap.until = now + self.duration
+                return self._running_text(now)
+            self.finish()  # outro ID: encerra a troca anterior
+        self.swap = _Swap(identity, now + self.duration, identity.photo_score)
+        self.gallery.demote_photo(identity)
+        log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável')
+        self._last = self._running_text(now)
+        return self._last
+
+    def _running_text(self, now: float) -> str:
+        s = self.swap
+        name = self.gallery.display_name(s.identity)
+        if self._swapped(s):
+            return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do tempo, uma melhor ainda a troca'
+        return f'Trocando a foto de {name}: fique de frente para a câmera, perto e com luz'
+
+    def remaining(self, now: float) -> str:
+        """Tempo que falta, de segundo em segundo ('43 s'), ou '—' sem troca de foto."""
+        s = self.swap
+        return f'{max(int(s.until - now + 0.999), 0)} s' if s is not None else '—'
+
+    def tick(self, now: float) -> str | None:
+        """No fim do tempo encerra; antes disso, avisa quando a foto foi trocada. Devolve a mensagem nova."""
+        s = self.swap
+        if s is None:
+            return None
+        msg = self.finish() if now >= s.until else self._running_text(now)
+        if msg == self._last:
+            return None
+        self._last = msg
+        return msg
+
+    @staticmethod
+    def _swapped(s: _Swap) -> bool:
+        """Chegou foto aceitável: durante a troca a nota fica zero até alguma foto ser guardada."""
+        return s.identity.photo_score > 0
+
+    def finish(self) -> str:
+        s, self.swap = self.swap, None
+        name = self.gallery.display_name(s.identity)
+        if self._swapped(s):
+            label = photo_label(s.identity.photo_score)
+            log(f'Foto de {name} trocada (nota {s.identity.photo_score:.0f}, {label})')
+            return f'Foto de {name} trocada (foto {label})'
+        s.identity.photo_score = s.old_score  # nenhuma aceitável: volta a nota da foto anterior
+        self.gallery.mark_dirty()
+        log(f'Trocar foto de {name}: nenhuma foto aceitável no tempo, ficou a anterior')
+        return (f'Nenhuma foto aceitável de {name} em {self.duration:g} s: ficou a anterior. '
+                'Tente de frente para a câmera, perto e com luz')

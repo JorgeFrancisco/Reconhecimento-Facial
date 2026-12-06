@@ -173,13 +173,30 @@ class EngineTest(unittest.TestCase):
         Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
         self.assertEqual(ana.photo_score, 800.0)
 
-    def test_photo_reset_keeps_the_photo_until_an_acceptable_one(self):
+    def test_photo_swap_takes_an_acceptable_photo_within_the_time(self):
         ana, jpeg = self.stored_photo(800.0)
-        self.assertIn('será trocada pela próxima aceitável', self.hub.reset_photo(ana.id))
-        self.assertEqual(self.gallery.photo(ana), jpeg)
+        swap = self.hub.photo_swap
+        self.assertIn('Trocando a foto de Ana', self.hub.swap_photo(ana.id, now=0.0))
+        self.assertEqual(swap.remaining(0.0), '120 s')
+        self.assertEqual(self.gallery.photo(ana), jpeg)  # a atual aparece enquanto isso
         self.assertFalse(self.gallery.save_photo(ana, b'ruim', 50.0))  # abaixo da aceitável: fica a atual
         self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
-        self.assertIn('Escolha um ID', self.hub.reset_photo(''))
+        self.assertIn('Foto de Ana trocada', swap.tick(10.0))
+        self.assertIsNone(swap.tick(11.0))  # mensagem repetida não é publicada de novo
+        self.assertIn('Foto de Ana trocada (foto aceitável)', swap.tick(120.0))
+        self.assertEqual(swap.remaining(121.0), '—')
+        self.assertEqual(ana.photo_score, 200.0)
+
+    def test_photo_swap_without_an_acceptable_photo_keeps_the_old_one(self):
+        ana, jpeg = self.stored_photo(800.0)
+        self.hub.photo_swap.set_duration(30)
+        self.hub.swap_photo(ana.id, now=0.0)
+        self.assertIn('Nenhuma foto aceitável de Ana em 30 s', self.hub.photo_swap.tick(30.0))
+        self.assertEqual((self.gallery.photo(ana), ana.photo_score), (jpeg, 800.0))
+
+    def test_photo_swap_needs_an_id(self):
+        self.assertIn('Escolha um ID', self.hub.swap_photo(''))
+        self.assertFalse(self.hub.photo_swap.active)
 
     def test_poor_photo_is_stored_until_a_better_one_appears(self):
         self.stranger_offer(random_person())
