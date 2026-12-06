@@ -217,6 +217,15 @@ class EngineTest(unittest.TestCase):
         self.assertIsNone(swap.tick(500.0))
         self.assertEqual(self.gallery.photo(ana), b'de-frente')
 
+    def test_photo_swap_can_be_cancelled_bringing_the_old_photo_back(self):
+        ana, jpeg = self.stored_photo(800.0)
+        self.assertEqual(self.hub.cancel_photo_swap(), 'Nenhuma troca de foto em andamento')
+        self.hub.swap_photo(ana.id, now=0.0)
+        self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
+        self.assertIn('voltou para a foto anterior', self.hub.cancel_photo_swap())
+        self.assertEqual((self.gallery.photo(ana), ana.photo_score), (jpeg, 800.0))
+        self.assertFalse(self.hub.photo_swap.active)
+
     def test_photo_swap_needs_an_id(self):
         self.assertIn('Escolha um ID', self.hub.swap_photo(''))
         self.assertFalse(self.hub.photo_swap.active)

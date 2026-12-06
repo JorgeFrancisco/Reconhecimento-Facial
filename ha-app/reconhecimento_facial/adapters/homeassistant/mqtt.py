@@ -53,6 +53,7 @@ SHARED_SUFFIXES = (
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
     '_trocar_foto_tempo', '_trocar_foto_falta', '_trocar_foto_resultado', '_trocar_foto_camera', '_trocar_foto_parar',
+    '_trocar_foto_cancelar',
 )
 
 
@@ -296,6 +297,7 @@ class Publisher:
         self.rename_requested = False  # botão "Renomear ID" apertado
         self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
         self.photo_stop_requested = False  # botão "Parar Trocar foto" apertado
+        self.photo_cancel_requested = False  # botão "Cancelar e voltar foto" apertado
         self._photo_left = '—'  # tempo restante do Trocar foto publicado por último
         self.guided_requested = False  # botão "Juntar amostras do ID" apertado
         self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
@@ -412,6 +414,10 @@ class Publisher:
             # encerra antes do tempo: fica a foto nova, se veio alguma aceitável; senão a anterior
             'name': 'Parar Trocar foto', 'command_topic': f'{b}/editar/trocar_foto/parar', 'icon': 'mdi:stop-circle-outline',
         }, 'button.reconhecimento_facial_parar_trocar_foto')
+        self._shared(cli, 'button', '_trocar_foto_cancelar', {
+            # encerra e volta a foto de antes da troca, mesmo se veio uma nova
+            'name': 'Cancelar e voltar foto', 'command_topic': f'{b}/editar/trocar_foto/cancelar', 'icon': 'mdi:undo',
+        }, 'button.reconhecimento_facial_cancelar_voltar_foto')
         self._shared(cli, 'select', '_trocar_foto_camera', {
             'name': 'Câmera do Trocar foto', 'command_topic': f'{b}/editar/trocar_foto/camera/set',
             'state_topic': f'{b}/editar/trocar_foto/camera', 'options': [r.camera.room for r in self.rooms],
@@ -459,7 +465,8 @@ class Publisher:
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
                       'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
-                      'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar'):
+                      'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
+                      'editar/trocar_foto/cancelar'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
@@ -531,6 +538,8 @@ class Publisher:
             self.photo_reset_requested = True
         elif topic == f'{b}/editar/trocar_foto/parar':
             self.photo_stop_requested = True
+        elif topic == f'{b}/editar/trocar_foto/cancelar':
+            self.photo_cancel_requested = True
         elif topic == f'{b}/editar/trocar_foto/camera/set':
             if text in [r.camera.room for r in self.rooms] and text != self.photo_room:
                 self.photo_room = text

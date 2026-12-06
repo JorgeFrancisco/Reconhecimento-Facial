@@ -168,7 +168,8 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
   600; contagem em **Tempo restante do Trocar foto**), a primeira foto aceitável da pessoa
   (de frente, nítida e com luz) troca a atual, e uma melhor ainda a troca até o fim do tempo.
   Sem nenhuma aceitável no tempo, fica a foto anterior. **Parar Trocar foto** encerra antes do
-  tempo (fica a foto nova, se veio alguma aceitável; senão a anterior). O andamento e o resultado aparecem em
+  tempo (fica a foto nova, se veio alguma aceitável; senão a anterior). **Cancelar e voltar
+  foto** encerra e volta a foto de antes da troca, mesmo se veio uma nova. O andamento e o resultado aparecem em
   **Trocar foto - resultado**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
   mas o App nem sempre percebe a mão.
 - Para apagar IDs: coloque-os na opção **Apagar IDs** (um por linha) e reinicie o App.

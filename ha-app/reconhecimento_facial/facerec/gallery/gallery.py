@@ -361,6 +361,12 @@ class Gallery:
         self._dirty = True
         return True
 
+    def restore_photo(self, identity: Identity, jpeg: bytes, score: float) -> None:
+        """Volta uma foto guardada antes, com a nota dela (sem comparar com a atual)."""
+        self.photos.write(identity.id, jpeg)
+        identity.photo_score = float(score)
+        self.mark_dirty()
+
     def mark_dirty(self) -> None:
         self._dirty = True
         self.save(force=True)

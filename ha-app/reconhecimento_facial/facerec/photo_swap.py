@@ -24,6 +24,7 @@ class _Swap:
     until: float
     old_score: float
     room: str | None  # só a câmera desse cômodo conta (None: qualquer uma)
+    old_photo: bytes | None = None  # foto de antes, para o "Cancelar e voltar foto"
 
 
 class PhotoSwap:
@@ -57,7 +58,7 @@ class PhotoSwap:
                 self._last = self._running_text(now)
                 return self._last
             self.finish()  # outro ID: encerra a troca anterior
-        self.swap = _Swap(identity, now + self.duration, identity.photo_score, room)
+        self.swap = _Swap(identity, now + self.duration, identity.photo_score, room, self.gallery.photo(identity))
         self.gallery.demote_photo(identity)
         where = f' na câmera {room}' if room else ''
         log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável{where}')
@@ -92,6 +93,19 @@ class PhotoSwap:
     def _swapped(s: _Swap) -> bool:
         """Chegou foto aceitável: durante a troca a nota fica zero até alguma foto ser guardada."""
         return s.identity.photo_score > 0
+
+    def cancel(self) -> str:
+        """Botão "Cancelar e voltar foto": encerra agora e volta a foto de antes (mesmo se veio outra)."""
+        s = self.swap
+        if s is None:
+            return 'Nenhuma troca de foto em andamento'
+        self.swap = None
+        name = self.gallery.display_name(s.identity)
+        if s.old_photo is not None:
+            self.gallery.restore_photo(s.identity, s.old_photo, s.old_score)
+        log(f'Trocar foto de {name} cancelado: voltou a foto anterior')
+        self._last = f'Troca cancelada: {name} voltou para a foto anterior'
+        return self._last
 
     def stop(self) -> str:
         """Botão "Parar Trocar foto": encerra agora (fica a foto nova, se veio; senão a anterior)."""

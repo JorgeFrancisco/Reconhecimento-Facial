@@ -120,6 +120,13 @@ class Hub:
             return f'Câmera {room} não existe'
         return self.photo_swap.start(identity, time.time() if now is None else now, room)
 
+    def cancel_photo_swap(self) -> str:
+        """Botão "Cancelar e voltar foto": a foto de antes da troca volta (a lista dos cômodos atualiza)."""
+        msg = self.photo_swap.cancel()
+        for engine in self.engines:
+            engine.photos_version += 1
+        return msg
+
     def rename(self, identity_id: str, new_name: str) -> str:
         """Troca o nome de um ID (o ID continua o mesmo). Devolve a mensagem para o usuário."""
         new_name = clean_name(new_name)

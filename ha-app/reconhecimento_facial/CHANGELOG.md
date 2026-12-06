@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.7
+
+- Botão **Cancelar e voltar foto**, como o *Cancelar e descartar* do Juntar amostras: encerra a
+  troca e volta a foto de antes (com a nota dela), mesmo se já veio uma nova.
+
 ## 1.3.6
 
 - Botão **Parar Trocar foto**, como o do Juntar amostras: encerra antes do tempo. Fica a foto

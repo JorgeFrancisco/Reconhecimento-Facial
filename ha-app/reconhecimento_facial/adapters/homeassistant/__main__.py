@@ -196,6 +196,9 @@ class HomeAssistantApp:
         if pub.photo_stop_requested:  # botão "Parar Trocar foto"
             pub.photo_stop_requested = False
             pub.photo_status(self.hub.photo_swap.stop())
+        if pub.photo_cancel_requested:  # botão "Cancelar e voltar foto"
+            pub.photo_cancel_requested = False
+            pub.photo_status(self.hub.cancel_photo_swap())
         if pub.guided_requested:  # botão "Juntar amostras do ID"
             pub.guided_requested = False
             self.hub.guided.set_duration(pub.guided_seconds)
