@@ -63,10 +63,14 @@ class RoomVideo:
 
     def sync_detail(self) -> None:
         """Com dois streams: abre o principal com movimento, rosto ou alguém no cômodo, e fecha
-        depois de DETAIL_IDLE s sem nada disso (o secundário continua vendo tudo)."""
+        depois de DETAIL_IDLE s sem nada disso (o secundário continua vendo tudo).
+
+        Enquanto o principal não mandou nenhuma imagem, ele fica aberto: sem o tamanho dele, nenhum
+        quadro é analisado (ver step), e o motor nunca veria o movimento ou o rosto que o reabriria.
+        """
         if not self.on or self.detect is None:
             return
-        wanted = self.engine.wants_detail()
+        wanted = self.engine.wants_detail() or self.main_size is None
         if wanted and self.video is None:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
             self.video = Camera(self.camera.source, max_fps=self.fps)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.9
+
+- Câmera com dois streams que estava fora do ar quando o App abriu (por exemplo, trocou de IP)
+  não fica mais parada depois que volta: o stream principal fica aberto até mandar a primeira
+  imagem. Antes ele fechava sem ter recebido nada, e sem o tamanho dele o cômodo não analisava
+  nenhum quadro (`quadros=0`), então não via o movimento nem o rosto que o reabriria. Só
+  destravava com o sensor de movimento da câmera ou reiniciando o App.
+
 ## 1.3.8
 
 - Quando a pessoa nova se parece com alguém cadastrado, o campo **Nome para cadastrar** já
