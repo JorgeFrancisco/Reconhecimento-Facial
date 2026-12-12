@@ -176,6 +176,30 @@ class DualEngineTest(unittest.TestCase):
             self.step(main=(700, 340, 205))
         self.assertEqual(self.engine.stats['followed'], 4)
 
+    def synced_miss(self, confidence=0.95):
+        self.now += 0.25
+        self.detector.faces = [FakeFace(320, 160, 64, confidence=confidence)]
+        self.refiner.face_in_main = None  # o principal manda imagem, mas sem o rosto (leitor travado)
+        return self.engine.process(SUB, self.now, detail=MAIN, detail_synced=True)
+
+    def test_main_stream_that_never_shows_the_face_is_flagged_as_stuck(self):
+        for _ in range(130):  # 32 s com o rosto nítido no secundário e nunca no recorte
+            self.synced_miss()
+        self.assertIn('quadros seguidos', self.engine.detail_stuck(self.now))
+        self.engine.forget_detail_misses()  # reaberto: recomeça a contagem
+        self.assertIsNone(self.engine.detail_stuck(self.now))
+
+    def test_crop_hit_in_between_means_the_main_stream_is_fine(self):
+        for i in range(130):  # a pessoa se mexendo: o recorte erra muito, mas acerta de vez em quando
+            self.step() if i % 20 == 0 else self.synced_miss()
+        self.assertIsNone(self.engine.detail_stuck(self.now))
+
+    def test_weak_or_out_of_sync_faces_do_not_count_as_stuck(self):
+        for _ in range(130):
+            self.synced_miss(confidence=0.75)  # rosto fraco no secundário: pode não ser rosto
+            self.miss()  # principal fora de sincronia: o recorte pode errar de verdade
+        self.assertIsNone(self.engine.detail_stuck(self.now))
+
     def test_minute_report_shows_the_sync(self):
         self.step(synced=False)
         report = self.engine.stats_report(self.engine._stats_since + 61)
@@ -191,12 +215,34 @@ class MainStreamTest(unittest.TestCase):
         from facerec.room import RoomVideo
         self.engine = mock.Mock()
         self.engine.wants_detail.return_value = False  # nada se mexendo, ninguém no cômodo
+        self.engine.detail_stuck.return_value = None  # principal entregando imagem boa
         camera = mock.Mock(detect_source='rtsp://sub', source='rtsp://main', of_room='do Escritório')
         self.room = RoomVideo(camera, self.engine, fps=4)
         self.room.on, self.room.detect = True, mock.Mock()
-        mock.patch('facerec.room.Camera').start()  # sem abrir ffmpeg de verdade
+        mock.patch('facerec.room.Camera', side_effect=lambda *a, **k: mock.Mock()).start()  # sem ffmpeg
         mock.patch('facerec.room.log').start()
         self.addCleanup(mock.patch.stopall)
+
+    def test_stuck_main_stream_is_reopened(self):
+        from facerec import room as room_module
+        self.room.main_size = (1080, 1920)
+        old = self.room.video = room_module.Camera('rtsp://main')
+        self.engine.detail_stuck.return_value = 'o recorte não achou o rosto em 120 quadros seguidos'
+        self.room.sync_detail()
+        old.stop.assert_called_once()
+        self.assertIsNotNone(self.room.video)
+        self.assertIsNot(self.room.video, old)
+        self.engine.forget_detail_misses.assert_called()
+
+    def test_healthy_main_stream_is_left_alone(self):
+        from facerec import room as room_module
+        self.room.main_size = (1080, 1920)
+        self.engine.wants_detail.return_value = True
+        video = self.room.video = room_module.Camera('rtsp://main')
+        self.engine.detail_stuck.return_value = None
+        self.room.sync_detail()
+        self.assertIs(self.room.video, video)
+        video.stop.assert_not_called()
 
     def test_main_stream_stays_open_until_it_sends_an_image(self):
         # o principal nunca chegou (câmera fora do ar quando o App abriu): sem o tamanho dele o

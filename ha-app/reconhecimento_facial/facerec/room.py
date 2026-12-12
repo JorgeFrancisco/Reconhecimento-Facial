@@ -5,6 +5,8 @@ Com um stream só, o vídeo (`source`) faz tudo. Com dois (`detect_source`):
   luz e dá o quadrado do vídeo;
 - o principal só abre quando precisa (movimento, rosto, alguém no cômodo, cadastro) e fecha
   depois de DETAIL_IDLE s sem nada disso; com ele aberto, o reconhecimento usa o recorte dele.
+  Se o recorte dele para de achar o rosto que o secundário vê com folga (ver STUCK_DETAIL_AFTER),
+  o leitor dele travou e é reaberto.
 """
 
 from __future__ import annotations
@@ -70,10 +72,18 @@ class RoomVideo:
         """
         if not self.on or self.detect is None:
             return
+        stuck = self.engine.detail_stuck() if self.video is not None else None
+        if stuck:  # imagem inútil chegando no ritmo: só reabrir o leitor resolve
+            log(f'Reconhecimento {self.camera.of_room}: reabrindo o stream principal ({stuck})')
+            self.video.stop()
+            self.video = Camera(self.camera.source, max_fps=self.fps)
+            self.engine.forget_detail_misses()
+            return
         wanted = self.engine.wants_detail() or self.main_size is None
         if wanted and self.video is None:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
             self.video = Camera(self.camera.source, max_fps=self.fps)
+            self.engine.forget_detail_misses()
         elif not wanted and self.video is not None:
             log(f'Reconhecimento {self.camera.of_room}: stream principal fechado '
                 f'({DETAIL_IDLE / 60:.0f} min sem movimento e ninguém no cômodo)')

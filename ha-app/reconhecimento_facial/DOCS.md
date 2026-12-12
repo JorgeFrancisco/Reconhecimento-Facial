@@ -37,7 +37,8 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   principal, acha o rosto de novo só num recorte em volta dela e reconhece com o detalhe dos 3 MP.
   O quadrado do painel sai do secundário e anda junto com o vídeo. Se o principal ficar para trás
   (rede da câmera), o rosto espera a próxima imagem em sincronia para ser reconhecido; o log de
-  minuto mostra `sem_sincronia=` e `recorte_sem_rosto=`.
+  minuto mostra `sem_sincronia=` e `recorte_sem_rosto=`. Se o recorte do principal
+  passa 30 s sem achar o rosto que o secundário vê com folga, o App reabre o principal (fica no log).
 
   O principal **só fica aberto quando precisa**: abre com movimento (sensor da câmera ou o
   detector do App), com um rosto visto, com alguém no cômodo ou durante cadastro e Juntar

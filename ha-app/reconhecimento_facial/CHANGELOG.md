@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.10
+
+- Câmera com dois streams cujo stream principal trava ao abrir volta a reconhecer sozinha. Se o
+  recorte do principal não acha, por 30 s seguidos (pelo menos 40 quadros em sincronia e nenhum
+  acerto), o rosto que o secundário vê com confiança alta, o App reabre o principal e registra no
+  log `reabrindo o stream principal (...)`. Antes, o leitor podia ficar entregando imagens no
+  ritmo certo mas sem servir (velhas ou estragadas): a sincronia e o vigia de quadros não
+  percebiam, o log mostrava `recorte_sem_rosto` igual a `detecções` e ninguém era reconhecido
+  até reiniciar o App.
+
 ## 1.3.9
 
 - Câmera com dois streams que estava fora do ar quando o App abriu (por exemplo, trocou de IP)

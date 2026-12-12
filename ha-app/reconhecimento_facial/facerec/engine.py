@@ -50,6 +50,14 @@ QUIET_AFTER = 5.0  # s com o sensor de movimento da câmera desligado (e nada me
 # com dois streams, o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no
 # cômodo (e reabre no primeiro movimento ou rosto visto no secundário, que fica sempre aberto)
 DETAIL_IDLE = 120.0
+# Principal entregando imagem inútil (o leitor dele travou ao abrir: imagem velha ou estragada, mas
+# chegando no ritmo, então a sincronia e o vigia de quadros não percebem): o recorte não acha por
+# STUCK_DETAIL_AFTER s, em pelo menos STUCK_DETAIL_MISSES quadros em sincronia e nenhum acerto, o
+# rosto que o secundário vê com confiança >= STUCK_DETAIL_CONFIDENCE. Aí o cômodo reabre o principal.
+# Com o principal bom, a pessoa se mexendo faz o recorte errar de vez em quando, nunca 30 s seguidos.
+STUCK_DETAIL_AFTER = 30.0
+STUCK_DETAIL_MISSES = 40
+STUCK_DETAIL_CONFIDENCE = 0.9
 LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do cômodo mudar (ignora oscilações)
 
 
@@ -101,6 +109,7 @@ class Engine:
         self._camera_quiet_since = 0.0
         self.follow_misses: Counter = Counter()  # por que o rosto não foi só acompanhado (log de minuto)
         self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
+        self._detail_misses, self._detail_miss_since = 0, None  # recorte sem rosto seguidos (ver detail_stuck)
         self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
         self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
         self.light: str | None = None  # luz do cômodo para o HA (só muda depois de LIGHT_STABLE s igual)
@@ -259,6 +268,12 @@ class Engine:
                     # (refine_face só aceita o rosto que cobre a caixa do secundário)
                     self.stats['unsynced'] += 1
                 refined = refine_face(detail, face, self.refiner) if self.refiner is not None else None
+                if refined is not None:
+                    self.forget_detail_misses()
+                elif detail_synced and face.confidence >= STUCK_DETAIL_CONFIDENCE:
+                    if self._detail_miss_since is None:
+                        self._detail_miss_since = now
+                    self._detail_misses += 1
                 if refined is None:  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
                     self.stats['refine_miss'] += 1
                     marks.append(face)
@@ -321,6 +336,20 @@ class Engine:
                 or self.enrollment.candidate is not None or self._guided_here()):
             self._detail_wanted_at = now
         return now - self._detail_wanted_at < DETAIL_IDLE
+
+    def detail_stuck(self, now: float | None = None) -> str | None:
+        """Com dois streams: o principal parece travado (ver STUCK_DETAIL_AFTER)? Diz o porquê."""
+        if self._detail_miss_since is None or self._detail_misses < STUCK_DETAIL_MISSES:
+            return None
+        now = time.time() if now is None else now
+        if now - self._detail_miss_since < STUCK_DETAIL_AFTER:
+            return None
+        return (f'o recorte não achou o rosto em {self._detail_misses} quadros seguidos '
+                f'({now - self._detail_miss_since:.0f} s), com o rosto nítido no secundário')
+
+    def forget_detail_misses(self) -> None:
+        """O recorte achou o rosto, ou o principal foi (re)aberto: recomeça a contagem."""
+        self._detail_misses, self._detail_miss_since = 0, None
 
     def _quiet(self, now: float) -> bool:
         """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto."""
