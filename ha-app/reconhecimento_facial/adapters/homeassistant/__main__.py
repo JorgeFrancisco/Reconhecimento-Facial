@@ -225,7 +225,8 @@ class HomeAssistantApp:
             return
         result, (height, width) = step
         if result.detected:
-            room.engine.presence.extend(room.health.worked(time.monotonic()), time.time())
+            blind = room.health.worked(time.monotonic()) - room.unseen  # o que o quadro já descontou não conta de novo
+            room.engine.presence.extend(max(0.0, blind), time.time())
         if result.detected and room.entities.marks_on:  # quadrados no vídeo do painel
             room.entities.marks(face_boxes(result.marks, width, height))
 
@@ -307,16 +308,15 @@ class HomeAssistantApp:
             presence = PresenceState([], [], ANALYSIS_ERROR, ANALYSIS_ERROR)
             entities.marks([])  # os quadrados da última análise boa não valem mais
         else:
-            presence = engine.presence.update(time.time())
+            presence = room.presence_state()
         entities.countdown(presence.countdown)
-        people = tuple(presence.known) + tuple(presence.unknown)
         off = not room.on
         connected = not off and room.connected
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
             entities.light(light)
         entities.state(
-            'Desligado' if off else presence.text if connected or people else 'Sem câmera',
+            'Desligado' if off else presence.text,
             {
                 'reconhecimento_ligado': not off,
                 'pessoas': presence.known,
@@ -337,7 +337,7 @@ class HomeAssistantApp:
         rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error,
+            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
@@ -412,6 +412,8 @@ class HomeAssistantApp:
             return 'Reconhecimento desligado'
         if room.error:
             return ANALYSIS_ERROR
+        if not room.connected:
+            return 'Sem câmera'
         if room.entities.mesh_on:
             return 'Nenhum rosto na imagem'
         if presence.known or presence.unknown:

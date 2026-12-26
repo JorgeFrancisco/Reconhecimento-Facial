@@ -44,8 +44,12 @@ class Presence:
             self.seen[new] = self.seen.pop(old)
 
     def extend(self, seconds: float, now: float) -> None:
-        """Tempo sem conseguir ver o cômodo (análise com erro) não conta como ausência."""
+        """Tempo sem conseguir ver o cômodo (análise com erro, câmera sem imagem) não conta como ausência."""
         self.seen = {name: min(seen + seconds, now) for name, seen in self.seen.items()}
+
+    def expired(self, now: float) -> bool:
+        """Ninguém foi visto dentro do tempo da presença (sem tirar ninguém)."""
+        return all(now - seen >= self.timeout for seen in self.seen.values())
 
     def update(self, now: float) -> PresenceState:
         """Tira quem passou do tempo e devolve o estado atual."""

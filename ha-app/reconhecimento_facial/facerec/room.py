@@ -19,10 +19,12 @@ import numpy as np
 
 from .engine import DETAIL_IDLE, FrameResult
 from .log import log
+from .presence import PresenceState
 from .vision.camera import Camera, process_cpu_seconds
 from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
 MAIN_MISSING = 15.0  # s com o principal aberto e sem imagem até contar como câmera desconectada
+FRAME_GAP = 2.0  # s entre imagens que ainda é o ritmo normal; mais que isso, o App ficou sem ver o cômodo
 IN_VIEW = 1.5  # s desde o último quadro com o rosto para contar como "na imagem agora"
 
 
@@ -37,6 +39,11 @@ class RoomVideo:
         self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
         self.main_at = 0.0  # última imagem do principal, ou quando ele foi aberto (relógio monotônico)
         self.last_seq = 0
+        # tempo sem imagem não é ausência (ver presence_state); tudo no relógio monotônico
+        self.seen_at = 0.0  # último quadro novo que deu para analisar por inteiro
+        self.unseen = 0.0  # quanto tempo sem ver o cômodo o último quadro encerrou (0: ritmo normal)
+        self.main_image: tuple | None = None  # leitor e número da última imagem nova do principal
+        self.main_new_at = 0.0  # quando ela chegou, ou quando o principal foi aberto
         # imagem e rostos do mesmo momento, para a lista e a malha (ver live_faces)
         self.frame: np.ndarray | None = None
         self.faces: list = []
@@ -66,7 +73,7 @@ class RoomVideo:
 
     def open(self) -> None:
         log(f'Reconhecimento {self.camera.of_room}: abrindo o vídeo')
-        self.on, self.last_seq = True, 0
+        self.on, self.last_seq, self.seen_at = True, 0, time.monotonic()
         if self.camera.detect_source:
             self.detect = Camera(self.camera.detect_source, max_fps=self.fps)
         else:
@@ -101,7 +108,7 @@ class RoomVideo:
         if wanted and self.video is None:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
             self.video = Camera(self.camera.source, max_fps=self.fps)
-            self.main_at = time.monotonic()
+            self.main_at = self.main_new_at = time.monotonic()
             self.engine.forget_detail_misses()
         elif not wanted and self.video is not None:
             log(f'Reconhecimento {self.camera.of_room}: stream principal fechado '
@@ -124,6 +131,33 @@ class RoomVideo:
             return False
         return pacing.wait(self.last_seq, timeout)[0] is not None
 
+    # --------------------------------------------------------- presença ---
+    def presence_state(self) -> PresenceState:
+        """Quem está no cômodo. Só um quadro novo pode dizer que alguém saiu: entre um e outro, a
+        presença e a contagem ficam paradas no momento do último.
+
+        Sem câmera, quem estava no cômodo continua por até o tempo da presença e então dá lugar a
+        "Sem câmera", mas não é esquecido: quando a imagem volta, o tempo que faltava continua.
+        """
+        presence, now = self.engine.presence, time.time()
+        if not self.on:
+            return presence.update(now)
+        if not self.connected and presence.expired(now):
+            return PresenceState([], [], 'Sem câmera', '—')
+        return presence.update(now - max(0.0, time.monotonic() - self.seen_at))
+
+    def _room_seen(self) -> None:
+        """Um quadro novo foi analisado: o tempo sem imagem antes dele não conta como ausência."""
+        seen, self.unseen = time.monotonic(), 0.0
+        if self.detect is not None and self.video is not None:
+            seen = self.main_new_at  # sem imagem nova do principal, um rosto não seria reconhecido
+        if seen <= self.seen_at:
+            return
+        if seen - self.seen_at > max(FRAME_GAP, 2 / (self.fps - 1)):  # no menor fps das opções, 2 s é o normal
+            self.unseen = seen - self.seen_at
+            self.engine.presence.extend(self.unseen, time.time())
+        self.seen_at = seen
+
     # ----------------------------------------------------------- quadro ---
     def step(self) -> tuple[FrameResult, tuple[int, int]] | None:
         """Analisa o quadro novo, se houver: (resultado, altura e largura das coordenadas dos rostos)."""
@@ -133,7 +167,11 @@ class RoomVideo:
         detail, synced, size = None, True, None
         if self.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
             frame, seq = pacing.read()
-            if self.video is not None and (detail := self.video.read()[0]) is not None:
+            if self.video is not None:
+                detail, main_seq = self.video.read()
+                if detail is not None and self.main_image != (self.video, main_seq):
+                    self.main_image, self.main_new_at = (self.video, main_seq), time.monotonic()
+            if self.video is not None and detail is not None:
                 self.main_size, self.main_at = detail.shape[:2], time.monotonic()
                 synced = abs(pacing.frame_time - self.video.frame_time) <= SYNC_TOLERANCE
             size = self.main_size
@@ -147,6 +185,7 @@ class RoomVideo:
         if self.mirror and self.detect is None:
             frame = cv2.flip(frame, 1)
         result = self.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
+        self._room_seen()
         if result.detected:
             self.frame, self.faces = self.live_faces(frame, detail, synced, size, result.faces)
             self.faces_at = time.monotonic()

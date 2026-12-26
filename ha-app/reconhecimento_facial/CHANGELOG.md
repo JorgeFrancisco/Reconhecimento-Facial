@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.15
+
+- Falta de imagem não conta mais como ausência. Com o vídeo congelado, ou logo depois de a câmera cair e
+  voltar, o sensor **Quem está** podia mostrar "Ninguém" com gente no cômodo, só porque o rosto não
+  aparecia antes da falha. Agora só um quadro novo pode dizer que alguém saiu: o tempo sem imagem é
+  descontado da presença e a contagem regressiva para junto. Vale com um ou dois streams, inclusive
+  quando só o principal fica sem imagem.
+- Câmera que cai: quem estava no cômodo continua por até o tempo da presença, e então aparece
+  **Sem câmera**, como antes. Quando a imagem volta, essas pessoas voltam ao sensor e saem depois do
+  tempo que faltava, se não forem vistas.
+- Com a câmera fora do ar, a lista mostra "Sem câmera", não mais que o cômodo está vazio.
+
 ## 1.3.14
 
 - Análise que falha sempre não vira mais cômodo vazio. Se o reconhecimento de uma câmera desse erro em

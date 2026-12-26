@@ -93,6 +93,8 @@ automação não confundir isso com cômodo vazio:
 
 - **Sem câmera**: o vídeo caiu (o atributo `camera_conectada` fica `false`). Com dois streams, também
   quando o principal ainda não mandou nenhuma imagem ou está aberto há 15 s sem mandar.
+  O tempo sem imagem não conta como ausência: quando ela volta, quem estava no cômodo reaparece e só
+  sai depois do tempo de presença que faltava, se não for visto.
 - **Erro na análise**: o vídeo chega, mas a análise falha há 3 s ou mais. O atributo `erro` diz o
   motivo, a contagem e a luz do cômodo mostram o mesmo texto e a lista fica vazia, com o aviso. Os
   outros cômodos seguem normais, e o log do App tem o erro completo.

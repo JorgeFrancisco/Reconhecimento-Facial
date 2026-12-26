@@ -386,7 +386,7 @@ class DesktopApp:
             overlay.title(mesh_panel, f'Malha facial ({overlay.MESH_MODES[self.mesh_mode]})')
             panels.append(mesh_panel)
         engine, hub = self.engine, self.hub
-        presence = engine.presence.update(time.time())
+        presence = self.room.presence_state()
         message = self.message if time.time() < self.message_until else ''
         active = {'video': self.show_video, 'face': self.show_face, 'mesh': self.show_mesh,
                   'covered': self.show_covered, **self.lab.enabled}
