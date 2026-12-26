@@ -22,6 +22,7 @@ from .log import log
 from .vision.camera import Camera, process_cpu_seconds
 from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
+MAIN_MISSING = 15.0  # s com o principal aberto e sem imagem até contar como câmera desconectada
 IN_VIEW = 1.5  # s desde o último quadro com o rosto para contar como "na imagem agora"
 
 
@@ -34,6 +35,7 @@ class RoomVideo:
         self.detect: Camera | None = None  # secundário (opção detect_source), sempre aberto
         self.on = False  # reconhecimento do cômodo ligado
         self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
+        self.main_at = 0.0  # última imagem do principal, ou quando ele foi aberto (relógio monotônico)
         self.last_seq = 0
         # imagem e rostos do mesmo momento, para a lista e a malha (ver live_faces)
         self.frame: np.ndarray | None = None
@@ -52,7 +54,15 @@ class RoomVideo:
 
     @property
     def connected(self) -> bool:
-        return self.pacing is not None and self.pacing.connected
+        return self.pacing is not None and self.pacing.connected and not self._main_missing()
+
+    def _main_missing(self) -> bool:
+        """Dois streams: o secundário acha os rostos, mas sem o principal ninguém é reconhecido (e,
+        antes da primeira imagem dele, nada é analisado): o cômodo parecia vazio com gente nele.
+        Fechado para economizar não conta: ele reabre no primeiro movimento."""
+        if self.detect is None:
+            return False
+        return self.main_size is None or (self.video is not None and time.monotonic() - self.main_at >= MAIN_MISSING)
 
     def open(self) -> None:
         log(f'Reconhecimento {self.camera.of_room}: abrindo o vídeo')
@@ -91,6 +101,7 @@ class RoomVideo:
         if wanted and self.video is None:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
             self.video = Camera(self.camera.source, max_fps=self.fps)
+            self.main_at = time.monotonic()
             self.engine.forget_detail_misses()
         elif not wanted and self.video is not None:
             log(f'Reconhecimento {self.camera.of_room}: stream principal fechado '
@@ -123,7 +134,7 @@ class RoomVideo:
         if self.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
             frame, seq = pacing.read()
             if self.video is not None and (detail := self.video.read()[0]) is not None:
-                self.main_size = detail.shape[:2]
+                self.main_size, self.main_at = detail.shape[:2], time.monotonic()
                 synced = abs(pacing.frame_time - self.video.frame_time) <= SYNC_TOLERANCE
             size = self.main_size
             if size is None:  # o principal ainda não chegou nenhuma vez: as caixas precisam da escala dele
