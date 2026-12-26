@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.14
+
+- Análise que falha sempre não vira mais cômodo vazio. Se o reconhecimento de uma câmera desse erro em
+  toda imagem, a presença acabava e o sensor **Quem está** mostrava "Ninguém", com a câmera conectada:
+  uma automação podia apagar a luz com gente no cômodo. Agora, depois de 3 s de falha, ele mostra
+  **Erro na análise**, o atributo novo `erro` diz o motivo e a contagem, a luz e a lista mostram o
+  mesmo. Uma falha isolada não muda nada, as outras câmeras seguem normais e o estado volta sozinho,
+  sem contar como ausência o tempo em que o App não conseguiu ver o cômodo.
+- Se uma automação sua compara o sensor com "Ninguém" pelo contrário ("diferente de Ninguém" = tem
+  gente), lembre que "Erro na análise", como "Sem câmera" e "Desligado", também é diferente.
+- Documentação: o App não detecta rosto falso (foto ou tela na frente da câmera). Não use o
+  reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.
+- As bibliotecas passam a ter versão exata, as mesmas no App, no computador e nos testes.
+- Os tipos do núcleo são conferidos a cada envio (mypy). Isso não muda o funcionamento.
+
 ## 1.3.13
 
 - Nada muda no funcionamento do App: é uma arrumação do código. As funções grandes foram divididas e o
