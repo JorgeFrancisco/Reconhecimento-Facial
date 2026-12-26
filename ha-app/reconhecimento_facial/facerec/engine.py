@@ -19,6 +19,7 @@ from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .guided import Guided
 from .log import log
 from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, RECOGNIZED, UNCERTAIN, light_text, summarize
+from .pace import DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
@@ -32,7 +33,6 @@ SINGLE_PERSON_EXTRA = 0.08  # com uma pessoa só na galeria, exige mais semelhan
 LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não vira pessoa nova
 NAME_INHERITANCE = 10.0  # s que um rosto acompanhado mantém o nome reconhecido em quadros ruins
 LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
-ACTIVE_AFTER_TRIGGER = 6.0  # s no modo rápido depois de movimento ou de um rosto
 MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
 MIN_ENROLL_CONFIDENCE = 0.8
@@ -45,8 +45,6 @@ IGNORE_AFTER_FRAMES = 20
 IGNORE_MAX_SIM = 0.30
 IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
 IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
-STEADY_AFTER_MOTION = 2.0  # s sem movimento até a detecção entrar no ritmo calmo
-QUIET_AFTER = 5.0  # s com o sensor de movimento da câmera desligado (e nada mexendo) até economizar
 # com dois streams, o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no
 # cômodo (e reabre no primeiro movimento ou rosto visto no secundário, que fica sempre aberto)
 DETAIL_IDLE = 120.0
@@ -113,6 +111,9 @@ class Engine:
     light = _PartField('room_light', 'current')  # luz do cômodo para o HA
     night = _PartField('room_light', 'night')
     light_reference = _PartField('room_light', 'reference')
+    _active_until = _PartField('pace', 'active_until')
+    _last_detection = _PartField('pace', 'last_detection')
+    _quiet = _PartField('pace', 'quiet')
 
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
                  quality: QualityModels, enrollment: Enrollment, guided: Guided,
@@ -127,13 +128,8 @@ class Engine:
         self.motion = MotionGate(settings.motion_sensitivity)
         self.photos_version = 0  # muda quando a foto de alguém deste cômodo muda
         self.photo_swap: PhotoSwap | None = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
-        self._active_until = 0.0
-        self._last_detection = 0.0
+        self.pace = DetectionPace(settings)
         self._last_frame = 0.0
-        self._moved_at = 0.0
-        # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
-        self.camera_motion: bool | None = None
-        self._camera_quiet_since = 0.0
         self.follow_misses: Counter = Counter()  # por que o rosto não foi só acompanhado (log de minuto)
         self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
         self._detail_misses = 0  # recorte sem rosto seguidos (ver detail_stuck)
@@ -226,12 +222,12 @@ class Engine:
         moved, exposure_stable = self.motion.update(frame, now)
         self._measure_light(frame, now)
         if moved:
-            self._moved_at = now
-            self._active_until = now + ACTIVE_AFTER_TRIGGER  # alguém pode estar passando
+            self.pace.moved(now)  # alguém pode estar passando
 
-        detected = now - self._last_detection >= self._detection_interval(now)
-        if detected:
-            self._last_detection = now
+        occupied = bool(self.presence) or self.enrollment.candidate is not None
+        detected = self.pace.due(now, occupied, self._everyone_known(now))
+        if self.pace.saving:
+            self.stats['quiet_frames'] += 1
         faces = self._detect(frame, detail_size if dual else None) if detected else []
 
         for track in self.tracker.begin_frame(now):
@@ -250,7 +246,7 @@ class Engine:
                 views.append(view)
         self.stats['ignored'] += ignored
         if len(faces) > ignored:
-            self._active_until = now + ACTIVE_AFTER_TRIGGER  # qualquer rosto, mesmo fraco, menos os ignorados
+            self.pace.speed_up(now)  # qualquer rosto, mesmo fraco, menos os ignorados
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
@@ -266,16 +262,6 @@ class Engine:
         if not light.infrared:  # o infravermelho tem outro brilho: não entra na referência de dia
             self.stats['color_frames'] += 1
             self.stats['color_bright_part'] += light.bright
-
-    def _detection_interval(self, now: float) -> float:
-        """Ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos na
-        imagem já reconhecidos e nada se mexendo, a cada `steady_interval` s."""
-        if now < self._active_until or bool(self.presence) or self.enrollment.candidate is not None:
-            return self.settings.steady_interval if self._steady(now) else 0.0
-        if self._quiet(now):  # a câmera também não vê movimento: procura menos
-            self.stats['quiet_frames'] += 1
-            return self.settings.quiet_interval
-        return self.settings.idle_interval
 
     def _detect(self, frame: np.ndarray, detail_size: tuple[int, int] | None) -> list:
         """Rostos do quadro; com dois streams (`detail_size`), já nas coordenadas do principal."""
@@ -341,7 +327,7 @@ class Engine:
         """
         log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
         self.pause()
-        self._last_detection = self._active_until = self._moved_at = self._camera_quiet_since = 0.0
+        self.pace.restart()
         self._detail_wanted_at = now
         self.room_light.restart(now)
         self._ignored_spots = []
@@ -350,26 +336,15 @@ class Engine:
         self._reset_stats(now)
 
     def set_camera_motion(self, moving: bool | None, now: float | None = None) -> None:
-        """Sensor de movimento da câmera (do HA): ligou acelera na hora; desligado permite economizar.
-
-        O detector do próprio App continua valendo: basta um dos dois ver movimento para acelerar.
-        Só o instante em que o sensor liga conta como movimento (com alguém parado na frente da
-        câmera ele fica ligando e desligando, e isso não pode impedir o ritmo calmo).
-        """
-        now = time.time() if now is None else now
-        if moving and self.camera_motion is not True:
-            self._moved_at = now
-            self._active_until = now + ACTIVE_AFTER_TRIGGER
+        """Sensor de movimento da câmera (do HA): ligou acelera na hora; desligado permite economizar."""
+        if self.pace.camera_sensor(moving, time.time() if now is None else now):
             self.stats['camera_motion'] += 1
-        if moving is False and self.camera_motion is not False:
-            self._camera_quiet_since = now
-        self.camera_motion = moving
 
     def wants_detail(self, now: float | None = None) -> bool:
         """Com dois streams: o principal deve ficar aberto (movimento, rosto, alguém no cômodo,
         cadastro) agora ou há menos de DETAIL_IDLE s."""
         now = time.time() if now is None else now
-        if (now < self._active_until or self.camera_motion is True or bool(self.presence)
+        if (self.pace.active(now) or self.pace.camera_motion is True or bool(self.presence)
                 or self.enrollment.candidate is not None or self._guided_here()):
             self._detail_wanted_at = now
         return now - self._detail_wanted_at < DETAIL_IDLE
@@ -388,15 +363,8 @@ class Engine:
         """O recorte achou o rosto, ou o principal foi (re)aberto: recomeça a contagem."""
         self._detail_misses, self._detail_miss_since = 0, None
 
-    def _quiet(self, now: float) -> bool:
-        """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto."""
-        return (self.camera_motion is False and now - self._camera_quiet_since >= QUIET_AFTER
-                and now - self._moved_at >= QUIET_AFTER)
-
-    def _steady(self, now: float) -> bool:
-        """Ritmo calmo: nada se mexendo e todo rosto à vista já reconhecido (ou ignorado)."""
-        if self.settings.steady_interval <= 0 or now - self._moved_at < STEADY_AFTER_MOTION:
-            return False
+    def _everyone_known(self, now: float) -> bool:
+        """Todo rosto à vista já reconhecido (ou ignorado): com nada se mexendo, vale o ritmo calmo."""
         if self._guided_here():
             return False
         # com uma pessoa nova à vista, a trilha dela não está confirmada e o ritmo calmo não vale
