@@ -43,6 +43,9 @@ facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
   hub.py                 junta as câmeras: galeria e cadastro comuns, comandos (cadastrar, renomear)
   room.py                vídeos de um cômodo (um ou dois streams) e resumo de minuto, iguais no HA e no computador
   engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
+  room_light.py          luz do cômodo e em que conjunto cada amostra fica
+  pace.py                ritmo da detecção (rápido com movimento, devagar com o cômodo parado)
+  detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
   tracking.py            acompanha cada rosto entre quadros
   enrollment.py          pessoa nova, oferta de cadastro e visitantes
   presence.py            quem está no cômodo

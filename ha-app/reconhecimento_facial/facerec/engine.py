@@ -1,4 +1,7 @@
-"""Motor do reconhecimento de UMA câmera: recebe quadros, mantém trilhas, presença e movimento.
+"""Motor do reconhecimento de UMA câmera: recebe quadros, mantém trilhas e presença, reconhece e aprende.
+
+A luz do cômodo fica em `room_light.py`, o ritmo da detecção em `pace.py` e a decisão de abrir ou
+reabrir o stream principal em `detail_watch.py`.
 
 A galeria e o cadastro de pessoas novas são comuns a todas as câmeras (veja `hub.py`).
 É o mesmo motor no App do HA e no programa do computador; só a saída muda (MQTT ou janela).
@@ -14,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from .config import CameraConfig, Settings
+from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .guided import Guided
@@ -28,6 +32,8 @@ from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness,
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal
+
+__all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
 
 SINGLE_PERSON_EXTRA = 0.08  # com uma pessoa só na galeria, exige mais semelhança para dar o nome
 LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não vira pessoa nova
@@ -45,17 +51,6 @@ IGNORE_AFTER_FRAMES = 20
 IGNORE_MAX_SIM = 0.30
 IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
 IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
-# com dois streams, o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no
-# cômodo (e reabre no primeiro movimento ou rosto visto no secundário, que fica sempre aberto)
-DETAIL_IDLE = 120.0
-# Principal entregando imagem inútil (o leitor dele travou ao abrir: imagem velha ou estragada, mas
-# chegando no ritmo, então a sincronia e o vigia de quadros não percebem): o recorte não acha por
-# STUCK_DETAIL_AFTER s, em pelo menos STUCK_DETAIL_MISSES quadros em sincronia e nenhum acerto, o
-# rosto que o secundário vê com confiança >= STUCK_DETAIL_CONFIDENCE. Aí o cômodo reabre o principal.
-# Com o principal bom, a pessoa se mexendo faz o recorte errar de vez em quando, nunca 30 s seguidos.
-STUCK_DETAIL_AFTER = 30.0
-STUCK_DETAIL_MISSES = 40
-STUCK_DETAIL_CONFIDENCE = 0.9
 
 
 @dataclass
@@ -114,6 +109,7 @@ class Engine:
     _active_until = _PartField('pace', 'active_until')
     _last_detection = _PartField('pace', 'last_detection')
     _quiet = _PartField('pace', 'quiet')
+    _detail_wanted_at = _PartField('detail_watch', 'wanted_at')
 
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
                  quality: QualityModels, enrollment: Enrollment, guided: Guided,
@@ -130,10 +126,8 @@ class Engine:
         self.photo_swap: PhotoSwap | None = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
         self.pace = DetectionPace(settings)
         self._last_frame = 0.0
+        self.detail_watch = DetailWatch(time.time())
         self.follow_misses: Counter = Counter()  # por que o rosto não foi só acompanhado (log de minuto)
-        self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
-        self._detail_misses = 0  # recorte sem rosto seguidos (ver detail_stuck)
-        self._detail_miss_since: float | None = None
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
@@ -313,10 +307,8 @@ class Engine:
             self.forget_detail_misses()
             return refined
         self.stats['refine_miss'] += 1  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
-        if source.synced and face.confidence >= STUCK_DETAIL_CONFIDENCE:
-            if self._detail_miss_since is None:
-                self._detail_miss_since = now
-            self._detail_misses += 1
+        if source.synced:
+            self.detail_watch.missed(face.confidence, now)
         return None
 
     def _clock_went_back(self, now: float) -> None:
@@ -328,10 +320,9 @@ class Engine:
         log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
         self.pause()
         self.pace.restart()
-        self._detail_wanted_at = now
         self.room_light.restart(now)
         self._ignored_spots = []
-        self.forget_detail_misses()
+        self.detail_watch.restart(now)
         self.motion.brightness, self.motion.stable_from = [], 0.0
         self._reset_stats(now)
 
@@ -346,22 +337,16 @@ class Engine:
         now = time.time() if now is None else now
         if (self.pace.active(now) or self.pace.camera_motion is True or bool(self.presence)
                 or self.enrollment.candidate is not None or self._guided_here()):
-            self._detail_wanted_at = now
-        return now - self._detail_wanted_at < DETAIL_IDLE
+            self.detail_watch.wanted_at = now
+        return self.detail_watch.wanted(now)
 
     def detail_stuck(self, now: float | None = None) -> str | None:
         """Com dois streams: o principal parece travado (ver STUCK_DETAIL_AFTER)? Diz o porquê."""
-        if self._detail_miss_since is None or self._detail_misses < STUCK_DETAIL_MISSES:
-            return None
-        now = time.time() if now is None else now
-        if now - self._detail_miss_since < STUCK_DETAIL_AFTER:
-            return None
-        return (f'o recorte não achou o rosto em {self._detail_misses} quadros seguidos '
-                f'({now - self._detail_miss_since:.0f} s), com o rosto nítido no secundário')
+        return self.detail_watch.stuck(time.time() if now is None else now)
 
     def forget_detail_misses(self) -> None:
         """O recorte achou o rosto, ou o principal foi (re)aberto: recomeça a contagem."""
-        self._detail_misses, self._detail_miss_since = 0, None
+        self.detail_watch.forget_misses()
 
     def _everyone_known(self, now: float) -> bool:
         """Todo rosto à vista já reconhecido (ou ignorado): com nada se mexendo, vale o ritmo calmo."""
