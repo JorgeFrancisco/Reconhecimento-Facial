@@ -13,6 +13,15 @@ A galeria é gravada de forma segura: a versão anterior fica em `/data/gallery.
 usada se o arquivo principal estiver ilegível. Um arquivo ilegível nunca é apagado: ele é
 renomeado e fica guardado ao lado.
 
+## Limite de segurança
+
+**O App não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera pode
+ser reconhecida como a pessoa, e o sensor **Quem está** mostra o nome dela normalmente.
+
+**Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
+fizer parte de uma automação dessas, exija também algo que uma foto não tenha, como senha, chave ou
+confirmação no celular. Use à vontade para presença e conforto: luz, avisos, música.
+
 ## Várias câmeras
 
 Na opção **Câmeras**, coloque uma linha por cômodo:

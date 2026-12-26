@@ -23,6 +23,14 @@ HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478
   rosto principal (sem imagens), separado por `;`. Campo com `;`, aspas ou quebra de linha sai
   entre aspas, como em qualquer CSV. Para não registrar, use `--no-events`; para apagar, apague o arquivo.
 
+## Limite de segurança
+
+**O projeto não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera
+pode ser reconhecida como a pessoa. Por isso, **não use o reconhecimento sozinho para abrir fechadura ou
+portão, nem para desarmar alarme**: exija também algo que uma foto não tenha, como senha, chave ou
+confirmação no celular. Ele serve para presença e conforto (luz, avisos, música), em que um engano não
+põe a casa em risco.
+
 ## Estrutura do código
 
 O código fica dentro da pasta do App (`ha-app/reconhecimento_facial`), porque o HA monta a
