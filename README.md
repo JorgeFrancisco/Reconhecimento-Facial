@@ -170,7 +170,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 
 | Entidade | O que é |
 |---|---|
-| `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo (ou "Ninguém") |
+| `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo (ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o cômodo, e o atributo `erro` traz o motivo |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
 | `camera.fotos_quem_esta_na_sala` | Lista de quem está no cômodo: foto (a melhor de cada um), nome e ID |
 | `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |

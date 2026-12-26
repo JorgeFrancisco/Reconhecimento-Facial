@@ -31,12 +31,13 @@ from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
-from facerec.presence import NEW_PERSON  # noqa: E402
+from facerec.presence import NEW_PERSON, PresenceState  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
+from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
@@ -89,6 +90,16 @@ class RoomRuntime(RoomVideo):
         self.entities = entities
         self.list_key: tuple | None = None  # o que a lista publicada mostra
         self.list_sent_at = 0.0
+        self.health = AnalysisHealth()
+
+    def open(self) -> None:
+        self.health.reset()  # religado: o erro de antes não vale mais
+        super().open()
+
+    @property
+    def error(self) -> str:
+        """Falha contínua da análise. Sem câmera ou desligado, a situação é outra e tem o próprio estado."""
+        return self.health.error if self.on and self.connected else ''
 
 
 class HomeAssistantApp:
@@ -186,10 +197,18 @@ class HomeAssistantApp:
 
     def process_room(self, room: RoomRuntime) -> None:
         """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""
-        step = room.step()
+        if room.health.pending and not room.connected:
+            room.health.reset()  # a câmera caiu: uma falha de antes não se soma à de depois
+        try:
+            step = room.step()
+        except Exception as e:
+            room.health.failed(e, time.monotonic())
+            raise  # quem chama põe no log
         if step is None:
             return
         result, (height, width) = step
+        if result.detected:
+            room.engine.presence.extend(room.health.worked(time.monotonic()), time.time())
         if result.detected and room.entities.marks_on:  # quadrados no vídeo do painel
             room.entities.marks(face_boxes(result.marks, width, height))
 
@@ -248,15 +267,24 @@ class HomeAssistantApp:
         self.pub.enroll_status(enrollment.status)
 
     def publish_presence(self, room: RoomRuntime) -> None:
-        gallery, engine, entities = self.gallery, room.engine, room.entities
-        presence = engine.presence.update(time.time())
+        """Quem está no cômodo. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
+        isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro."""
+        gallery, engine, entities, error = self.gallery, room.engine, room.entities, room.error
+        if room.on and room.connected and room.health.pending:
+            return
+        if error:
+            presence = PresenceState([], [], ANALYSIS_ERROR, ANALYSIS_ERROR)
+            entities.marks([])  # os quadrados da última análise boa não valem mais
+        else:
+            presence = engine.presence.update(time.time())
         entities.countdown(presence.countdown)
         people = tuple(presence.known) + tuple(presence.unknown)
         self.publish_list(room, presence)
         off = not room.on
         connected = not off and room.connected
-        if off or engine.light:
-            entities.light('Desligado' if off else engine.light)
+        light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
+        if light:
+            entities.light(light)
         entities.state(
             'Desligado' if off else presence.text if connected or people else 'Sem câmera',
             {
@@ -265,6 +293,7 @@ class HomeAssistantApp:
                 'desconhecidos': [n[len('Desconhecido (') : -1] for n in presence.unknown],
                 'pessoas_na_galeria': sorted({gallery.display_name(i) for i in gallery.identities}),
                 'camera_conectada': connected,
+                'erro': error or None,
             },
         )
 
@@ -277,7 +306,7 @@ class HomeAssistantApp:
         rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on,
+            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
@@ -348,6 +377,8 @@ class HomeAssistantApp:
         """O que a lista mostra quando não tem nenhuma linha."""
         if not room.on:
             return 'Reconhecimento desligado'
+        if room.error:
+            return ANALYSIS_ERROR
         if room.entities.mesh_on:
             return 'Nenhum rosto na imagem'
         if presence.known or presence.unknown:

@@ -77,6 +77,21 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
 - Cada câmera a mais pesa na CPU: com alguém em dois cômodos ao mesmo tempo, cada um é
   analisado menos vezes por segundo.
 
+## Quando a análise falha
+
+O sensor **Quem está na Sala** também avisa quando o App não consegue ver o cômodo, para uma
+automação não confundir isso com cômodo vazio:
+
+- **Sem câmera**: o vídeo caiu (o atributo `camera_conectada` fica `false`).
+- **Erro na análise**: o vídeo chega, mas a análise falha há 3 s ou mais. O atributo `erro` diz o
+  motivo, a contagem e a luz do cômodo mostram o mesmo texto e a lista fica vazia, com o aviso. Os
+  outros cômodos seguem normais, e o log do App tem o erro completo.
+
+Uma falha isolada não muda nada. Quando a análise volta, o estado normal volta sozinho: o tempo
+sem ver o cômodo não conta como ausência, então quem estava lá continua até o **Tempo de presença**
+acabar. Numa automação que apaga a luz, espere o estado "Ninguém" em vez de "qualquer estado que não
+seja um nome".
+
 ## Passagens (histórico detalhado)
 
 O sensor **Quem está na Sala** só mostra quem foi reconhecido e a pessoa nova do cadastro.

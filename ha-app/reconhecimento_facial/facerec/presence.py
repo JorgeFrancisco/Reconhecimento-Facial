@@ -43,6 +43,10 @@ class Presence:
         if old in self.seen:
             self.seen[new] = self.seen.pop(old)
 
+    def extend(self, seconds: float, now: float) -> None:
+        """Tempo sem conseguir ver o cômodo (análise com erro) não conta como ausência."""
+        self.seen = {name: min(seen + seconds, now) for name, seen in self.seen.items()}
+
     def update(self, now: float) -> PresenceState:
         """Tira quem passou do tempo e devolve o estado atual."""
         for name in [n for n, t in self.seen.items() if now - t >= self.timeout]:
