@@ -174,27 +174,28 @@ def video_card_drivers() -> tuple[tuple[str, str, bool], ...]:
     """Drivers da placa de vídeo (vainfo): (driver, linha de resumo, se redimensiona); '' é o padrão."""
     if not shutil.which('vainfo') or not os.path.exists(RENDER_DEVICE):
         return ()
-    found = []
-    for driver in ('', 'iHD', 'i965'):
-        env = dict(os.environ, **({'LIBVA_DRIVER_NAME': driver} if driver else {}))
-        try:
-            out = subprocess.run(['vainfo', '--display', 'drm', '--device', RENDER_DEVICE], env=env,
-                                 capture_output=True, text=True, timeout=15)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            found.append((driver, f'{driver or "padrão"}: {exc}', False))
-            continue
-        text = out.stdout + out.stderr
-        name = next((ln.split(':', 1)[1].strip() for ln in text.splitlines() if 'Driver version' in ln), None)
-        if name is None:
-            last = text.strip().splitlines()[-1] if text.strip() else 'sem mensagem'
-            found.append((driver, f'{driver or "padrão"}: não abriu ({last})', False))
-            continue
-        hevc = 'VAProfileHEVCMain' in text and any('VAProfileHEVCMain' in ln and 'VLD' in ln for ln in text.splitlines())
-        h264 = any('H264' in ln and 'VLD' in ln for ln in text.splitlines())
-        scale = 'VAEntrypointVideoProc' in text
-        found.append((driver, f'{driver or "padrão"}: {name}; decodifica HEVC {"sim" if hevc else "não"}, '
-                              f'H.264 {"sim" if h264 else "não"}; redimensiona {"sim" if scale else "não"}', scale))
-    return tuple(found)
+    return tuple(_probe_driver(driver) for driver in ('', 'iHD', 'i965'))
+
+
+def _probe_driver(driver: str) -> tuple[str, str, bool]:
+    label = driver or 'padrão'
+    env = dict(os.environ, **({'LIBVA_DRIVER_NAME': driver} if driver else {}))
+    try:
+        out = subprocess.run(['vainfo', '--display', 'drm', '--device', RENDER_DEVICE], env=env,
+                             capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return driver, f'{label}: {exc}', False
+    lines = (out.stdout + out.stderr).splitlines()
+    name = next((ln.split(':', 1)[1].strip() for ln in lines if 'Driver version' in ln), None)
+    if name is None:
+        last = next((ln for ln in reversed(lines) if ln.strip()), 'sem mensagem').strip()
+        return driver, f'{label}: não abriu ({last})', False
+    hevc = any('VAProfileHEVCMain' in ln and 'VLD' in ln for ln in lines)
+    h264 = any('H264' in ln and 'VLD' in ln for ln in lines)
+    scale = any('VAEntrypointVideoProc' in ln for ln in lines)
+    yes_no = {True: 'sim', False: 'não'}
+    return driver, (f'{label}: {name}; decodifica HEVC {yes_no[hevc]}, H.264 {yes_no[h264]}; '
+                    f'redimensiona {yes_no[scale]}'), scale
 
 
 def video_card_report() -> list[str]:
@@ -253,6 +254,8 @@ class Camera:
         self._proc: subprocess.Popen | None = None
         self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
         self.frame_time = 0.0  # quando a imagem atual foi filmada, no relógio monotônico (com o ffmpeg)
+        self._blank_since: float | None = None  # começo da imagem lisa nesta conexão
+        self._clock_base: float | None = None  # chegada - horário no vídeo da imagem que chegou mais rápido
         self._blank_tries = 0  # conexões seguidas que só deram imagem lisa
         self._delays: list[float] = []  # atraso de cada imagem desde a última medida (s)
         self.webcam_size = webcam_size
@@ -385,55 +388,27 @@ class Camera:
                     proc.kill()
 
         threading.Thread(target=watchdog, daemon=True).start()
-        frames, delivered, base = 0, 0, None
-        blank_since = None  # quando começou a imagem lisa
+        frames, delivered = 0, 0
+        self._blank_since = self._clock_base = None
         try:
             messages.size_ready.wait(OPEN_TIMEOUT_MS / 1000 + NO_FRAME_RECONNECT)
             if messages.size is None:
                 return 0, list(messages.tail)
             width, height = messages.size
-            size = width * height * 3
             while self.running:
-                buf = bytearray(size)
-                view, got = memoryview(buf), 0
-                while got < size:
-                    n = proc.stdout.readinto(view[got:])
-                    if not n:
-                        return frames, list(messages.tail)
-                    got += n
+                buf = self._read_image(proc.stdout, width * height * 3)
+                if buf is None:
+                    return frames, list(messages.tail)
                 frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
                 last_ok[0] = arrived = time.monotonic()
-                pts = messages.pts.pop(frames, None)
-                if pts is not None:
-                    # o relógio do vídeo anda junto com o real: chegada - horário no vídeo só cresce
-                    # quando as imagens chegam atrasadas. A imagem que chegou mais rápido é a referência.
-                    base = arrived - pts if base is None else min(base, arrived - pts)
-                    self.frame_time = base + pts
-                    self._delays.append(arrived - self.frame_time)
-                else:
-                    self.frame_time = arrived
+                self._stamp(messages.pts.pop(frames, None), arrived)
                 frames += 1
-                if not blank(frame):
-                    blank_since, self._blank_tries = None, 0
-                elif self._blank_tries < BLANK_TRIES or green(frame):
-                    blank_since = arrived if blank_since is None else blank_since
-                    lasted = arrived - blank_since
-                    if lasted >= blank_patience(self._blank_tries) and frames > 1:
-                        color = ', '.join(f'{v:.0f}' for v in pixels(frame).mean(axis=0))
-                        kind = 'verde' if green(frame) else 'de uma cor só'
-                        last = ' | '.join(hide_password(m) for m in list(messages.tail)[-3:])
-                        raise BlankVideo(f'imagem {kind} (BGR {color}) por {lasted:.0f} s, em {frames} imagens. '
-                                         f'Últimas mensagens do ffmpeg: {last}')
-                    if delivered == 0:
-                        continue  # ainda sem imagem-chave
+                if self._still_blank(frame, arrived, frames, messages) and delivered == 0:
+                    continue  # ainda sem imagem-chave
                 delivered += 1
                 if delivered == 1:
-                    where = 'no processador'
-                    if self.hardware:
-                        where = 'na placa de vídeo, ' + ('reduzindo nela' if gpu_scale else 'reduzindo no processador')
-                        if gpu_scale and self.scale_driver:
-                            where += f' (driver {self.scale_driver})'
-                    log(f'Câmera conectada (ffmpeg decodificando {where}, {width}x{height}, até {self.max_fps:g} quadros/s)')
+                    log(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
+                        f'até {self.max_fps:g} quadros/s)')
                     self.status, self.connected = 'Conectado', True
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
@@ -442,6 +417,55 @@ class Camera:
         finally:
             proc.kill()
             proc.wait()
+
+    @staticmethod
+    def _read_image(stdout, size: int) -> bytearray | None:
+        """Uma imagem inteira da saída do ffmpeg; None se ele terminou."""
+        buf = bytearray(size)
+        view, got = memoryview(buf), 0
+        while got < size:
+            n = stdout.readinto(view[got:])
+            if not n:
+                return None
+            got += n
+        return buf
+
+    def _stamp(self, pts: float | None, arrived: float) -> None:
+        """Quando a imagem foi filmada (`frame_time`), pelo horário dela no vídeo."""
+        if pts is None:
+            self.frame_time = arrived
+            return
+        # o relógio do vídeo anda junto com o real: chegada - horário no vídeo só cresce
+        # quando as imagens chegam atrasadas. A imagem que chegou mais rápido é a referência.
+        base = arrived - pts
+        self._clock_base = base if self._clock_base is None else min(self._clock_base, base)
+        self.frame_time = self._clock_base + pts
+        self._delays.append(arrived - self.frame_time)
+
+    def _still_blank(self, frame: np.ndarray, arrived: float, frames: int, messages: _FfmpegMessages) -> bool:
+        """Imagem lisa que ainda pode virar imagem boa; lisa por tempo demais, manda reabrir (BlankVideo)."""
+        if not blank(frame):
+            self._blank_since, self._blank_tries = None, 0
+            return False
+        if self._blank_tries >= BLANK_TRIES and not green(frame):
+            return False  # é a cena mesmo (lente tampada)
+        if self._blank_since is None:
+            self._blank_since = arrived
+        lasted = arrived - self._blank_since
+        if lasted >= blank_patience(self._blank_tries) and frames > 1:
+            color = ', '.join(f'{v:.0f}' for v in pixels(frame).mean(axis=0))
+            kind = 'verde' if green(frame) else 'de uma cor só'
+            last = ' | '.join(hide_password(m) for m in list(messages.tail)[-3:])
+            raise BlankVideo(f'imagem {kind} (BGR {color}) por {lasted:.0f} s, em {frames} imagens. '
+                             f'Últimas mensagens do ffmpeg: {last}')
+        return True
+
+    def _decoder(self, gpu_scale: bool) -> str:
+        """Onde o ffmpeg decodifica, para o log."""
+        if not self.hardware:
+            return 'no processador'
+        where = 'na placa de vídeo, ' + ('reduzindo nela' if gpu_scale else 'reduzindo no processador')
+        return where + (f' (driver {self.scale_driver})' if gpu_scale and self.scale_driver else '')
 
     def take_delay(self) -> tuple[float, float] | None:
         """Atraso das imagens desde a última chamada: (médio, máximo) em s; None sem medida.

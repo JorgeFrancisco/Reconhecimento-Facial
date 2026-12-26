@@ -89,6 +89,18 @@ class FrameResult:
             self.marks = [v.face for v in self.faces]
 
 
+@dataclass
+class _Source:
+    """De onde saem os rostos de um quadro: as imagens e o que vale para todos eles."""
+
+    frame: np.ndarray
+    detail: np.ndarray | None  # imagem do principal (None: fechado, ou um stream só)
+    dual: bool
+    synced: bool
+    exposure_stable: bool
+    faces: int  # quantos rostos o detector achou
+
+
 class Engine:
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
                  quality: QualityModels, enrollment: Enrollment, guided: Guided,
@@ -203,7 +215,39 @@ class Engine:
         if detail is not None:
             detail_size = detail.shape[:2]
         moved, exposure_stable = self.motion.update(frame, now)
-        # a luz é medida na imagem que está sempre aberta (com dois streams, o secundário)
+        self._measure_light(frame, now)
+        if moved:
+            self._moved_at = now
+            self._active_until = now + ACTIVE_AFTER_TRIGGER  # alguém pode estar passando
+
+        detected = now - self._last_detection >= self._detection_interval(now)
+        if detected:
+            self._last_detection = now
+        faces = self._detect(frame, detail_size if dual else None) if detected else []
+
+        for track in self.tracker.begin_frame(now):
+            self._finish_passage(track)
+        source = _Source(frame, detail, dual, detail_synced, exposure_stable, len(faces))
+        views, marks, ignored = [], [], 0
+        for face in faces:
+            if face.confidence < MIN_DETECTION_CONFIDENCE or face_side(face) < MIN_FACE_SIDE:
+                continue
+            view, mark = self._look_at(face, source, now)
+            if mark is None:
+                ignored += 1
+                continue
+            marks.append(mark)
+            if view is not None:
+                views.append(view)
+        self.stats['ignored'] += ignored
+        if len(faces) > ignored:
+            self._active_until = now + ACTIVE_AFTER_TRIGGER  # qualquer rosto, mesmo fraco, menos os ignorados
+
+        self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
+        return FrameResult(detected, views, marks)
+
+    def _measure_light(self, frame: np.ndarray, now: float) -> None:
+        """Luz do cômodo, medida na imagem que está sempre aberta (com dois streams, o secundário)."""
         self.color, self.brightness = light_level(frame)
         self.bright = bright_part(frame)
         mode = light_mode(self.color, self.brightness, self._light_seen, self.bright,
@@ -217,95 +261,72 @@ class Engine:
         if mode != INFRARED:  # o infravermelho tem outro brilho: não entra na referência de dia
             self.stats['color_frames'] += 1
             self.stats['color_bright_part'] += self.bright
-        if moved:
-            self._moved_at = now
-            self._active_until = now + ACTIVE_AFTER_TRIGGER  # alguém pode estar passando
 
-        # ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos
-        # na imagem já reconhecidos e nada se mexendo, a cada `steady_interval` s
-        faces = []
-        fast = now < self._active_until or bool(self.presence) or self.enrollment.candidate is not None
-        interval = self.settings.idle_interval
-        if not fast and self._quiet(now):  # a câmera também não vê movimento: procura menos
-            interval = self.settings.quiet_interval
+    def _detection_interval(self, now: float) -> float:
+        """Ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos na
+        imagem já reconhecidos e nada se mexendo, a cada `steady_interval` s."""
+        if now < self._active_until or bool(self.presence) or self.enrollment.candidate is not None:
+            return self.settings.steady_interval if self._steady(now) else 0.0
+        if self._quiet(now):  # a câmera também não vê movimento: procura menos
             self.stats['quiet_frames'] += 1
-        if fast:
-            interval = self.settings.steady_interval if self._steady(now) else 0.0
-        detected = now - self._last_detection >= interval
-        if detected:
-            self._last_detection = now
-            t0 = time.perf_counter()
-            if not dual:
-                faces = self.detector.detect(frame)
-            else:  # detecta no secundário (na proporção do principal) e leva para as coordenadas dele
-                height, width = detail_size
-                small = stretch(frame, width / height)
-                faces = [scale_face(f, width / small.shape[1], height / small.shape[0])
-                         for f in self.detector.detect(small)]
-            self.stats['detections'] += 1
-            self.stats['ms_det'] += (time.perf_counter() - t0) * 1000
+            return self.settings.quiet_interval
+        return self.settings.idle_interval
 
-        for track in self.tracker.begin_frame(now):
-            self._finish_passage(track)
-        usable = [f for f in faces if f.confidence >= MIN_DETECTION_CONFIDENCE and face_side(f) >= MIN_FACE_SIDE]
-        views, marks, ignored = [], [], 0
-        for face in usable:
-            track = self.tracker.ignored_at(face, now)
-            if track is not None and now - track.checked_at < IGNORE_RECHECK:
-                self.tracker.touch(track, face, now)  # rosto ignorado: nem calcula o reconhecimento
-                ignored += 1
-                continue
-            track = self._followable(face, now)
-            if track is not None:
-                views.append(self._follow(face, track, now))  # já reconhecida: só acompanha
-                marks.append(face)
-                continue
-            image = frame
-            if dual and detail is None:  # principal fechado: só acompanha (ele já está abrindo)
-                self.stats['no_detail'] += 1
-                marks.append(face)
-                followed = self._keep_track(face, now)
-                if followed is not None:
-                    views.append(followed)
-                continue
-            if detail is not None:  # reconhece no recorte do principal
-                if not detail_synced:
-                    # principal atrasado: o recorte ainda serve se o rosto estiver no mesmo lugar
-                    # (refine_face só aceita o rosto que cobre a caixa do secundário)
-                    self.stats['unsynced'] += 1
-                refined = refine_face(detail, face, self.refiner) if self.refiner is not None else None
-                if refined is not None:
-                    self.forget_detail_misses()
-                elif detail_synced and face.confidence >= STUCK_DETAIL_CONFIDENCE:
-                    if self._detail_miss_since is None:
-                        self._detail_miss_since = now
-                    self._detail_misses += 1
-                if refined is None:  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
-                    self.stats['refine_miss'] += 1
-                    marks.append(face)
-                    followed = self._keep_track(face, now)  # a trilha (e o nome) não se perde
-                    if followed is not None:
-                        views.append(followed)
-                    continue
-                image, seen, face = detail, face, refined
-            else:
-                seen = face
-            view, track = self._process_face(image, face, now, exposure_stable, len(faces))
-            if seen is not face:
-                # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
-                # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
-                track.box = tuple(float(v) for v in seen.bbox[:4])
-            if track.ignored:
-                ignored += 1
-            else:
-                views.append(view)
-                marks.append(face)
-        self.stats['ignored'] += ignored
-        if len(faces) > ignored:
-            self._active_until = now + ACTIVE_AFTER_TRIGGER  # qualquer rosto, mesmo fraco, menos os ignorados
+    def _detect(self, frame: np.ndarray, detail_size: tuple[int, int] | None) -> list:
+        """Rostos do quadro; com dois streams (`detail_size`), já nas coordenadas do principal."""
+        t0 = time.perf_counter()
+        if detail_size is None:
+            faces = self.detector.detect(frame)
+        else:  # detecta no secundário (na proporção do principal) e leva para as coordenadas dele
+            height, width = detail_size
+            small = stretch(frame, width / height)
+            faces = [scale_face(f, width / small.shape[1], height / small.shape[0])
+                     for f in self.detector.detect(small)]
+        self.stats['detections'] += 1
+        self.stats['ms_det'] += (time.perf_counter() - t0) * 1000
+        return faces
 
-        self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
-        return FrameResult(detected, views, marks)
+    def _look_at(self, face, source: _Source, now: float) -> tuple[FaceView | None, object | None]:
+        """Um rosto detectado: (o que mostrar, rosto do quadrado do painel). Sem quadrado: foi ignorado."""
+        track = self.tracker.ignored_at(face, now)
+        if track is not None and now - track.checked_at < IGNORE_RECHECK:
+            self.tracker.touch(track, face, now)  # rosto ignorado: nem calcula o reconhecimento
+            return None, None
+        track = self._followable(face, now)
+        if track is not None:
+            return self._follow(face, track, now), face  # já reconhecida: só acompanha
+        image, seen = source.frame, face
+        if source.dual:
+            face = self._refine(seen, source, now)
+            if face is None:
+                return self._keep_track(seen, now), seen  # a trilha (e o nome) não se perde
+            image = source.detail
+        view, track = self._process_face(image, face, now, source.exposure_stable, source.faces)
+        if seen is not face:
+            # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
+            # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
+            track.box = tuple(float(v) for v in seen.bbox[:4])
+        return (None, None) if track.ignored else (view, face)
+
+    def _refine(self, face, source: _Source, now: float):
+        """O rosto do secundário achado de novo no principal; None se não dá para reconhecer agora."""
+        if source.detail is None:  # principal fechado: só acompanha (ele já está abrindo)
+            self.stats['no_detail'] += 1
+            return None
+        if not source.synced:
+            # principal atrasado: o recorte ainda serve se o rosto estiver no mesmo lugar
+            # (refine_face só aceita o rosto que cobre a caixa do secundário)
+            self.stats['unsynced'] += 1
+        refined = refine_face(source.detail, face, self.refiner) if self.refiner is not None else None
+        if refined is not None:
+            self.forget_detail_misses()
+            return refined
+        self.stats['refine_miss'] += 1  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
+        if source.synced and face.confidence >= STUCK_DETAIL_CONFIDENCE:
+            if self._detail_miss_since is None:
+                self._detail_miss_since = now
+            self._detail_misses += 1
+        return None
 
     def _clock_went_back(self, now: float) -> None:
         """O relógio do sistema voltou (NTP): recomeça os tempos.
@@ -572,12 +593,7 @@ class Engine:
         # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim
         m = self.gallery.evaluate(track.mean_embedding() if len(track.embs) >= 3 else emb)
 
-        if m.name is None:
-            known = False
-        elif m.runner_up is None:  # só uma pessoa na galeria: exige mais semelhança
-            known = m.sim >= s.threshold + SINGLE_PERSON_EXTRA
-        else:
-            known = m.sim >= s.threshold and m.margin >= s.margin
+        known = self._is_known(m)
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
         if self.guided.active and self.guided.offer(
             track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
@@ -593,38 +609,53 @@ class Engine:
         if known:
             return (self._known_face(frame, face, emb, track, m, now, exposure_stable, reliable), *result)
         if inherited and not uncertain and not looks_like_other:
-            # quadro ruim de alguém já reconhecido nesta trilha: continua sendo essa pessoa
-            self.presence.mark(track.name, now)
-            identity = self._identity_by_name(track.name)
-            if (identity is not None and faces_in_frame == 1 and exposure_stable
-                    and m.name == track.name and m.sim >= s.threshold - 2 * LOOKALIKE_SLACK):
-                # um só rosto na imagem e parecido com a própria pessoa: pode melhorar a foto dela
-                self._try_photo(identity, frame, face, track.name)
-            return (FaceView(face, track.name.split(' (')[0], 'acompanhado', m.sim, True, track.id,
-                             identity.id if identity else None), *result)
+            return self._inherited_face(frame, face, track, m, now, exposure_stable, faces_in_frame), *result
         if uncertain:
             self.stats['uncertain'] += 1
             return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id,
                             outcome=UNCERTAIN), *result
-        lookalike = bool(m.name) and m.sim >= s.threshold - LOOKALIKE_SLACK
+        return self._unknown_face(frame, face, emb, track, m, exposure_stable, reliable), *result
+
+    def _is_known(self, m: Match) -> bool:
+        """A comparação com a galeria basta para dar o nome."""
+        if m.name is None:
+            return False
+        if m.runner_up is None:  # só uma pessoa na galeria: exige mais semelhança
+            return m.sim >= self.settings.threshold + SINGLE_PERSON_EXTRA
+        return m.sim >= self.settings.threshold and m.margin >= self.settings.margin
+
+    def _inherited_face(self, frame, face, track: Track, m: Match, now: float, exposure_stable: bool,
+                        faces_in_frame: int) -> FaceView:
+        """Quadro ruim de alguém já reconhecido nesta trilha: continua sendo essa pessoa."""
+        self.presence.mark(track.name, now)
+        identity = self._identity_by_name(track.name)
+        if (identity is not None and faces_in_frame == 1 and exposure_stable
+                and m.name == track.name and m.sim >= self.settings.threshold - 2 * LOOKALIKE_SLACK):
+            # um só rosto na imagem e parecido com a própria pessoa: pode melhorar a foto dela
+            self._try_photo(identity, frame, face, track.name)
+        return FaceView(face, track.name.split(' (')[0], 'acompanhado', m.sim, True, track.id,
+                        identity.id if identity else None)
+
+    def _unknown_face(self, frame, face, emb, track: Track, m: Match, exposure_stable: bool,
+                      reliable: bool) -> FaceView:
+        """Ninguém da galeria com certeza: parecido com alguém, pessoa nova (rosto bom) ou rosto ruim."""
+        lookalike = bool(m.name) and m.sim >= self.settings.threshold - LOOKALIKE_SLACK
         if lookalike and not (reliable and self.gallery.weak(m.identity)):
             # parecido com alguém conhecido, mas sem certeza: não vira pessoa nova
-            return (FaceView(face, 'Desconhecido', f'parecido com {m.name.split(" (")[0]}', m.sim, False, track.id,
-                             outcome=LOOKALIKE),
-                    *result)
-        if reliable:
-            # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
-            # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
-            track.add_sample(emb, self.quality.face_quality(frame, face))  # ~15 ms, só de rosto desconhecido
-            score = self.quality.photo_score(frame, face, track.photo_score / PHOTO_IMPROVEMENT)[0] if exposure_stable else 0.0
-            if score > track.photo_score:
-                track.photo, track.photo_score = face_crop_jpeg(frame, face), score
-            n = len(track.samples)
-            title = 'Pessoa nova' if n >= 8 else 'Desconhecido'
-            detail = f'parecido com {m.name.split(" (")[0]}, {n} amostras' if lookalike else f'{n} amostras'
-            return (FaceView(face, title, detail, max(m.sim, 0.0), False, track.id, outcome=GOOD_UNKNOWN,
-                             new_person=n >= 8), *result)
-        return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE), *result
+            return FaceView(face, 'Desconhecido', f'parecido com {m.name.split(" (")[0]}', m.sim, False, track.id,
+                            outcome=LOOKALIKE)
+        if not reliable:
+            return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE)
+        # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
+        # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
+        track.add_sample(emb, self.quality.face_quality(frame, face))  # ~15 ms, só de rosto desconhecido
+        score = self.quality.photo_score(frame, face, track.photo_score / PHOTO_IMPROVEMENT)[0] if exposure_stable else 0.0
+        if score > track.photo_score:
+            track.photo, track.photo_score = face_crop_jpeg(frame, face), score
+        n = len(track.samples)
+        detail = f'parecido com {m.name.split(" (")[0]}, {n} amostras' if lookalike else f'{n} amostras'
+        return FaceView(face, 'Pessoa nova' if n >= 8 else 'Desconhecido', detail, max(m.sim, 0.0), False, track.id,
+                        outcome=GOOD_UNKNOWN, new_person=n >= 8)
 
     def _known_face(self, frame, face, emb, track: Track, m: Match, now: float,
                     exposure_stable: bool, reliable: bool) -> FaceView:

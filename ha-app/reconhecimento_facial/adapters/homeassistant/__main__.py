@@ -274,74 +274,89 @@ class HomeAssistantApp:
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no cômodo: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
-        gallery, engine, entities = self.gallery, room.engine, room.entities
+        engine, entities = room.engine, room.entities
         now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
         if tick < self.pub.images_after:
             return
-        faces = room.faces if tick - room.faces_at < IN_VIEW else []
-        by_person: dict[str, object] = {}  # nome da presença -> rosto na imagem
-        loose = []  # rostos ainda sem nome (incerto, desconhecido)
-        for view in faces:
-            identity = gallery.get(view.identity_id) if view.known and view.identity_id else None
-            if identity is not None:
-                by_person.setdefault(gallery.display_name(identity), view)
-            elif view.new_person:
-                by_person.setdefault(NEW_PERSON, view)
-            else:
-                loose.append(view)
-
-        rows = []
-        for name in presence.known + presence.unknown:
-            view = by_person.get(name)
-            seen = engine.presence.seen.get(name, 0.0)
-            # a situação só aparece com a malha: desligada, a linha fica com foto, nome e ID
-            status = ('na imagem agora' if view is not None or now - seen < IN_VIEW else 'fora de vista') if mesh_on else ''
-            if name == NEW_PERSON:
-                if not self.hub.enrollment.active:
-                    # ainda sem foto boa: só juntando amostras em silêncio, não entra na lista (entrava
-                    # e saía como "sem foto, fora de vista"); com a malha, o rosto aparece como os outros
-                    if view is not None:
-                        loose.append(view)
-                    continue
-                candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está no painel
-                row = Row('Pessoa nova', 'digite o nome abaixo para cadastrar',
-                          candidate.photo if candidate else None, status, known=False)
-            else:
-                identity = gallery.by_name(name)
-                visitor = name.startswith('Desconhecido (')
-                row = Row('Visitante' if visitor else name, identity.id if identity else '',
-                          gallery.best_photo(name), status, known=not visitor)
-            rows.append((row, view))
-        if mesh_on:  # rostos na imagem que ainda não têm nome também aparecem, com o recorte ao vivo
-            rows += [(Row(v.title, v.detail, None, 'na imagem agora', known=False), v) for v in loose]
-
+        rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)
-        off = not room.on
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, off,
+            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
         if key == room.list_key and not entities.photos_pending and not due:
             return
         if live:
-            if self.mesher is None:
-                self.mesher, self.draw_mesh = load_mesher()  # FaceMesh só é carregado com a malha ligada
-            for row, view in rows:
-                if view is not None:
-                    row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
-                    x1, y1, x2, y2 = view.face.bbox[:4]
-                    row.extra = f'semelhanca {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
-        if off:
-            empty = 'Reconhecimento desligado'
-        elif mesh_on:
-            empty = 'Nenhum rosto na imagem'
-        elif presence.known or presence.unknown:
-            empty = 'Ninguem reconhecido'  # só a pessoa nova sem foto: o sensor diz "Desconhecido"
-        else:
-            empty = f'{engine.camera.room} {engine.camera.empty}'
+            self._draw_live(room, rows)
+        empty = self._empty_text(room, presence)
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
         room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
+
+    def _faces_by_person(self, faces: list) -> tuple[dict[str, object], list]:
+        """Rostos na imagem por nome da presença, e os que ainda não têm nome (incerto, desconhecido)."""
+        by_person, loose = {}, []
+        for view in faces:
+            identity = self.gallery.get(view.identity_id) if view.known and view.identity_id else None
+            if identity is not None:
+                by_person.setdefault(self.gallery.display_name(identity), view)
+            elif view.new_person:
+                by_person.setdefault(NEW_PERSON, view)
+            else:
+                loose.append(view)
+        return by_person, loose
+
+    def _list_rows(self, room: RoomRuntime, presence, now: float, tick: float) -> list[tuple[Row, object]]:
+        """As linhas da lista, cada uma com o rosto que está na imagem agora (ou None)."""
+        mesh_on, enrollment = room.entities.mesh_on, self.hub.enrollment
+        by_person, loose = self._faces_by_person(room.faces if tick - room.faces_at < IN_VIEW else [])
+        rows = []
+        for name in presence.known + presence.unknown:
+            view = by_person.get(name)
+            if name == NEW_PERSON and not enrollment.active:
+                # ainda sem foto boa: só juntando amostras em silêncio, não entra na lista (entrava
+                # e saía como "sem foto, fora de vista"); com a malha, o rosto aparece como os outros
+                if view is not None:
+                    loose.append(view)
+                continue
+            in_view = view is not None or now - room.engine.presence.seen.get(name, 0.0) < IN_VIEW
+            # a situação só aparece com a malha: desligada, a linha fica com foto, nome e ID
+            status = ('na imagem agora' if in_view else 'fora de vista') if mesh_on else ''
+            rows.append((self._person_row(name, status), view))
+        if mesh_on:  # rostos na imagem que ainda não têm nome também aparecem, com o recorte ao vivo
+            rows += [(Row(v.title, v.detail, None, 'na imagem agora', known=False), v) for v in loose]
+        return rows
+
+    def _person_row(self, name: str, status: str) -> Row:
+        if name == NEW_PERSON:
+            candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está no painel
+            return Row('Pessoa nova', 'digite o nome abaixo para cadastrar',
+                       candidate.photo if candidate else None, status, known=False)
+        identity = self.gallery.by_name(name)
+        visitor = name.startswith('Desconhecido (')
+        return Row('Visitante' if visitor else name, identity.id if identity else '',
+                   self.gallery.best_photo(name), status, known=not visitor)
+
+    def _draw_live(self, room: RoomRuntime, rows: list[tuple[Row, object]]) -> None:
+        """Põe o rosto ao vivo, com a malha, nas linhas de quem está na imagem."""
+        if self.mesher is None:
+            self.mesher, self.draw_mesh = load_mesher()  # FaceMesh só é carregado com a malha ligada
+        for row, view in rows:
+            if view is not None:
+                row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
+                x1, y1, x2, y2 = view.face.bbox[:4]
+                row.extra = f'semelhanca {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
+
+    @staticmethod
+    def _empty_text(room: RoomRuntime, presence) -> str:
+        """O que a lista mostra quando não tem nenhuma linha."""
+        if not room.on:
+            return 'Reconhecimento desligado'
+        if room.entities.mesh_on:
+            return 'Nenhum rosto na imagem'
+        if presence.known or presence.unknown:
+            return 'Ninguem reconhecido'  # só a pessoa nova sem foto: o sensor diz "Desconhecido"
+        return f'{room.engine.camera.room} {room.engine.camera.empty}'
 
     def publish_gallery(self) -> None:
         """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""

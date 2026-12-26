@@ -507,83 +507,107 @@ class Publisher:
 
     def _handle_message(self, cli, msg) -> None:
         text = msg.payload.decode(errors='ignore').strip()
-        topic, b = msg.topic, self.base
-        if topic == 'homeassistant/status':
+        if msg.topic == 'homeassistant/status':
             if text == 'online':
-                self.gallery_pending = True
-                for room in self.rooms:
-                    room.photos_pending = True
-                    room._last_marks = None  # o sensor de rostos não é retido: a próxima detecção republica
-                self.images_after = time.monotonic() + IMAGES_DELAY
-        elif any(room.on_message(cli, topic, text) for room in self.rooms):
-            pass
-        elif topic == f'{b}/geral/set':
-            on = text.upper() == 'ON'
-            if on != self.all_on:
-                self.all_on = on
-                log(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
-                self.save_switches()
-            cli.publish(f'{b}/geral/estado', 'ON' if on else 'OFF', retain=True)
-        elif topic == f'{b}/cadastro/nome/set':
-            self.enroll_name = text[:40]
-            cli.publish(f'{b}/cadastro/nome', self.enroll_name, retain=True)
-        elif topic == f'{b}/cadastro/iniciar':
-            self.enroll_requested = True
-        elif topic == f'{b}/editar/id/set':
+                self._ha_restarted()
+            return
+        if any(room.on_message(cli, msg.topic, text) for room in self.rooms):
+            return
+        command = msg.topic.removeprefix(f'{self.base}/')
+        if command in self.REQUESTS:
+            setattr(self, self.REQUESTS[command], True)
+        elif command in self.COMMANDS:
+            self.COMMANDS[command](self, cli, text)
+
+    def _ha_restarted(self) -> None:
+        self.gallery_pending = True
+        for room in self.rooms:
+            room.photos_pending = True
+            room._last_marks = None  # o sensor de rostos não é retido: a próxima detecção republica
+        self.images_after = time.monotonic() + IMAGES_DELAY
+
+    def _set_all(self, cli, text: str) -> None:
+        on = text.upper() == 'ON'
+        if on != self.all_on:
+            self.all_on = on
+            log(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
+            self.save_switches()
+        cli.publish(f'{self.base}/geral/estado', 'ON' if on else 'OFF', retain=True)
+
+    def _set_enroll_name(self, cli, text: str) -> None:
+        self.enroll_name = text[:40]
+        cli.publish(f'{self.base}/cadastro/nome', self.enroll_name, retain=True)
+
+    def _choose_id(self, cli, text: str) -> None:
+        self.edit_id = text
+        cli.publish(f'{self.base}/editar/id', text, retain=True)
+        current = text.rsplit(' (', 1)[0] if text.endswith(')') else ''
+        self.edit_name = '' if current == 'Visitante' else current  # já vem com o nome atual
+        cli.publish(f'{self.base}/editar/nome', self.edit_name, retain=True)
+
+    def _restore_id(self, _cli, text: str) -> None:
+        """Escolha guardada (retida) de antes de o App reiniciar: o HA continua mostrando esse ID na lista,
+        então o App volta a usá-lo (senão Juntar amostras e Renomear pediam um ID)."""
+        if not self.edit_id and text and (not self.id_options or text in self.id_options):
             self.edit_id = text
-            cli.publish(f'{b}/editar/id', text, retain=True)
-            current = text.rsplit(' (', 1)[0] if text.endswith(')') else ''
-            self.edit_name = '' if current == 'Visitante' else current  # já vem com o nome atual
-            cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
-        elif topic == f'{b}/editar/id':
-            # escolha guardada (retida) de antes de o App reiniciar: o HA continua mostrando esse ID
-            # na lista, então o App volta a usá-lo (senão Juntar amostras e Renomear pediam um ID)
-            if not self.edit_id and text and (not self.id_options or text in self.id_options):
-                self.edit_id = text
-                log(f'ID escolhido antes de reiniciar: {text}')
-        elif topic == f'{b}/editar/nome/set':
-            self.edit_name = text[:40]
-            cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
-        elif topic == f'{b}/editar/renomear':
-            self.rename_requested = True
-        elif topic == f'{b}/editar/trocar_foto':
-            self.photo_reset_requested = True
-        elif topic == f'{b}/editar/trocar_foto/parar':
-            self.photo_stop_requested = True
-        elif topic == f'{b}/editar/trocar_foto/cancelar':
-            self.photo_cancel_requested = True
-        elif topic == f'{b}/editar/trocar_foto/camera/set':
-            if text in [r.camera.room for r in self.rooms] and text != self.photo_room:
-                self.photo_room = text
-                storage.save_prefs({**storage.load_prefs(), 'photo_swap_room': text})
-                log(f'Câmera do Trocar foto: {text}')
-            cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
-        elif topic == f'{b}/editar/trocar_foto/tempo/set':
-            seconds = photo_seconds(text, self.photo_seconds)
-            if seconds != self.photo_seconds:
-                self.photo_seconds = seconds
-                storage.save_prefs({**storage.load_prefs(), 'photo_swap_seconds': seconds})
-                log(f'Tempo do Trocar foto: {seconds:g} s')
-            cli.publish(f'{b}/editar/trocar_foto/tempo', f'{seconds:g}', retain=True)
-        elif topic == f'{b}/editar/juntar':
-            self.guided_requested = True
-        elif topic == f'{b}/editar/juntar/cancelar':
-            self.guided_cancel_requested = True
-        elif topic == f'{b}/editar/juntar/parar':
-            self.guided_stop_requested = True
-        elif topic == f'{b}/editar/juntar/camera/set':
-            if text in [r.camera.room for r in self.rooms] and text != self.guided_room:
-                self.guided_room = text
-                storage.save_prefs({**storage.load_prefs(), 'guided_room': text})
-                log(f'Câmera do Juntar amostras: {text}')
-            cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
-        elif topic == f'{b}/editar/juntar/tempo/set':
-            seconds = guided_seconds(text, self.guided_seconds)
-            if seconds != self.guided_seconds:
-                self.guided_seconds = seconds
-                storage.save_prefs({**storage.load_prefs(), 'guided_seconds': seconds})
-                log(f'Tempo do Juntar amostras: {seconds:g} s')
-            cli.publish(f'{b}/editar/juntar/tempo', f'{seconds:g}', retain=True)
+            log(f'ID escolhido antes de reiniciar: {text}')
+
+    def _set_edit_name(self, cli, text: str) -> None:
+        self.edit_name = text[:40]
+        cli.publish(f'{self.base}/editar/nome', self.edit_name, retain=True)
+
+    def _set_photo_room(self, cli, text: str) -> None:
+        self._choose_room(cli, text, 'photo_room', 'photo_swap_room', 'Trocar foto', 'trocar_foto')
+
+    def _set_guided_room(self, cli, text: str) -> None:
+        self._choose_room(cli, text, 'guided_room', 'guided_room', 'Juntar amostras', 'juntar')
+
+    def _set_photo_seconds(self, cli, text: str) -> None:
+        seconds = photo_seconds(text, self.photo_seconds)
+        self._choose_seconds(cli, seconds, 'photo_seconds', 'photo_swap_seconds', 'Trocar foto', 'trocar_foto')
+
+    def _set_guided_seconds(self, cli, text: str) -> None:
+        seconds = guided_seconds(text, self.guided_seconds)
+        self._choose_seconds(cli, seconds, 'guided_seconds', 'guided_seconds', 'Juntar amostras', 'juntar')
+
+    def _choose_room(self, cli, room: str, attr: str, pref: str, label: str, topic: str) -> None:
+        """Câmera do Trocar foto ou do Juntar amostras: guarda a escolha (só um cômodo que existe)."""
+        if room in [r.camera.room for r in self.rooms] and room != getattr(self, attr):
+            setattr(self, attr, room)
+            storage.save_prefs({**storage.load_prefs(), pref: room})
+            log(f'Câmera do {label}: {room}')
+        cli.publish(f'{self.base}/editar/{topic}/camera', getattr(self, attr), retain=True)
+
+    def _choose_seconds(self, cli, seconds: float, attr: str, pref: str, label: str, topic: str) -> None:
+        """Tempo do Trocar foto ou do Juntar amostras: guarda a escolha."""
+        if seconds != getattr(self, attr):
+            setattr(self, attr, seconds)
+            storage.save_prefs({**storage.load_prefs(), pref: seconds})
+            log(f'Tempo do {label}: {seconds:g} s')
+        cli.publish(f'{self.base}/editar/{topic}/tempo', f'{seconds:g}', retain=True)
+
+    # botões: só marcam o pedido, que o laço principal atende
+    REQUESTS = {
+        'cadastro/iniciar': 'enroll_requested',
+        'editar/renomear': 'rename_requested',
+        'editar/trocar_foto': 'photo_reset_requested',
+        'editar/trocar_foto/parar': 'photo_stop_requested',
+        'editar/trocar_foto/cancelar': 'photo_cancel_requested',
+        'editar/juntar': 'guided_requested',
+        'editar/juntar/parar': 'guided_stop_requested',
+        'editar/juntar/cancelar': 'guided_cancel_requested',
+    }
+    COMMANDS = {
+        'geral/set': _set_all,
+        'cadastro/nome/set': _set_enroll_name,
+        'editar/id/set': _choose_id,
+        'editar/id': _restore_id,
+        'editar/nome/set': _set_edit_name,
+        'editar/trocar_foto/camera/set': _set_photo_room,
+        'editar/trocar_foto/tempo/set': _set_photo_seconds,
+        'editar/juntar/camera/set': _set_guided_room,
+        'editar/juntar/tempo/set': _set_guided_seconds,
+    }
 
     def selected_id(self) -> str:
         """ID escolhido na lista "Nome (FACE-XXXXXXXX)"."""

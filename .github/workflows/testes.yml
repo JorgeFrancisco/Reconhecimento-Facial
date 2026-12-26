@@ -1,0 +1,39 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ha-app/reconhecimento_facial
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'  # a mesma do Dockerfile
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Bibliotecas do sistema que o OpenCV usa
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - name: Dependencias
+        run: pip install -r ../../requirements.txt pyflakes==4.1.0 radon==6.0.1 coverage
+      - name: Erros de codigo (pyflakes)
+        run: python -m pyflakes adapters facerec tests
+      - name: Testes com cobertura
+        run: |
+          python -m coverage run --source=facerec,adapters/homeassistant -m unittest discover -s tests -t .
+          python -m coverage report --skip-covered
+      - name: Funcoes grandes (complexidade acima de 20)
+        run: |
+          python -m radon cc -s -n D facerec adapters/homeassistant | tee grandes.txt
+          test ! -s grandes.txt
