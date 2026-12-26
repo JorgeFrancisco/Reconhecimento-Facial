@@ -157,9 +157,8 @@ class Enrollment:
         return (c is not None and not self.belongs_to_candidate(track)
                 and now - c.seen >= CANDIDATE_GONE and track.created > c.seen)
 
-    def _finish(self) -> None:
+    def _finish(self, c: Candidate) -> None:
         """Encerra a oferta; a pessoa nova sem nome fica guardada como visitante, se der."""
-        c = self.candidate
         if c.identity is None and len(c.samples) >= MIN_SAMPLES_VISITOR:
             good = c.good_samples(self.min_quality)
             if len(good) < MIN_SAMPLES_VISITOR:
@@ -175,10 +174,10 @@ class Enrollment:
         c.presence.forget(NEW_PERSON)
         self.close(READY)
 
-    def _cancel(self, name: str) -> None:
+    def _cancel(self, c: Candidate, name: str) -> None:
         """A "pessoa nova" era alguém conhecido: encerra sem guardar visitante."""
         log(f'A pessoa nova era {name}: oferta de cadastro cancelada')
-        self.candidate.presence.forget(NEW_PERSON)
+        c.presence.forget(NEW_PERSON)
         self.close(READY)
 
     def _store_photo(self, identity: Identity) -> str:
@@ -206,22 +205,23 @@ class Enrollment:
     def visitor_seen(self, identity: Identity, track: Track, emb: np.ndarray, now: float, presence: Presence,
                      night: bool = False) -> None:
         """Visitante já guardado (sem nome) voltou: oferece o cadastro dele (o mais recente tem prioridade)."""
-        if self.candidate is None or self.candidate.identity is not identity:
-            if self._resembles(identity):
-                self._cancel(self.gallery.display_name(identity))
-            elif self.candidate is not None:
+        c = self.candidate
+        if c is None or c.identity is not identity:
+            if c is not None and self._resembles(identity):
+                self._cancel(c, self.gallery.display_name(identity))
+            elif c is not None:
                 log('Outra pessoa nova apareceu: o cadastro passa para ela')
-                self._finish()
+                self._finish(c)
             photo = self.gallery.photo(identity)
-            self.candidate = Candidate(
+            c = self.candidate = Candidate(
                 track_id=track.id, seen=now, presence=presence, identity=identity, photo=photo,
                 photo_score=identity.photo_score, offered=True,  # visitante guardado sempre tem foto
             )
             if photo:
                 self.photo_outbox.append(photo)
             log(f'Visitante {identity.id} visto: cadastro disponível até aparecer outra pessoa')
-        self.candidate.add([emb], [None], night)  # rosto já reconhecido como esse visitante
-        self.candidate.seen, self.candidate.presence = now, presence
+        c.add([emb], [None], night)  # rosto já reconhecido como esse visitante
+        c.seen, c.presence = now, presence
 
     def known_person_seen(self, track: Track, name: str, identity: Identity, presence: Presence,
                           now: float) -> None:
@@ -238,10 +238,10 @@ class Enrollment:
         arrived = self._arrived_after(track, now)
         if c.identity is None and (self.belongs_to_candidate(track)
                                    or ((c.presence is presence or arrived) and self._resembles(identity))):
-            self._cancel(name)
+            self._cancel(c, name)
         elif arrived:
             log(f'{name} apareceu depois da pessoa nova: oferta de cadastro encerrada')
-            self._finish()
+            self._finish(c)
 
     def collect(self, tracks: list[Track], now: float, presence: Presence, night: bool = False) -> None:
         """Só uma trilha com várias amostras desconhecidas abre (ou troca) a oferta."""
@@ -259,7 +259,7 @@ class Enrollment:
                         c.presence.forget(NEW_PERSON)
                 else:
                     log('Outra pessoa nova apareceu: o cadastro passa para ela')
-                    self._finish()
+                    self._finish(c)
             if self.candidate is None:
                 self.candidate = Candidate(track_id=t.id, seen=now, presence=presence)
                 log('Pessoa nova vista: cadastro disponível até aparecer outra pessoa')

@@ -26,9 +26,11 @@ jobs:
       - name: Bibliotecas do sistema que o OpenCV usa
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
       - name: Dependencias
-        run: pip install -r ../../requirements.txt pyflakes==4.1.0 radon==6.0.1 coverage
+        run: pip install -r ../../requirements.txt pyflakes==4.1.0 radon==6.0.1 mypy==2.5.0 coverage
       - name: Erros de codigo (pyflakes)
         run: python -m pyflakes adapters facerec tests
+      - name: Tipos (mypy, configurado no mypy.ini)
+        run: python -m mypy
       - name: Testes
         run: python -m coverage run --source=facerec,adapters -m unittest discover -s tests -t .
       - name: Cobertura do App (minimo 90%)

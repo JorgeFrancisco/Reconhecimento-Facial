@@ -15,6 +15,7 @@ import dataclasses
 import time
 
 import cv2
+import numpy as np
 
 from .engine import DETAIL_IDLE, FrameResult
 from .log import log
@@ -35,7 +36,9 @@ class RoomVideo:
         self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
         self.last_seq = 0
         # imagem e rostos do mesmo momento, para a lista e a malha (ver live_faces)
-        self.frame, self.faces, self.faces_at = None, [], 0.0
+        self.frame: np.ndarray | None = None
+        self.faces: list = []
+        self.faces_at = 0.0
 
     def faces_in_view(self, now: float) -> list:
         """Os rostos que estão na imagem agora (`now` no relógio monotônico)."""
@@ -78,8 +81,7 @@ class RoomVideo:
         """
         if not self.on or self.detect is None:
             return
-        stuck = self.engine.detail_stuck() if self.video is not None else None
-        if stuck:  # imagem inútil chegando no ritmo: só reabrir o leitor resolve
+        if self.video is not None and (stuck := self.engine.detail_stuck()):  # imagem inútil chegando no ritmo: só reabrir o leitor resolve
             log(f'Reconhecimento {self.camera.of_room}: reabrindo o stream principal ({stuck})')
             self.video.stop()
             self.video = Camera(self.camera.source, max_fps=self.fps)
@@ -114,21 +116,20 @@ class RoomVideo:
     # ----------------------------------------------------------- quadro ---
     def step(self) -> tuple[FrameResult, tuple[int, int]] | None:
         """Analisa o quadro novo, se houver: (resultado, altura e largura das coordenadas dos rostos)."""
-        if not self.on:
+        pacing = self.pacing
+        if not self.on or pacing is None:
             return None
         detail, synced, size = None, True, None
         if self.detect is not None:  # dois streams: o secundário dita o ritmo, o principal dá o detalhe
-            frame, seq = self.detect.read()
-            if self.video is not None:
-                detail = self.video.read()[0]
-            if detail is not None:
+            frame, seq = pacing.read()
+            if self.video is not None and (detail := self.video.read()[0]) is not None:
                 self.main_size = detail.shape[:2]
-                synced = abs(self.detect.frame_time - self.video.frame_time) <= SYNC_TOLERANCE
+                synced = abs(pacing.frame_time - self.video.frame_time) <= SYNC_TOLERANCE
             size = self.main_size
             if size is None:  # o principal ainda não chegou nenhuma vez: as caixas precisam da escala dele
                 return None
         else:
-            frame, seq = self.video.read()
+            frame, seq = pacing.read()
         if frame is None or seq == self.last_seq:
             return None
         self.last_seq = seq

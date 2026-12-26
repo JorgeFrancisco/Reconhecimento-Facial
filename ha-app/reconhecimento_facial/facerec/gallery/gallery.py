@@ -18,7 +18,7 @@ NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não tr
 VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas amostras variadas
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
 PHOTO_SCORE_VERSION = 5  # versão da fórmula da nota da foto
-OLD_PHOTO_SCORE_WEIGHT = {5: 1.0, 4: 0.6, 3: 0.35}  # notas de fórmulas antigas valem menos
+OLD_PHOTO_SCORE_WEIGHT: dict[int | None, float] = {5: 1.0, 4: 0.6, 3: 0.35}  # notas de fórmulas antigas valem menos
 WEAK_PROTOTYPES = 3  # cadastro com menos amostras que isso é fraco (completa pela pessoa nova)
 MIN_PHOTO_SCORE = 120.0  # foto aceitável: mínimo para guardar e para cadastrar (0 a 1000)
 PHOTO_IMPROVEMENT = 1.15  # só troca a foto se a nova for 15% melhor
@@ -334,7 +334,8 @@ class Gallery:
         restored = [normalize(np.asarray(e, np.float32)) for e in embs]
         restored_night = [normalize(np.asarray(e, np.float32)) for e in night_embs or []]
         old = np.stack(restored) if restored else None
-        keep, to_night = [], []
+        keep: list[np.ndarray] = []
+        to_night: list[np.ndarray] = []
         for p in identity.prototypes:
             best = float(np.max(old @ p)) if old is not None else 1.0
             if best >= RESTORE_SAME:

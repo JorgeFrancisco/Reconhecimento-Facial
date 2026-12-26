@@ -276,7 +276,7 @@ class Camera:
     def _open(self) -> cv2.VideoCapture | None:
         if self.is_webcam:
             cap = open_webcam(int(self.source))
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*'MJPG'))
             # 640x480: a webcam entrega 30 fps; em 1280x720 cai para 5 fps
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.webcam_size[0])
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.webcam_size[1])

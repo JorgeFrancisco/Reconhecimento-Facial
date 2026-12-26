@@ -127,7 +127,7 @@ class Hub:
         identity = self.gallery.get(identity_id) if identity_id else None
         if identity is None:
             return 'Escolha um ID na lista antes de juntar amostras'
-        if self.guided.active:
+        if self.guided.capture is not None:
             return f'Já está juntando amostras de {self.guided.capture.name}. Aguarde terminar ou cancele'
         where = None
         if room is not None:
@@ -153,6 +153,7 @@ class Hub:
         if done and visitor is not None and all(i is not visitor for i in self.gallery.identities):
             # o visitante foi juntado a quem já tinha esse nome: o que estava em andamento segue nessa pessoa
             identity, capture, swap = self.gallery.by_name(name), self.guided.capture, self.photo_swap.swap
+            assert identity is not None  # acabou de receber as amostras do visitante
             if capture is not None and capture.identity is visitor:
                 capture.identity, capture.name = identity, self.gallery.display_name(identity)
             if swap is not None and swap.identity is visitor:

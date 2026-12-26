@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import cv2
 import numpy as np
 
 from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
 from ..render import TILE, square_crop, to_jpeg
+
+if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na primeira vez
+    from uniface import EDifFIQA, FaceAttribNet, HeadPose
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
@@ -101,7 +106,9 @@ class QualityModels:
     """HeadPose, eDifFIQA e FaceAttribNet, carregados só na primeira vez que forem necessários."""
 
     def __init__(self) -> None:
-        self._head_pose = self._quality = self._attributes = None
+        self._head_pose: HeadPose | None = None
+        self._quality: EDifFIQA | None = None
+        self._attributes: FaceAttribNet | None = None
 
     @property
     def head_pose(self):

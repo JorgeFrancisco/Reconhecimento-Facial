@@ -15,7 +15,7 @@ LIVE_CROP = 1.7  # recorte do rosto ao vivo e da malha, em relação ao tamanho 
 def name_color(name: str) -> tuple[int, int, int]:
     """Cor fixa para cada nome (a mesma pessoa tem sempre a mesma cor)."""
     h = hashlib.sha1(name.encode()).digest()
-    b, g, r = cv2.cvtColor(np.uint8([[[h[0] % 180, 200, 255]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    b, g, r = cv2.cvtColor(np.array([[[h[0] % 180, 200, 255]]], np.uint8), cv2.COLOR_HSV2BGR)[0, 0]
     return int(b), int(g), int(r)
 
 

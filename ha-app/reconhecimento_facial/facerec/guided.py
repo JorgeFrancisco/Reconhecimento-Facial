@@ -80,10 +80,11 @@ class Guided:
 
     def stop(self) -> str:
         """Botão Parar e guardar: termina antes do tempo e guarda o que já foi juntado."""
-        if self.capture is None:
+        c = self.capture
+        if c is None:
             return 'Nenhum Juntar amostras em andamento'
-        log(f'Cadastro guiado de {self.capture.name} parado antes do tempo')
-        self.status = self._finish()
+        log(f'Cadastro guiado de {c.name} parado antes do tempo')
+        self.status = self._finish(c)
         return self.status
 
     @staticmethod
@@ -134,14 +135,14 @@ class Guided:
             msg = (f'Juntando amostras de {c.name}: {len(c.samples)} rostos bons até agora. No fim, entram '
                    f'até {VARIED_PER_CAPTURE} amostras variadas (as quase iguais ficam de fora)')
         else:
-            msg = self._finish()
+            msg = self._finish(c)
         if msg == self.status:
             return None
         self.status = msg
         return msg
 
-    def _finish(self) -> str:
-        c, self.capture = self.capture, None
+    def _finish(self, c: GuidedCapture) -> str:
+        self.capture = None
         if len(c.samples) < MIN_SAMPLES:
             log(f'Cadastro guiado de {c.name}: só {len(c.samples)} rostos bons, nada guardado')
             return (f'{c.name}: só {len(c.samples)} rostos bons em {c.duration:.0f} s (mínimo {MIN_SAMPLES}), nada '

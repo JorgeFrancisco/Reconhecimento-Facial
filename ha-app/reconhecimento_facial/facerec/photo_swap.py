@@ -55,18 +55,17 @@ class PhotoSwap:
         if self.swap is not None:
             if self.swap.identity is identity:
                 self.swap.until, self.swap.room = now + self.duration, room
-                self._last = self._running_text(now)
+                self._last = self._running_text(self.swap)
                 return self._last
-            self.finish()  # outro ID: encerra a troca anterior
+            self._finish(self.swap)  # outro ID: encerra a troca anterior
         self.swap = _Swap(identity, now + self.duration, identity.photo_score, room, self.gallery.photo(identity))
         self.gallery.demote_photo(identity)
         where = f' na câmera {room}' if room else ''
         log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável{where}')
-        self._last = self._running_text(now)
+        self._last = self._running_text(self.swap)
         return self._last
 
-    def _running_text(self, now: float) -> str:
-        s = self.swap
+    def _running_text(self, s: _Swap) -> str:
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
             return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do tempo, uma melhor ainda a troca'
@@ -83,7 +82,7 @@ class PhotoSwap:
         s = self.swap
         if s is None:
             return None
-        msg = self.finish() if now >= s.until else self._running_text(now)
+        msg = self._finish(s) if now >= s.until else self._running_text(s)
         if msg == self._last:
             return None
         self._last = msg
@@ -111,11 +110,11 @@ class PhotoSwap:
         """Botão "Parar Trocar foto": encerra agora (fica a foto nova, se veio; senão a anterior)."""
         if self.swap is None:
             return 'Nenhuma troca de foto em andamento'
-        self._last = self.finish(stopped=True)
+        self._last = self._finish(self.swap, stopped=True)
         return self._last
 
-    def finish(self, stopped: bool = False) -> str:
-        s, self.swap = self.swap, None
+    def _finish(self, s: _Swap, stopped: bool = False) -> str:
+        self.swap = None
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
             label = photo_label(s.identity.photo_score)
