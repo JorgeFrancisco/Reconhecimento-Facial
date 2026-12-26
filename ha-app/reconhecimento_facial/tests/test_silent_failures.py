@@ -115,6 +115,20 @@ class ListTest(SilentTest):
         self.assertEqual(loader.call_count, 2)
 
 
+class ReopenTest(SilentTest):
+    def test_video_that_fails_to_open_is_tried_again(self):
+        self.sala.entities.enabled = False
+        self.play(1)
+        self.assertEqual(self.last('estado'), 'Desligado')
+        self.sala.entities.enabled = True
+        with mock.patch.object(room_module, 'Camera', side_effect=RuntimeError("can't start new thread")) as camera:
+            self.play(4)
+            self.assertEqual(self.last('estado'), 'Sem câmera')
+            self.assertLessEqual(camera.call_count, 2)  # sem insistir a cada volta
+        self.play(app_module.OPEN_RETRY + 1)
+        self.assertEqual(self.last('estado'), 'Ana')
+
+
 del SilentTest
 
 if __name__ == '__main__':

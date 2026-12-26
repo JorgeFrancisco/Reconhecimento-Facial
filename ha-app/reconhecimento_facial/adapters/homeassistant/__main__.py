@@ -82,6 +82,7 @@ def camera_text(c) -> str:
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
 
 
+OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
 MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
 
 
@@ -94,10 +95,17 @@ class RoomRuntime(RoomVideo):
         self.list_key: tuple | None = None  # o que a lista publicada mostra
         self.list_sent_at = 0.0
         self.health = AnalysisHealth()
+        self.open_retry_at = 0.0
 
     def open(self) -> None:
         self.health.reset()  # religado: o erro de antes não vale mais
+        self.open_retry_at = time.monotonic() + OPEN_RETRY  # só vale se a abertura falhar
         super().open()
+
+    @property
+    def should_reopen(self) -> bool:
+        """Ligado, mas sem leitor nenhum: a abertura falhou e ninguém mais tentaria."""
+        return self.on and self.pacing is None and time.monotonic() >= self.open_retry_at
 
     @property
     def error(self) -> str:
@@ -228,7 +236,7 @@ class HomeAssistantApp:
         "Desligado", não "Ninguém".
         """
         active = self.pub.room_active(room.entities)
-        if active and not room.on:
+        if active and (not room.on or room.should_reopen):
             room.open()
         elif not active and room.on:
             room.close()
