@@ -8,12 +8,22 @@
   **Erro na análise**, o atributo novo `erro` diz o motivo e a contagem, a luz e a lista mostram o
   mesmo. Uma falha isolada não muda nada, as outras câmeras seguem normais e o estado volta sozinho,
   sem contar como ausência o tempo em que o App não conseguiu ver o cômodo.
+- Câmera com dois streams: sem imagem do principal ninguém é reconhecido, e o sensor mostrava "Ninguém"
+  com gente no cômodo. Agora mostra **Sem câmera** até a primeira imagem dele, ou se ele ficar aberto
+  15 s sem mandar nenhuma.
+- Lista ou malha facial que não pode ser desenhada não congela mais o sensor **Quem está**. Se a malha
+  não carregar, a lista sai sem ela e o App tenta de novo a cada minuto.
+- Vídeo que falha ao abrir quando o cômodo é ligado é tentado de novo a cada 10 s. Antes ficava em
+  "Sem câmera" até desligar e ligar o interruptor.
+- Botão que falha (cadastrar, renomear, trocar foto, juntar amostras) mostra o erro no painel. Antes
+  ele só aparecia no log.
 - Se uma automação sua compara o sensor com "Ninguém" pelo contrário ("diferente de Ninguém" = tem
   gente), lembre que "Erro na análise", como "Sem câmera" e "Desligado", também é diferente.
 - Documentação: o App não detecta rosto falso (foto ou tela na frente da câmera). Não use o
   reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.
 - As bibliotecas passam a ter versão exata, as mesmas no App, no computador e nos testes.
-- Os tipos do núcleo são conferidos a cada envio (mypy). Isso não muda o funcionamento.
+- O motor foi dividido (luz, ritmo da detecção e vigia do stream principal em arquivos próprios) e os
+  tipos do núcleo são conferidos a cada envio (mypy). Isso não muda o funcionamento.
 
 ## 1.3.13
 
