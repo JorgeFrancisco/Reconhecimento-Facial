@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.12
+
+- Achada a causa do stream principal que abria e não reconhecia ninguém: às vezes o ffmpeg só entrega
+  imagem lisa (verde), no ritmo certo, e não se recupera. O App esperava 10 s e então aceitava a
+  imagem verde como boa. Em dois dias de log foram 29 de 198 aberturas (15%), e nenhum rosto foi
+  reconhecido nelas. Agora a imagem verde nunca é usada: depois de 5 s ele reabre o stream (10, 20 e
+  40 s nas tentativas seguintes) e registra `Vídeo sem imagem, reconectando`, com a cor e as últimas
+  mensagens do ffmpeg. Vale também para o stream que fica verde depois de aberto.
+- Lente tampada (imagem lisa de verdade) continua aceita, depois de duas tentativas.
+- Câmera que cai não deixa mais a última imagem valendo: quem aparecesse no mesmo lugar podia ser
+  reconhecido pelo rosto de quem estava nela.
+- As mensagens de erro do ffmpeg no log não são mais empurradas pelas linhas de cada imagem.
+
 ## 1.3.11
 
 - Câmera com dois streams não perde mais a sincronia depois de 27,8 h ligada. O ffmpeg escreve o

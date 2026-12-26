@@ -32,8 +32,34 @@ OPEN_TIMEOUT_MS = 10000  # limite para abrir o stream
 READ_TIMEOUT_MS = 10000  # limite para cada leitura (stream travado não prende a thread)
 NO_FRAME_RECONNECT = 15.0  # s sem nenhum quadro bom: fecha e reconecta
 # no começo de cada conexão, até a primeira imagem-chave, o decodificador entrega imagens de uma cor
-# só (verdes), que davam "Pouca luz" falso por alguns segundos: são descartadas, até este limite
-WARMUP_FRAMES = 50  # 10 s a 5 quadros/s; depois disso a imagem passa mesmo sendo lisa
+# só (verdes), que davam "Pouca luz" falso por alguns segundos: são descartadas. A imagem boa vem em até
+# ~3 s ou não vem mais: em uso, 29 de 198 aberturas ficaram lisas até o stream fechar, com as imagens
+# chegando no ritmo. Por isso, lisa por BLANK_PATIENCE s (o dobro a cada nova tentativa, para a câmera que
+# demora a mandar imagem-chave), o App reabre o stream.
+BLANK_PATIENCE = 5.0
+MAX_BLANK_PATIENCE = 40.0
+BLANK_TRIES = 2  # lisa mas não verde depois de tantas tentativas: é a cena mesmo (lente tampada), e passa
+
+
+def blank_patience(tries: int) -> float:
+    """Quanto esperar por uma imagem de verdade, depois de `tries` conexões seguidas só com imagem lisa."""
+    return min(BLANK_PATIENCE * 2 ** min(tries, 10), MAX_BLANK_PATIENCE)
+
+
+class BlankVideo(Exception):
+    """O ffmpeg só entrega imagem lisa: o decodificador não se recupera sozinho, é preciso reabrir."""
+
+
+def pixels(frame: np.ndarray) -> np.ndarray:
+    """Amostra da imagem: um pixel a cada 16 (todos, se ela for pequena)."""
+    step = 16 if min(frame.shape[:2]) >= 160 else 1
+    return frame[::step, ::step].reshape(-1, 3).astype(np.int16)
+
+
+def green(frame: np.ndarray) -> bool:
+    """Quase tudo verde puro (Y, U e V zerados): imagem vazia do decodificador, nunca uma cena."""
+    b, g, r = pixels(frame).T
+    return bool(((b < 20) & (r < 20) & (g > 100)).mean() > 0.8)
 
 
 def blank(frame: np.ndarray) -> bool:
@@ -42,12 +68,11 @@ def blank(frame: np.ndarray) -> bool:
     A imagem vazia vem com Y, U e V zerados, que em BGR é (0, ~135, 0): verde puro, às vezes com
     pedaços da cena. Uma cena de verdade nunca tem quase tudo verde puro nem uma cor só.
     """
-    step = 16 if min(frame.shape[:2]) >= 160 else 1  # amostra a cada 16 pixels (a imagem toda se pequena)
-    sample = frame[::step, ::step].reshape(-1, 3).astype(np.int16)
-    if float(sample.std(axis=0).max()) < 2.0:  # uma cor só (em cada canal)
+    if float(pixels(frame).std(axis=0).max()) < 2.0:  # uma cor só (em cada canal)
         return True
-    b, g, r = sample[:, 0], sample[:, 1], sample[:, 2]
-    return bool(((b < 20) & (r < 20) & (g > 100)).mean() > 0.8)
+    return green(frame)
+
+
 MAX_FAILED_READS = 100  # leituras seguidas com falha antes de reconectar
 FIRST_RETRY = 5  # s até tentar de novo; dobra a cada falha
 MAX_RETRY = 120  # s (não martela o go2rtc nem a câmera)
@@ -205,6 +230,8 @@ class _FfmpegMessages:
                 continue
             if (base := TIME_BASE.search(line)) is not None and int(base.group(2)):
                 time_base = int(base.group(1)) / int(base.group(2))
+            if 'Parsed_showinfo' in line:  # uma linha de cor por imagem: tiraria os erros da lista
+                continue
             self.tail.append(line)
             output = output or line.startswith('Output #0')
             if output and self.size is None and (size := output_size(line)):
@@ -226,6 +253,7 @@ class Camera:
         self._proc: subprocess.Popen | None = None
         self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
         self.frame_time = 0.0  # quando a imagem atual foi filmada, no relógio monotônico (com o ffmpeg)
+        self._blank_tries = 0  # conexões seguidas que só deram imagem lisa
         self._delays: list[float] = []  # atraso de cada imagem desde a última medida (s)
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
@@ -284,7 +312,7 @@ class Camera:
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
                     self.cond.notify_all()
-            self.connected = False
+            self._disconnected()
             cap.release()
             if self.running:
                 self.status = 'Vídeo parou, reconectando'
@@ -296,9 +324,16 @@ class Camera:
         while self.running:
             try:
                 frames, messages = self._run_ffmpeg()
+            except BlankVideo as e:
+                self._disconnected()
+                self._blank_tries += 1
+                self.status = 'Vídeo sem imagem, reconectando'
+                log(f'{self.status}: {e}')
+                time.sleep(1.0)
+                continue
             except Exception as e:  # noqa: BLE001 - ex.: sem memória para abrir o ffmpeg; sem isto a câmera nunca mais voltava
                 frames, messages = 0, [f'{type(e).__name__}: {e}']
-            self.connected = False
+            self._disconnected()
             if not self.running:
                 return
             detail = hide_password(messages[-1]) if messages else 'sem detalhe'
@@ -325,6 +360,13 @@ class Camera:
             log(f'{self.status} ({detail})')
             time.sleep(wait)
 
+    def _disconnected(self) -> None:
+        """Sem vídeo: a última imagem deixa de valer (senão o rosto de quem estava nela seria usado para
+        reconhecer quem aparecesse no mesmo lugar até a câmera voltar)."""
+        self.connected = False
+        with self.cond:
+            self.frame = None
+
     def _run_ffmpeg(self) -> tuple[int, list[str]]:
         """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
         gpu_scale = self.hardware and self.scale_driver is not None
@@ -344,6 +386,7 @@ class Camera:
 
         threading.Thread(target=watchdog, daemon=True).start()
         frames, delivered, base = 0, 0, None
+        blank_since = None  # quando começou a imagem lisa
         try:
             messages.size_ready.wait(OPEN_TIMEOUT_MS / 1000 + NO_FRAME_RECONNECT)
             if messages.size is None:
@@ -370,8 +413,19 @@ class Camera:
                 else:
                     self.frame_time = arrived
                 frames += 1
-                if delivered == 0 and frames <= WARMUP_FRAMES and blank(frame):
-                    continue  # ainda sem imagem-chave: imagem lisa (verde)
+                if not blank(frame):
+                    blank_since, self._blank_tries = None, 0
+                elif self._blank_tries < BLANK_TRIES or green(frame):
+                    blank_since = arrived if blank_since is None else blank_since
+                    lasted = arrived - blank_since
+                    if lasted >= blank_patience(self._blank_tries) and frames > 1:
+                        color = ', '.join(f'{v:.0f}' for v in pixels(frame).mean(axis=0))
+                        kind = 'verde' if green(frame) else 'de uma cor só'
+                        last = ' | '.join(hide_password(m) for m in list(messages.tail)[-3:])
+                        raise BlankVideo(f'imagem {kind} (BGR {color}) por {lasted:.0f} s, em {frames} imagens. '
+                                         f'Últimas mensagens do ffmpeg: {last}')
+                    if delivered == 0:
+                        continue  # ainda sem imagem-chave
                 delivered += 1
                 if delivered == 1:
                     where = 'no processador'
