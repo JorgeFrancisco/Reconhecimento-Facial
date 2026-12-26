@@ -129,6 +129,36 @@ class ReopenTest(SilentTest):
         self.assertEqual(self.last('estado'), 'Ana')
 
 
+class ButtonTest(SilentTest):
+    """Botão que falha: a resposta aparece no painel, e os outros botões da mesma volta funcionam."""
+
+    def test_every_button_answers(self):
+        hub, pub = self.app.hub, self.app.pub
+        for flag, owner, method, topic in (
+            ('enroll_requested', hub, 'enroll', 'cadastro/status'),
+            ('rename_requested', hub, 'rename', 'editar/status'),
+            ('photo_reset_requested', hub, 'swap_photo', 'editar/trocar_foto/status'),
+            ('photo_stop_requested', hub.photo_swap, 'stop', 'editar/trocar_foto/status'),
+            ('photo_cancel_requested', hub, 'cancel_photo_swap', 'editar/trocar_foto/status'),
+            ('guided_requested', hub, 'start_guided', 'editar/juntar/status'),
+            ('guided_cancel_requested', hub, 'cancel_guided', 'editar/juntar/status'),
+            ('guided_stop_requested', hub, 'stop_guided', 'editar/juntar/status'),
+        ):
+            with self.subTest(button=flag), mock.patch.object(owner, method, side_effect=RuntimeError('disco cheio')):
+                self.client.publish.reset_mock()
+                setattr(pub, flag, True)
+                self.play(1)
+                self.assertIn('disco cheio', self.command_status(topic))
+                self.assertFalse(getattr(pub, flag))
+                self.assertTrue(any('RuntimeError: disco cheio' in line for line in self.logged))  # e a pilha no log
+
+    def test_one_button_failing_does_not_hold_the_next(self):
+        self.app.pub.rename_requested = self.app.pub.guided_stop_requested = True
+        with mock.patch.object(self.app.hub, 'rename', side_effect=RuntimeError('x')):
+            self.app.guarded('comandos', self.app.handle_commands)
+        self.assertIn('Nenhum Juntar amostras', self.command_status('editar/juntar/status'))
+
+
 del SilentTest
 
 if __name__ == '__main__':

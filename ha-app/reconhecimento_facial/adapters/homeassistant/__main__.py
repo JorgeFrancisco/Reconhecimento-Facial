@@ -245,34 +245,46 @@ class HomeAssistantApp:
 
     # ---------------------------------------------------------- comandos ---
     def handle_commands(self) -> None:
-        pub = self.pub
-        if pub.enroll_requested:  # botão "Cadastrar pessoa"
-            pub.enroll_requested = False
-            if self.hub.enroll(pub.enroll_name):
-                pub.set_enroll_name('')
-        if pub.rename_requested:  # botão "Renomear ID"
-            pub.rename_requested = False
-            pub.edit_status(self.hub.rename(pub.selected_id(), pub.edit_name))
-        if pub.photo_reset_requested:  # botão "Trocar foto do ID"
-            pub.photo_reset_requested = False
-            self.hub.photo_swap.set_duration(pub.photo_seconds)
-            pub.photo_status(self.hub.swap_photo(pub.selected_id(), room=pub.photo_room))
-        if pub.photo_stop_requested:  # botão "Parar Trocar foto"
-            pub.photo_stop_requested = False
-            pub.photo_status(self.hub.photo_swap.stop())
-        if pub.photo_cancel_requested:  # botão "Cancelar e voltar foto"
-            pub.photo_cancel_requested = False
-            pub.photo_status(self.hub.cancel_photo_swap())
-        if pub.guided_requested:  # botão "Juntar amostras do ID"
-            pub.guided_requested = False
-            self.hub.guided.set_duration(pub.guided_seconds)
-            pub.guided_status(self.hub.start_guided(pub.selected_id(), room=pub.guided_room))
-        if pub.guided_cancel_requested:  # botão "Cancelar e descartar"
-            pub.guided_cancel_requested = False
-            pub.guided_status(self.hub.cancel_guided())
-        if pub.guided_stop_requested:  # botão "Parar e guardar"
-            pub.guided_stop_requested = False
-            pub.guided_status(self.hub.stop_guided())
+        """Os botões apertados desde a última volta."""
+        pub, hub = self.pub, self.hub
+        self._button('enroll_requested', 'Cadastrar pessoa', self._enroll, self._enroll_failed)
+        self._button('rename_requested', 'Renomear ID', lambda: hub.rename(pub.selected_id(), pub.edit_name),
+                     pub.edit_status)
+        self._button('photo_reset_requested', 'Trocar foto do ID', self._swap_photo, pub.photo_status)
+        self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
+        self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
+        self._button('guided_requested', 'Juntar amostras do ID', self._start_guided, pub.guided_status)
+        self._button('guided_cancel_requested', 'Cancelar e descartar', hub.cancel_guided, pub.guided_status)
+        self._button('guided_stop_requested', 'Parar e guardar', hub.stop_guided, pub.guided_status)
+
+    def _button(self, flag: str, name: str, action, status) -> None:
+        """Se o botão foi apertado, faz o que ele pede e mostra a resposta, também quando dá errado."""
+        if not getattr(self.pub, flag):
+            return
+        setattr(self.pub, flag, False)
+        try:
+            message = action()
+        except Exception as e:  # noqa: BLE001 - um botão com problema não segura os outros
+            if (text := error_text(f'botão {name}', e)) is not None:
+                log(text)
+            message = hide_password(f'{name}: não deu certo ({type(e).__name__}: {e}). Veja o log do App')
+        if message:
+            status(message)
+
+    def _enroll(self) -> None:
+        if self.hub.enroll(self.pub.enroll_name):  # o resultado sai no status da oferta (publish_enrollment)
+            self.pub.set_enroll_name('')
+
+    def _enroll_failed(self, message: str) -> None:
+        self.hub.enrollment.refuse(message, clean_name(self.pub.enroll_name), time.time())
+
+    def _swap_photo(self) -> str:
+        self.hub.photo_swap.set_duration(self.pub.photo_seconds)
+        return self.hub.swap_photo(self.pub.selected_id(), room=self.pub.photo_room)
+
+    def _start_guided(self) -> str:
+        self.hub.guided.set_duration(self.pub.guided_seconds)
+        return self.hub.start_guided(self.pub.selected_id(), room=self.pub.guided_room)
 
     # ---------------------------------------------------------- publicar ---
     def publish_enrollment(self) -> None:

@@ -134,7 +134,7 @@ class Enrollment:
         if self.candidate is not None:
             self.candidate.seen += seconds
 
-    def _refuse(self, msg: str, name: str, now: float) -> bool:
+    def refuse(self, msg: str, name: str, now: float) -> bool:
         """Cadastro recusado: a mensagem fica no status por um tempo e vai para o log."""
         self.status = self.notice = msg
         self.notice_until = now + NOTICE_HOLD
@@ -353,7 +353,7 @@ class Enrollment:
             self.status = self.notice = 'Digite um nome antes de cadastrar'
             self.notice_until = now + NOTICE_HOLD
         elif reserved_name(name):
-            return self._refuse(f'"{name}" é usado para quem não tem cadastro. Digite o nome da pessoa', name, now)
+            return self.refuse(f'"{name}" é usado para quem não tem cadastro. Digite o nome da pessoa', name, now)
         elif c is None:
             self.status = 'Nenhuma pessoa nova para cadastrar'
         elif c.identity is not None:
@@ -375,13 +375,13 @@ class Enrollment:
             if known is not None and not self.gallery.weak(known) and not c.has_photo():
                 # parecer alguém com cadastro bom e não dar o nome é rosto duvidoso dessa pessoa;
                 # sem foto aceitável para conferir, não vira amostra dela
-                return self._refuse(f'Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é '
+                return self.refuse(f'Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é '
                                     f'ruim para conferir se é a mesma pessoa. {hint}', name, now)
             if len(good) < MIN_SAMPLES_ENROLL:
                 with_quality = c.with_quality(self.min_quality)
                 why = (f'só {with_quality} de {len(c.samples)} amostras com qualidade' if with_quality < MIN_SAMPLES_ENROLL
                        else f'só {len(good)} amostras com qualidade parecidas entre si')
-                return self._refuse(f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}', name, now)
+                return self.refuse(f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}', name, now)
             existing = self.gallery.by_name(name)
             identity = self.gallery.enroll(good, name, c.night)  # nome que já existe: amostras vão para esse ID
             photo_status = self._store_photo(identity)
