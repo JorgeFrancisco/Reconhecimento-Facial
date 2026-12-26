@@ -82,6 +82,9 @@ def camera_text(c) -> str:
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
 
 
+MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
+
+
 class RoomRuntime(RoomVideo):
     """Uma câmera: os vídeos e o motor dela (RoomVideo, igual no computador) e as entidades do cômodo."""
 
@@ -126,6 +129,7 @@ class HomeAssistantApp:
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
             f'(qualidade mínima {s.learn_min_quality})')
         self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
+        self.mesh_retry_at = 0.0
         self.last_gallery: list | None = None
         self.gallery_sent_at = 0.0
 
@@ -149,20 +153,25 @@ class HomeAssistantApp:
             self.guarded('cadastro', self.tick_commands)
             self.guarded('oferta de cadastro', self.publish_enrollment)
             for room in self.rooms:
-                self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
+                presence = self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
+                if presence is not None:  # à parte: a lista com problema não segura o estado do cômodo
+                    self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
             self.guarded('painel da galeria', self.publish_gallery)
             self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
 
-    def guarded(self, what: str, action, *args) -> None:
-        """Uma etapa do laço: se ela falhar, o erro vai para o log e as outras câmeras e etapas seguem."""
+    def guarded(self, what: str, action, *args):
+        """Uma etapa do laço: se ela falhar, o erro vai para o log e as outras câmeras e etapas seguem.
+
+        Devolve o que a etapa devolveu (None se ela falhou)."""
         try:
-            action(*args)
+            return action(*args)
         except Exception as e:  # noqa: BLE001
             if (text := error_text(what, e)) is not None:
                 log(text)
+            return None
 
     def sync_room(self, room: RoomRuntime) -> None:
         self.sync_video(room)
@@ -266,12 +275,14 @@ class HomeAssistantApp:
         self.pub.new_person(enrollment.active)
         self.pub.enroll_status(enrollment.status)
 
-    def publish_presence(self, room: RoomRuntime) -> None:
+    def publish_presence(self, room: RoomRuntime) -> PresenceState | None:
         """Quem está no cômodo. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
-        isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro."""
+        isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro.
+
+        Devolve o que a lista deve mostrar (None: ela também fica como está)."""
         gallery, engine, entities, error = self.gallery, room.engine, room.entities, room.error
         if room.on and room.connected and room.health.pending:
-            return
+            return None
         if error:
             presence = PresenceState([], [], ANALYSIS_ERROR, ANALYSIS_ERROR)
             entities.marks([])  # os quadrados da última análise boa não valem mais
@@ -279,7 +290,6 @@ class HomeAssistantApp:
             presence = engine.presence.update(time.time())
         entities.countdown(presence.countdown)
         people = tuple(presence.known) + tuple(presence.unknown)
-        self.publish_list(room, presence)
         off = not room.on
         connected = not off and room.connected
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
@@ -296,6 +306,7 @@ class HomeAssistantApp:
                 'erro': error or None,
             },
         )
+        return presence
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no cômodo: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
@@ -312,8 +323,9 @@ class HomeAssistantApp:
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
         if key == room.list_key and not entities.photos_pending and not due:
             return
-        if live:
-            self._draw_live(room, rows)
+        if live and tick >= self.mesh_retry_at:  # sem a malha, a lista sai só com as fotos
+            self.mesh_retry_at = tick + MESH_RETRY
+            self.guarded(f'malha {room.camera.of_room}', self._draw_live, room, rows)
         empty = self._empty_text(room, presence)
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
         room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
@@ -371,6 +383,7 @@ class HomeAssistantApp:
                 row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
                 x1, y1, x2, y2 = view.face.bbox[:4]
                 row.extra = f'semelhanca {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
+        self.mesh_retry_at = 0.0  # funcionou
 
     @staticmethod
     def _empty_text(room: RoomRuntime, presence) -> str:

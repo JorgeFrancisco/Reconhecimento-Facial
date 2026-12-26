@@ -3,6 +3,7 @@
 import unittest
 from unittest import mock
 
+from adapters.homeassistant import __main__ as app_module
 from facerec import room as room_module
 
 from tests import test_analysis_failure as failure
@@ -85,6 +86,33 @@ class MainStreamTest(SilentTest):
         self.play(5)
         self.assertIsNotNone(self.sala.video)
         self.assertEqual(self.published('estado'), [])
+
+
+class ListTest(SilentTest):
+    """A lista com problema não pode segurar o estado do cômodo."""
+
+    def test_state_goes_on_when_the_list_fails(self):
+        self.panel.side_effect = RuntimeError('desenho')
+        self.detector.faces = []
+        self.play(8)
+        self.assertEqual((self.last('estado'), self.last('estado', 'quarto')), ('Ninguém', 'Ninguém'))
+        self.assertTrue(any('RuntimeError: desenho' in line for line in self.logged))
+
+    def test_mesh_that_does_not_load_keeps_state_and_list(self):
+        loader = mock.patch.object(app_module, 'load_mesher', side_effect=OSError('modelo')).start()
+        self.detector.faces = []
+        self.play(8)
+        self.sala.entities.mesh_on = True
+        self.detector.faces = [FakeFace(100, 100)]
+        self.panel.reset_mock()
+        self.play(10)
+        self.assertEqual(self.last('estado'), 'Ana')
+        rows = [c.args[0] for c in self.panel.call_args_list if c.args[1]]  # as listas com a malha ligada
+        self.assertEqual([r.name for r in rows[-1]], ['Ana'])
+        self.assertTrue(any('ERRO em malha da Sala: OSError' in line for line in self.logged))
+        self.assertEqual(loader.call_count, 1)  # carregar é lento: não tenta de novo a cada volta
+        self.play(app_module.MESH_RETRY)
+        self.assertEqual(loader.call_count, 2)
 
 
 del SilentTest
