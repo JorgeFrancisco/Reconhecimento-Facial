@@ -21,11 +21,9 @@ from .log import log
 from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, RECOGNIZED, UNCERTAIN, light_text, summarize
 from .photo_swap import PhotoSwap
 from .presence import Presence
+from .room_light import RoomLight
 from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
-from .vision.light import (
-    INFRARED, LOW, NORMAL, REF_LOW, LightReference, bright_part, face_brightness, face_light, light_level,
-    light_mode,
-)
+from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal
@@ -60,7 +58,6 @@ DETAIL_IDLE = 120.0
 STUCK_DETAIL_AFTER = 30.0
 STUCK_DETAIL_MISSES = 40
 STUCK_DETAIL_CONFIDENCE = 0.9
-LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do cômodo mudar (ignora oscilações)
 
 
 @dataclass
@@ -99,13 +96,30 @@ class _Source:
     faces: int  # quantos rostos o detector achou
 
 
+class _PartField:
+    """Campo que uma das partes do motor guarda, lido e trocado também pelo motor."""
+
+    def __init__(self, part: str, name: str) -> None:
+        self.part, self.name = part, name
+
+    def __get__(self, engine, _owner=None):
+        return self if engine is None else getattr(getattr(engine, self.part), self.name)
+
+    def __set__(self, engine, value) -> None:
+        setattr(getattr(engine, self.part), self.name, value)
+
+
 class Engine:
+    light = _PartField('room_light', 'current')  # luz do cômodo para o HA
+    night = _PartField('room_light', 'night')
+    light_reference = _PartField('room_light', 'reference')
+
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
                  quality: QualityModels, enrollment: Enrollment, guided: Guided,
                  light_reference: LightReference | None = None, refiner=None) -> None:
         self.settings, self.camera = settings, camera
         self.refiner = refiner  # detector pequeno para achar o rosto no recorte do stream principal
-        self.light_reference = light_reference or LightReference()  # parte clara típica de dia nesta câmera
+        self.room_light = RoomLight(camera, light_reference)
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
         self.detector, self.recognizer, self.quality = detector, recognizer, quality
         self.tracker = Tracker()
@@ -124,11 +138,6 @@ class Engine:
         self._detail_wanted_at = time.time()  # começa aberto: o App aprende o tamanho do principal
         self._detail_misses = 0  # recorte sem rosto seguidos (ver detail_stuck)
         self._detail_miss_since: float | None = None
-        self.color = self.brightness = self.bright = 0.0  # cor (~0 no infravermelho), brilho e parte clara
-        self.night = False  # pouca luz: escuro ou infravermelho (as amostras vão para outro conjunto)
-        self.light: str | None = None  # luz do cômodo para o HA (só muda depois de LIGHT_STABLE s igual)
-        self._light_seen: str | None = None  # luz do quadro atual
-        self._light_since = 0.0  # desde quando
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
@@ -247,20 +256,16 @@ class Engine:
         return FrameResult(detected, views, marks)
 
     def _measure_light(self, frame: np.ndarray, now: float) -> None:
-        """Luz do cômodo, medida na imagem que está sempre aberta (com dois streams, o secundário)."""
-        self.color, self.brightness = light_level(frame)
-        self.bright = bright_part(frame)
-        mode = light_mode(self.color, self.brightness, self._light_seen, self.bright,
-                          self.light_reference.value)  # com histerese
-        self.night = mode != NORMAL
-        self._update_light(mode, now)
-        self.stats['color'] += self.color
-        self.stats['brightness'] += self.brightness
-        self.stats['bright_part'] += self.bright
-        self.stats['night_frames'] += int(self.night)
-        if mode != INFRARED:  # o infravermelho tem outro brilho: não entra na referência de dia
+        """Luz do cômodo neste quadro, somada no resumo do minuto."""
+        light = self.room_light
+        light.measure(frame, now)
+        self.stats['color'] += light.color
+        self.stats['brightness'] += light.brightness
+        self.stats['bright_part'] += light.bright
+        self.stats['night_frames'] += int(light.night)
+        if not light.infrared:  # o infravermelho tem outro brilho: não entra na referência de dia
             self.stats['color_frames'] += 1
-            self.stats['color_bright_part'] += self.bright
+            self.stats['color_bright_part'] += light.bright
 
     def _detection_interval(self, now: float) -> float:
         """Ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos na
@@ -337,22 +342,12 @@ class Engine:
         log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
         self.pause()
         self._last_detection = self._active_until = self._moved_at = self._camera_quiet_since = 0.0
-        self._detail_wanted_at = self._light_since = now
+        self._detail_wanted_at = now
+        self.room_light.restart(now)
         self._ignored_spots = []
         self.forget_detail_misses()
         self.motion.brightness, self.motion.stable_from = [], 0.0
         self._reset_stats(now)
-
-    def _update_light(self, mode: str, now: float) -> None:
-        """Troca a luz do cômodo só quando a nova luz se mantém por LIGHT_STABLE s."""
-        if mode != self._light_seen:
-            self._light_seen, self._light_since = mode, now
-        if mode != self.light and (self.light is None or now - self._light_since >= LIGHT_STABLE):
-            ref = self.light_reference.value
-            light = (f'parte clara {self.bright:.0f}, {100 * self.bright / ref:.0f}% da referência {ref:.0f}' if ref
-                     else f'brilho {self.brightness:.0f}, ainda sem referência')
-            log(f'[{self.camera.room}] Luz: {mode} (cor {self.color:.1f}, {light})')
-            self.light = mode
 
     def set_camera_motion(self, moving: bool | None, now: float | None = None) -> None:
         """Sensor de movimento da câmera (do HA): ligou acelera na hora; desligado permite economizar.
@@ -504,7 +499,7 @@ class Engine:
             p.new_person = self.enrollment.offer_note()
         identity = self._identity_by_name(track.name) if track.name else None
         ref = identity.face_reference(self.camera.slug) if identity is not None else None
-        if ref and p.light_frames and self._light_seen != INFRARED:  # para comparar com a luz do cômodo
+        if ref and p.light_frames and not self.room_light.infrared:  # para comparar com a luz do cômodo
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
@@ -534,26 +529,11 @@ class Engine:
         """
         p = track.passage
         bright, sides, contrast = face_light(frame, face)
-        p.add_light(bright, sides, contrast, self._light_seen, is_frontal(face))
+        p.add_light(bright, sides, contrast, self.room_light.seen, is_frontal(face))
         if now - track.quality_at >= QUALITY_EVERY:
             track.quality_at = now
             p.qualities.append(self.quality.face_quality(frame, face))
         return bright
-
-    def _sample_night(self, identity, bright: float | None) -> tuple[bool, str]:
-        """Em que luz guardar uma amostra desta pessoa: (pouca luz?, como foi decidido).
-
-        No infravermelho é sempre pouca luz (a imagem inteira fica sem cor). Com cor, decide pelo
-        rosto: pouca luz quando o brilho dele fica abaixo de REF_LOW do brilho típico do rosto da
-        própria pessoa com boa luz (o tom de pele não conta). Sem essa referência ainda (pessoa
-        nova, poucos quadros), vale a luz do cômodo.
-        """
-        if self._light_seen == INFRARED:
-            return True, 'infravermelho'
-        ref = identity.face_reference(self.camera.slug) if identity is not None else None
-        if ref is None or bright is None:
-            return self.night, 'cômodo'
-        return bright < REF_LOW * ref, 'rosto'
 
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
         """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""
@@ -600,7 +580,7 @@ class Engine:
         capture = self.guided.capture
         if capture is not None and self.guided.offer(
             track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
-            self._sample_night(capture.identity, bright)[0], now,
+            self.room_light.sample_night(capture.identity, bright)[0], now,
         ):
             track.clear_samples()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
             track.passage.guided = capture.name
@@ -671,7 +651,7 @@ class Engine:
             track.confirmed_at, track.confirmed_id, track.confirmed_sim = now, identity.id, m.sim
         self.presence.mark(m.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
-        if reliable and track.good_brights and self._light_seen != INFRARED:
+        if reliable and track.good_brights and not self.room_light.infrared:
             self.gallery.note_face_light(identity, self.camera.slug, track.good_brights[-1])  # referência
         if identity.name is None and identity.id not in self.settings.fixed_names:
             self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
@@ -718,7 +698,7 @@ class Engine:
         if sim >= NEAR_DUPLICATE:
             return f'quase_igual ({sim:.2f}, já tem amostra assim)'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
-        night, how = self._sample_night(identity, bright)
-        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self._light_seen}"
+        night, how = self.room_light.sample_night(identity, bright)
+        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
         self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night)
         return None
