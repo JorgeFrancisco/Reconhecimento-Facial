@@ -30,11 +30,11 @@ from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
-from facerec.models import WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
+from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
-from facerec.room import MinuteReport, RoomVideo  # noqa: E402
+from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .motion import CameraMotion  # noqa: E402
@@ -43,7 +43,6 @@ from .supervisor import migrate_options  # noqa: E402
 
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
-IN_VIEW = 1.5  # s desde o último quadro com o rosto para contar como "na imagem agora"
 # Com alguém na lista, ela é reenviada de tempos em tempos: o cartão "ao vivo" do HA só desenha
 # uma imagem quando chega a seguinte, e um cartão aberto depois do último envio (painel aberto
 # agora, ou cartão que aparece quando o reconhecimento é religado) ficaria em branco.
@@ -73,9 +72,6 @@ def open_gallery(settings: Settings) -> Gallery:
     if settings.export_gallery:
         storage.export_to_share()
     return gallery
-
-
-REFINE_SIZE = 320  # entrada do detector do recorte: o rosto ocupa boa parte dele
 
 
 def camera_text(c) -> str:
@@ -309,7 +305,7 @@ class HomeAssistantApp:
     def _list_rows(self, room: RoomRuntime, presence, now: float, tick: float) -> list[tuple[Row, object]]:
         """As linhas da lista, cada uma com o rosto que está na imagem agora (ou None)."""
         mesh_on, enrollment = room.entities.mesh_on, self.hub.enrollment
-        by_person, loose = self._faces_by_person(room.faces if tick - room.faces_at < IN_VIEW else [])
+        by_person, loose = self._faces_by_person(room.faces_in_view(tick))
         rows = []
         for name in presence.known + presence.unknown:
             view = by_person.get(name)

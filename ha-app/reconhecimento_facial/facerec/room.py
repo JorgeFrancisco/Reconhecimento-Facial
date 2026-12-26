@@ -21,6 +21,8 @@ from .log import log
 from .vision.camera import Camera, process_cpu_seconds
 from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
+IN_VIEW = 1.5  # s desde o último quadro com o rosto para contar como "na imagem agora"
+
 
 class RoomVideo:
     def __init__(self, camera, engine, fps: float, mirror: bool = False) -> None:
@@ -34,6 +36,10 @@ class RoomVideo:
         self.last_seq = 0
         # imagem e rostos do mesmo momento, para a lista e a malha (ver live_faces)
         self.frame, self.faces, self.faces_at = None, [], 0.0
+
+    def faces_in_view(self, now: float) -> list:
+        """Os rostos que estão na imagem agora (`now` no relógio monotônico)."""
+        return self.faces if now - self.faces_at < IN_VIEW else []
 
     # ---------------------------------------------------------- streams ---
     @property

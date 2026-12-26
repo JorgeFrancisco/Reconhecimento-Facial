@@ -1,0 +1,382 @@
+"""Camada do Home Assistant: comandos, lista do painel, arquivos do App, Supervisor e sensor de movimento."""
+
+import json
+import os
+import time
+import types
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+from adapters.homeassistant import __main__ as app_module
+from adapters.homeassistant import motion, storage, supervisor
+from adapters.homeassistant import mqtt as mqtt_module
+from facerec.config import CameraConfig, Settings
+from facerec.engine import FaceView
+from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
+
+from tests import test_robustness as base
+from tests.helpers import FakeFace, random_person, sample_of
+
+
+def message(topic: str, text: str):
+    return types.SimpleNamespace(topic=topic, payload=text.encode())
+
+
+class CommandsTest(base.AppTest):
+    def setUp(self):
+        super().setUp()
+        self.pub, self.cli = self.app.pub, mock.Mock()
+        self.ident = self.app.gallery.identities[0].id
+
+    def send(self, command: str, text: str = 'PRESS') -> dict:
+        """Comando vindo do HA; devolve o que o App publicou de volta, por tópico."""
+        self.cli.reset_mock()
+        self.pub._handle_message(self.cli, message(f'{self.pub.base}/{command}', text))
+        return {c.args[0].removeprefix(f'{self.pub.base}/'): c.args[1] for c in self.cli.publish.call_args_list}
+
+    def test_each_button_calls_its_own_action(self):
+        hub = self.app.hub
+        self.send('editar/id/set', f'Ana ({self.ident})')
+        for command, owner, method in (
+            ('cadastro/iniciar', hub, 'enroll'), ('editar/renomear', hub, 'rename'),
+            ('editar/trocar_foto', hub, 'swap_photo'), ('editar/trocar_foto/parar', hub.photo_swap, 'stop'),
+            ('editar/trocar_foto/cancelar', hub, 'cancel_photo_swap'), ('editar/juntar', hub, 'start_guided'),
+            ('editar/juntar/cancelar', hub, 'cancel_guided'), ('editar/juntar/parar', hub, 'stop_guided'),
+        ):
+            with self.subTest(command), mock.patch.object(owner, method, return_value='feito') as action:
+                self.send(command)
+                self.app.handle_commands()
+                self.app.handle_commands()  # um aperto, uma vez só
+                action.assert_called_once()
+
+    def test_renaming_from_the_panel(self):
+        self.assertEqual(self.send('editar/id/set', f'Ana ({self.ident})'),
+                         {'editar/id': f'Ana ({self.ident})', 'editar/nome': 'Ana'})
+        self.assertEqual(self.send('editar/nome/set', 'Bia' + 'x' * 60)['editar/nome'], 'Bia' + 'x' * 37)
+        self.send('editar/nome/set', 'Bia')
+        self.send('editar/renomear')
+        self.app.handle_commands()
+        self.assertEqual(self.app.gallery.identities[0].name, 'Bia')
+
+    def test_visitor_has_no_name_to_edit(self):
+        self.assertEqual(self.send('editar/id/set', 'Visitante (FACE-1)')['editar/nome'], '')
+
+    def test_choice_kept_by_the_broker_comes_back_after_a_restart(self):
+        self.pub.id_options = ['Ana (FACE-1)']
+        self.send('editar/id', 'Outra (FACE-2)')  # não existe mais
+        self.assertEqual(self.pub.edit_id, '')
+        self.send('editar/id', 'Ana (FACE-1)')
+        self.assertEqual(self.pub.edit_id, 'Ana (FACE-1)')
+
+    def test_camera_and_time_of_each_command_are_kept(self):
+        for command, room, seconds in (('juntar', 'guided_room', 'guided_seconds'),
+                                       ('trocar_foto', 'photo_room', 'photo_seconds')):
+            with self.subTest(command):
+                self.assertEqual(self.send(f'editar/{command}/camera/set', 'Quarto'), {f'editar/{command}/camera': 'Quarto'})
+                self.assertEqual(self.send(f'editar/{command}/camera/set', 'Porão'), {f'editar/{command}/camera': 'Quarto'})
+                self.assertEqual(self.send(f'editar/{command}/tempo/set', '45'), {f'editar/{command}/tempo': '45'})
+                self.assertEqual(self.send(f'editar/{command}/tempo/set', 'abc'), {f'editar/{command}/tempo': '45'})
+                self.assertEqual((getattr(self.pub, room), getattr(self.pub, seconds)), ('Quarto', 45))
+        self.assertEqual(storage.load_prefs(), {'guided_room': 'Quarto', 'guided_seconds': 45,
+                                               'photo_swap_room': 'Quarto', 'photo_swap_seconds': 45})
+        again = mqtt_module.Publisher(self.app.settings.cameras)  # App reiniciado
+        self.assertEqual((again.guided_room, again.photo_room, again.guided_seconds, again.photo_seconds),
+                         ('Quarto', 'Quarto', 45, 45))
+
+    def test_general_switch_closes_every_camera_and_survives_a_restart(self):
+        self.app.sync_video(self.app.rooms[0])
+        self.assertEqual(self.send('geral/set', 'OFF'), {'geral/estado': 'OFF'})
+        self.app.sync_video(self.app.rooms[0])
+        self.assertFalse(self.app.rooms[0].on)
+        self.assertFalse(storage.load_switches()[0])
+
+    def test_switches_of_a_room(self):
+        room = self.app.rooms[0].entities
+        for command, attr in (('ligado', 'enabled'), ('foto', 'photo_on'), ('marcar', 'marks_on'), ('malha', 'mesh_on')):
+            for text in ('ON', 'OFF'):
+                with self.subTest(command=command, text=text):
+                    self.assertTrue(room.on_message(self.cli, f'{room.base}/{command}/set', text))
+                    self.assertEqual(getattr(room, attr), text == 'ON')
+                    self.assertEqual(self.cli.publish.call_args.args[:2], (f'{room.base}/{command}/estado', text))
+        self.assertFalse(room.on_message(self.cli, f'{room.base}/outro/set', 'ON'))
+        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}))
+
+    def test_home_assistant_restart_sends_the_images_again(self):
+        for room in self.app.rooms:
+            room.entities.photos_pending = False
+        self.pub._handle_message(self.cli, message('homeassistant/status', 'offline'))
+        self.assertFalse(self.app.rooms[0].entities.photos_pending)
+        self.pub._handle_message(self.cli, message('homeassistant/status', 'online'))
+        self.assertTrue(self.pub.gallery_pending and self.app.rooms[0].entities.photos_pending)
+        self.assertGreater(self.pub.images_after, time.monotonic())
+
+    def test_unknown_command_is_ignored(self):
+        self.assertEqual(self.send('nao/existe'), {})
+
+    def test_status_is_published_only_when_it_changes(self):
+        cli = self.pub.cli
+        for method, values in ((self.pub.photo_left, ('43 s', '42 s')), (self.pub.guided_left, ('43 s', '42 s')),
+                               (self.app.rooms[0].entities.light, ('Luz normal', 'Pouca luz')),
+                               (self.app.rooms[0].entities.countdown, ('00:10', '00:09'))):
+            cli.publish.reset_mock()
+            for value in (values[0], values[0], values[1]):
+                method(value)
+            self.assertEqual([c.args[1] for c in cli.publish.call_args_list], list(values))
+
+    def test_progress_of_the_commands_reaches_the_panel(self):
+        with mock.patch.object(self.app.hub, 'tick', return_value='juntando'), \
+                mock.patch.object(self.app.hub.photo_swap, 'tick', return_value='trocando'), \
+                mock.patch.object(self.app.hub, 'suggested_name', return_value='Ana'):
+            self.app.tick_commands()
+        self.assertEqual((self.pub._last_guided, self.pub._last_photo, self.pub.enroll_name), ('juntando', 'trocando', 'Ana'))
+
+
+class ListTest(base.AppTest):
+    """Lista de quem está no cômodo."""
+
+    def setUp(self):
+        super().setUp()
+        self.room = self.app.rooms[0]
+        self.room.open()
+        self.panel = mock.patch.object(app_module, 'room_panel', wraps=app_module.room_panel).start()
+        self.room.entities.photos = self.sent = mock.Mock()
+        self.room.frame = np.full((480, 640, 3), 120, np.uint8)
+
+    def publish(self, *views, known=(), unknown=()):
+        self.room.faces, self.room.faces_at = list(views), time.monotonic()
+        self.room.list_key = None
+        self.app.publish_list(self.room, types.SimpleNamespace(known=list(known), unknown=list(unknown)))
+        return self.panel.call_args.args
+
+    def view(self, **kwargs):
+        ana = self.app.gallery.identities[0]
+        return FaceView(FakeFace(100, 100), **{'title': 'Ana', 'detail': '', 'sim': 0.8, 'known': True, 'track_id': 1,
+                                               'identity_id': ana.id, **kwargs})
+
+    def stranger(self, **kwargs):
+        return self.view(title='Desconhecido', detail='4 amostras', known=False, identity_id=None, **kwargs)
+
+    def test_person_with_and_without_the_mesh(self):
+        (row,), mesh_on, *_ = self.publish(self.view(), known=['Ana'])
+        self.assertEqual((row.name, row.ident, row.status, row.live, mesh_on),
+                         ('Ana', self.app.gallery.identities[0].id, '', None, False))
+        self.room.entities.mesh_on = True
+        mesher = mock.Mock(**{'predict.return_value': [types.SimpleNamespace(landmarks=np.zeros((478, 3)))]})
+        with mock.patch.object(app_module, 'load_mesher', return_value=(mesher, mock.Mock())) as load:
+            (row, face), *_ = self.publish(self.view(), self.stranger(), known=['Ana'])
+            self.publish(self.view(), known=['Ana'])
+        load.assert_called_once()
+        self.assertEqual((row.status, row.extra), ('na imagem agora', 'semelhanca 0.80, rosto 120 px'))
+        self.assertIsNotNone(row.live)
+        self.assertEqual((face.name, face.ident, face.known), ('Desconhecido', '4 amostras', False))
+        (row,), *_ = self.publish(known=['Ana'])
+        self.assertEqual((row.status, row.live), ('fora de vista', None))
+
+    def test_new_person_appears_only_with_the_offer_open(self):
+        new, view = app_module.NEW_PERSON, self.stranger(new_person=True)
+        self.assertEqual(self.publish(view, unknown=[new])[0], [])
+        self.assertEqual(self.panel.call_args.args[2], 'Ninguem reconhecido')
+        self.app.hub.enrollment.candidate = types.SimpleNamespace(photo=None)
+        self.app.hub.enrollment.active = True
+        self.assertEqual([r.name for r in self.publish(view, unknown=[new])[0]], ['Pessoa nova'])
+
+    def test_visitor_is_not_shown_as_a_name(self):
+        visitor = self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)])
+        (row,), *_ = self.publish(unknown=[self.app.gallery.display_name(visitor)])
+        self.assertEqual((row.name, row.ident, row.known), ('Visitante', visitor.id, False))
+
+    def test_text_of_an_empty_list(self):
+        self.assertIn('Sala', self.publish()[2])
+        self.room.entities.mesh_on = True
+        self.assertEqual(self.publish()[2], 'Nenhum rosto na imagem')
+        self.room.on = False
+        self.assertEqual(self.publish()[2], 'Reconhecimento desligado')
+
+    def test_same_list_is_not_sent_again(self):
+        presence = types.SimpleNamespace(known=[], unknown=[])
+        self.publish()
+        self.room.entities.photos_pending = False
+        self.app.publish_list(self.room, presence)
+        self.sent.assert_called_once()
+        self.app.pub.images_after = time.monotonic() + 60  # HA reiniciando
+        self.room.list_key = None
+        self.app.publish_list(self.room, presence)
+        self.sent.assert_called_once()
+
+    def test_panel_boxes_only_with_the_switch_on(self):
+        self.detector.faces = [FakeFace(64, 48, 96)]
+        self.recognizer.embeddings = {64 + 96 * 0.3: self.ana}
+        marks = self.room.entities.marks = mock.Mock()
+        self.room.entities.marks_on = False
+        self.app.process_room(self.room)
+        marks.assert_not_called()
+        self.room.entities.marks_on, self.room.engine._last_detection = True, 0.0
+        self.app.process_room(self.room)
+        marks.assert_called_once_with([[10.0, 10.0, 15.0, 20.0]])
+
+
+class StartTest(base.TempDataTest):
+    def setUp(self):
+        super().setUp()
+        mock.patch.object(storage, 'DATA', self.dir).start()
+
+    def gallery(self) -> Gallery:
+        return Gallery(GalleryStore(storage.GALLERY), PhotoStore(storage.PHOTOS))
+
+    def test_options_converted_from_the_old_format_win(self):
+        (self.dir / 'options.json').write_text(json.dumps({'threshold': 0.5, 'cameras': [{'room': 'Sala', 'source': 'x'}]}))
+        with mock.patch.object(app_module, 'migrate_options', return_value=None):
+            self.assertEqual(app_module.load_settings().threshold, 0.5)
+        with mock.patch.object(app_module, 'migrate_options', return_value={'threshold': 0.42}):
+            self.assertEqual(app_module.load_settings().threshold, 0.42)
+
+    def test_opening_deletes_restores_and_exports(self):
+        gallery = self.gallery()
+        ana = gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Ana')
+        bia = gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
+        gallery.photos.write(ana.id, b'jpeg')
+        gallery.save(force=True)
+        opened = app_module.open_gallery(Settings(delete_ids=[bia.id], export_gallery=True))
+        self.assertEqual([i.name for i in opened.identities], ['Ana'])
+        self.assertTrue((storage.SHARE / 'gallery.json').exists())
+        self.assertEqual([p.read_bytes() for p in (storage.SHARE / 'photos').iterdir()], [b'jpeg'])
+
+    def test_gallery_of_a_newer_version_is_never_touched(self):
+        with mock.patch.object(app_module, 'Gallery', side_effect=NewerGalleryError('versão 9')), \
+                self.assertRaises(SystemExit):
+            app_module.open_gallery(Settings())
+        self.assertTrue(any('Nada foi alterado' in line for line in self.logged))
+
+    def test_app_without_a_valid_room_stops_with_a_reason(self):
+        with mock.patch.object(app_module, 'load_settings', lambda: Settings(cameras=[])), self.assertRaises(SystemExit):
+            app_module.HomeAssistantApp()
+        self.assertTrue(any('nenhum cômodo válido' in line for line in self.logged))
+
+    def test_password_is_hidden_in_the_camera_list(self):
+        text = app_module.camera_text(CameraConfig('Sala', 'rtsp://u:segredo@h/1', detect_source='rtsp://u:segredo@h/2'))
+        self.assertIn('detecção', text)
+        self.assertNotIn('segredo', text + app_module.camera_text(CameraConfig('Sala', 'rtsp://u:segredo@h/1')))
+
+    def test_new_installation_imports_the_exported_gallery(self):
+        storage.import_from_share()  # nada exportado
+        self.assertFalse(storage.GALLERY.exists())
+        (storage.SHARE / 'fotos').mkdir(parents=True)
+        (storage.SHARE / 'fotos' / 'a.jpg').write_bytes(b'jpeg')
+        (storage.SHARE / 'gallery.json').write_text('{}')
+        storage.import_from_share()
+        self.assertTrue(storage.GALLERY.exists() and (storage.PHOTOS / 'a.jpg').exists())
+        (storage.SHARE / 'gallery.json').write_text('outra')
+        storage.import_from_share()  # já tem galeria: nunca por cima
+        self.assertEqual(storage.GALLERY.read_text(), '{}')
+
+    def test_old_photo_folder_and_gallery(self):
+        storage.LEGACY_PHOTOS.mkdir()
+        storage.migrate_photo_folder()
+        self.assertTrue(storage.PHOTOS.is_dir() and not storage.LEGACY_PHOTOS.exists())
+        old = storage.LEGACY_GALLERY.with_name(storage.LEGACY_GALLERY.name + '.migrada')
+        old.write_text('{}')
+        storage.GALLERY.write_text('{}')
+        storage.remove_migrated_gallery()
+        self.assertTrue(old.exists())  # convertida agora: ainda é a segurança
+        os.utime(old, (time.time() - 2 * storage.MIGRATED_KEEP,) * 2)
+        storage.remove_migrated_gallery()
+        self.assertFalse(old.exists())
+
+    def test_old_samples_come_back_once(self):
+        gallery, person = self.gallery(), random_person()
+        ana = gallery.enroll([sample_of(person) for _ in range(3)], 'Ana')
+        storage.SHARE.mkdir()
+        storage.RESTORE.write_text(json.dumps({'items': [
+            {'id': ana.id, 'prototypes': [sample_of(person, 0.06).tolist()]}, {'id': 'FACE-SUMIU000', 'prototypes': [[1.0]]}]}))
+        before = len(ana.prototypes)
+        storage.restore_samples_from_share(gallery)
+        self.assertEqual(len(ana.prototypes), before + 1)
+        self.assertFalse(storage.RESTORE.exists())
+        self.assertTrue(any('não existe mais' in line for line in self.logged))
+        storage.RESTORE.write_text('estragado')
+        storage.restore_samples_from_share(gallery)
+        self.assertTrue(any('ignorado' in line for line in self.logged))
+
+    def test_broken_files_go_back_to_the_defaults(self):
+        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set())),
+                                    (storage.PREFS, storage.load_prefs, {}), (storage.LIGHT, storage.load_light_days, {})):
+            for content in (None, '{estragado', '[]', b'\xff\xfe'):
+                with self.subTest(path=path.name, content=content):
+                    if content is not None:
+                        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+                    self.assertEqual(load(), default)
+        storage.save_light_days({'Sala': {'1': 2}})
+        self.assertEqual(storage.load_light_days(), {'Sala': {'1': 2}})
+
+
+class SupervisorTest(base.TempDataTest):
+    def setUp(self):
+        super().setUp()
+        mock.patch.dict('os.environ', SUPERVISOR_TOKEN='x').start()
+        self.get = mock.patch.object(supervisor.requests, 'get').start()
+        self.post = mock.patch.object(supervisor.requests, 'post').start()
+
+    def test_state_of_an_entity(self):
+        self.get.return_value = mock.Mock(ok=True, **{'json.return_value': {'state': 'on'}})
+        self.assertEqual(supervisor.ha_state('binary_sensor.x'), 'on')
+        self.get.return_value.ok = False
+        self.assertIsNone(supervisor.ha_state('binary_sensor.x'))
+        self.get.side_effect = OSError('fora do ar')
+        self.assertIsNone(supervisor.ha_state('binary_sensor.x'))
+
+    def options(self, saved):
+        self.get.return_value = mock.Mock(**{'json.return_value': {'data': {'options': saved}}})
+
+    def test_only_the_old_format_is_converted(self):
+        self.options({'threshold': 0.5})
+        self.assertIsNone(supervisor.migrate_options({'threshold'}))
+        self.post.assert_not_called()
+        with mock.patch.object(supervisor, 'has_legacy_options', return_value=True), \
+                mock.patch.object(supervisor, 'migrate_option_keys', return_value={'threshold': 0.5, 'sumiu': 1}):
+            self.assertEqual(supervisor.migrate_options({'threshold'}), {'threshold': 0.5})
+            self.assertEqual(self.post.call_args.kwargs['json'], {'options': {'threshold': 0.5}})
+            self.post.side_effect = OSError('fora do ar')
+            self.assertIsNone(supervisor.migrate_options({'threshold'}))  # segue com as que recebeu
+
+
+class MotionSensorTest(unittest.TestCase):
+    def setUp(self):
+        self.logged = []
+        patch = mock.patch.object(motion, 'log', self.logged.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_reads_in_the_background_and_warns_once(self):
+        states = iter(['on', 'off', None, None, 'on', None])
+        with mock.patch.object(motion.threading, 'Thread') as thread:
+            sensor = motion.CameraMotion(['a', '', 'a'], read=lambda _e: next(states))
+            motion.CameraMotion(['', ''])
+        thread.assert_called_once()  # sem sensor nenhum, nem lê
+        seen = []
+        for _ in range(6):
+            sensor.poll_once()
+            seen.append(sensor.moving('a'))
+        self.assertEqual(seen, [True, False, None, None, True, None])
+        self.assertEqual(sum('indisponível' in line for line in self.logged), 2)  # uma vez por queda
+        self.assertIsNone(sensor.moving('outra'))
+        with mock.patch.object(sensor, 'poll_once') as poll, \
+                mock.patch.object(motion.time, 'sleep', side_effect=[None, base.Stop]), self.assertRaises(base.Stop):
+            sensor._loop()
+        self.assertEqual(poll.call_count, 2)
+
+
+class PanelImageTest(unittest.TestCase):
+    def test_gallery_grid(self):
+        jpeg = cv2.imencode('.jpg', np.full((50, 50, 3), 200, np.uint8))[1].tobytes()
+        entries = [('Ana', 'FACE-1', jpeg), ('Desconhecido (FACE-2)', 'FACE-2', None)]
+        image = cv2.imdecode(np.frombuffer(app_module.gallery_panel(entries * 3), np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(image.shape, (2 * 304, 4 * 240, 3))
+        self.assertGreater(image[120, 120].mean(), 150)  # a foto
+        self.assertTrue(app_module.gallery_panel([]))
+
+
+if __name__ == '__main__':
+    unittest.main()

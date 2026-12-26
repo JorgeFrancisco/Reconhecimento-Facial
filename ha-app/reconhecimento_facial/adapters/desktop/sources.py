@@ -9,12 +9,13 @@
 
 from __future__ import annotations
 
-import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
+
+from facerec.vision.camera import open_webcam
 
 MAX_WEBCAMS = 5  # índices procurados (0 a 4)
 NETWORK_FILE = 'cameras.txt'
@@ -70,8 +71,7 @@ def save_last_source(data: Path, source: str) -> None:
 
 
 def _webcam_works(index: int) -> bool:
-    backend = cv2.CAP_DSHOW if sys.platform == 'win32' else cv2.CAP_ANY
-    cap = cv2.VideoCapture(index, backend)
+    cap = open_webcam(index)
     try:
         if not cap.isOpened():
             return False

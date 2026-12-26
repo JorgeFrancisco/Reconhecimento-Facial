@@ -22,6 +22,7 @@ import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
 from facerec import photo_swap
+from facerec.enrollment import READY
 from facerec.guided import DURATION, MAX_DURATION, MIN_DURATION
 from facerec.log import error_text, log
 
@@ -34,7 +35,6 @@ IMAGES_DELAY = 5.0  # s depois de anunciar as câmeras (ou de o HA reiniciar) an
 # FLUSH_DELAY s depois, com um byte a mais depois do fim do JPEG (os decodificadores ignoram):
 # para o HA é outra imagem, e é ela que empurra a anterior para a tela.
 FLUSH_DELAY = 1.0
-READY = 'Pronto para cadastrar'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
 PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'

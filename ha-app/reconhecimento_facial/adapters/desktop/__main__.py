@@ -15,18 +15,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-import json
-
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
-from facerec.models import WIDE, limit_cpu, load_detector, load_mesher, load_recognizer
+from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer
+from facerec.render import LIVE_CROP, square_crop
 from facerec.room import MinuteReport, RoomVideo
 from facerec.vision.dual import iou, stretch
 from facerec.vision.quality import QualityModels
@@ -36,9 +37,10 @@ from .lab import LAB_KEYS, Lab
 from .sources import Source, WebcamFinder, choices, find_source, last_source, network_sources, save_last_source
 
 WINDOW = 'Reconhecimento Facial'
+ESC = 27
+PANEL_KEYS = {'v': 'show_video', 'b': 'show_covered', '1': 'show_face', '2': 'show_mesh'}  # tecla -> o que liga e desliga
 DEFAULT_DATA = Path(__file__).resolve().parents[4] / 'data'  # pasta data/ na raiz do repositório
 MESSAGE_SECONDS = 6.0
-REFINE_SIZE = 320  # detector do recorte do principal (o mesmo do App do HA)
 NOTEBOOK_FPS = 15.0  # modo notebook: analisa toda imagem da câmera (as iM4 mandam 15 por segundo)
 # modos da tecla "r": nome, explicação e os ajustes de ritmo que mudam (None = os do HA)
 MODES = [
@@ -46,7 +48,7 @@ MODES = [
     ('notebook', 'analisa toda imagem, sem economia (vídeo mais fluido)',
      {'fps': NOTEBOOK_FPS, 'idle_interval': 0.0, 'quiet_interval': 0.0, 'steady_interval': 0.0}),
 ]
-IN_VIEW = 1.5  # s desde o último quadro com o rosto para mostrar o rosto e a malha (como no HA)
+SNAPSHOT_STEPS = 15  # análises antes de salvar a imagem do --snapshot
 
 
 class EventLog:
@@ -63,19 +65,19 @@ class EventLog:
         self.csv = base / 'eventos.csv'
         if not self.csv.exists():
             self._write(self.HEADER)
-        self.interval, self.last = interval, 0.0
+        self.interval, self.last = interval, float('-inf')
 
     def _write(self, row: list[str]) -> None:
         with self.csv.open('a', encoding='utf-8', newline='') as f:
             csv.writer(f, delimiter=';', lineterminator='\n').writerow(row)
 
     def log(self, view) -> None:
-        now = time.time()
-        if now - self.last < self.interval:
+        tick = time.monotonic()  # com o relógio do sistema, ele voltar 1 h deixaria 1 h sem registro
+        if tick - self.last < self.interval:
             return
-        self.last = now
+        self.last = tick
         x1, y1, x2, y2 = (int(v) for v in view.face.bbox[:4])
-        row = [time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(now)), view.title, view.detail,
+        row = [time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(time.time())), view.title, view.detail,
                f'{view.sim:.3f}', f'{view.face.confidence:.2f}', str(max(x2 - x1, y2 - y1))]
         self._write(row)
 
@@ -170,6 +172,18 @@ def main() -> None:
     app.run()
 
 
+@dataclass
+class _Screen:
+    """O que a janela mostra de uma câmera, de uma análise até a seguinte."""
+
+    room: RoomVideo
+    canvas: np.ndarray | None = None  # None: ainda sem imagem
+    live: list = field(default_factory=list)  # rostos na imagem agora
+    marks: list = field(default_factory=list)  # quadrados da última detecção, e o que se sabe de cada rosto
+    mark_views: list = field(default_factory=list)
+    size: tuple[int, int] | None = None  # altura e largura das coordenadas dos rostos
+
+
 class DesktopApp:
     def __init__(self, args, settings: Settings, hub: Hub, detectors: dict, source: Source) -> None:
         self.args, self.settings, self.hub = args, settings, hub
@@ -200,6 +214,7 @@ class DesktopApp:
         self.message, self.message_until = '', 0.0
         self.roi_smooth: np.ndarray | None = None
         self.fps, self.proc_ms = 0.0, 0.0
+        self.steps, self.last_step = 0, time.perf_counter()  # análises feitas e a hora da última
         self.keys = (overlay.BASE_KEYS + [('b', 'coberto', 'covered')] + [(k, label, option) for k, option, label in LAB_KEYS]
                      + [('c', 'câmera', None), ('r', 'ritmo', None)] + overlay.ACTION_KEYS)
 
@@ -212,66 +227,78 @@ class DesktopApp:
         Entre uma volta e outra, só o painel de vídeo é atualizado, no ritmo da câmera (como o
         vídeo do card no HA, que não depende do App), com os quadrados da última detecção.
         """
-        canvas, live, steps, last_t = None, [], 0, time.perf_counter()
-        marks, mark_views, size = [], [], None
-        next_step = 0.0
+        screen, next_step = _Screen(self.room), 0.0
         while True:
-            room = self.room
+            if screen.room is not self.room:  # trocou de câmera ou de ritmo: espera a imagem nova
+                screen = _Screen(self.room)
             if MODES[self.mode][2] is not None:  # modo notebook: analisa assim que chega imagem nova
-                room.wait(0.05)
-            elif time.time() < next_step:  # modo HA, entre as voltas: só o vídeo
-                if canvas is not None and self.show_video and size is not None:
-                    video = self.video_frame(size)
-                    if video is not None:
-                        panel = self.video_panel(video, marks, mark_views, size)
-                        if panel.shape[1] <= canvas.shape[1]:
-                            canvas[:, :panel.shape[1]] = panel
-                if not self.args.snapshot:
-                    cv2.imshow(WINDOW, self.draw_picker(canvas if canvas is not None else self.waiting()))
-                if not self.handle_key(cv2.waitKey(15) & 0xFF, live):
-                    break
-                if not self.args.snapshot and cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                self.room.wait(0.05)
+            elif time.monotonic() < next_step:  # modo HA, entre as voltas: só o vídeo
+                self.refresh_video(screen)
+                if not self.show(screen, 15):
                     break
                 continue
-            next_step = time.time() + 1.0 / self.settings.fps
-            room.sync_detail()  # abre ou fecha o principal (dois streams)
-            t0 = time.perf_counter()
-            step = room.step()
-            self.hub.tick()
-            name = self.hub.suggested_name(self.hub.enroll_name)
-            if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
-                self.hub.enroll_name = name
-            self.report.run([room])  # resumo de minuto, igual ao do HA
-            if step is not None:
-                result, size = step
-                if result.detected:
-                    marks, mark_views = result.marks, result.faces
-                steps += 1
-                self.proc_ms = 0.9 * self.proc_ms + 0.1 * (time.perf_counter() - t0) * 1000
-                now = time.perf_counter()
-                self.fps = 0.9 * self.fps + 0.1 / max(now - last_t, 1e-6)
-                last_t = now
-                live = room.faces if time.monotonic() - room.faces_at < IN_VIEW else []
-                video = self.video_frame(size)
-                frame = room.frame if room.frame is not None else video
-                canvas = self.draw(frame, live, video, marks, mark_views, size)
-                if self.args.snapshot and steps >= 15:
-                    self.args.snapshot.parent.mkdir(parents=True, exist_ok=True)
-                    cv2.imwrite(str(self.args.snapshot), canvas)
-                    print(f'snapshot salvo em {self.args.snapshot} | rostos: {[v.title for v in mark_views]}')
-                    break
-            if not self.args.snapshot:
-                cv2.imshow(WINDOW, self.draw_picker(canvas if canvas is not None else self.waiting()))
-            if not self.handle_key(cv2.waitKey(1) & 0xFF, live):
+            next_step = time.monotonic() + 1.0 / self.settings.fps
+            self.analyse(screen)
+            if self.args.snapshot and self.steps >= SNAPSHOT_STEPS:
+                self.save_snapshot(screen)
                 break
-            if not self.args.snapshot and cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+            if not self.show(screen, 1):
                 break
-            if self.room is not room:  # trocou de câmera: a tela volta a esperar a nova
-                canvas, marks, mark_views = None, [], []
             self.engine.gallery.save()
         self.engine.gallery.save(force=True)
         self.room.close()
         cv2.destroyAllWindows()
+
+    def analyse(self, screen: _Screen) -> None:
+        """Uma volta do laço do App: analisa a imagem nova, se houver, e redesenha a janela."""
+        room, hub = self.room, self.hub
+        room.sync_detail()  # abre ou fecha o principal (dois streams)
+        t0 = time.perf_counter()
+        step = room.step()
+        hub.tick()
+        name = hub.suggested_name(hub.enroll_name)
+        if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
+            hub.enroll_name = name
+        self.report.run([room])  # resumo de minuto, igual ao do HA
+        if step is None:
+            return
+        result, screen.size = step
+        if result.detected:
+            screen.marks, screen.mark_views = result.marks, result.faces
+        now = time.perf_counter()
+        self.proc_ms = 0.9 * self.proc_ms + 0.1 * (now - t0) * 1000
+        self.fps = 0.9 * self.fps + 0.1 / max(now - self.last_step, 1e-6)
+        self.steps, self.last_step = self.steps + 1, now
+        screen.live = room.faces_in_view(time.monotonic())
+        video = self.video_frame(screen.size)
+        frame = room.frame if room.frame is not None else video
+        screen.canvas = self.draw(frame, screen.live, video, screen.marks, screen.mark_views, screen.size)
+
+    def refresh_video(self, screen: _Screen) -> None:
+        """Entre duas análises: só o painel de vídeo, com os quadrados da última detecção."""
+        if screen.canvas is None or not self.show_video:
+            return
+        video = self.video_frame(screen.size)
+        if video is None:
+            return
+        panel = self.video_panel(video, screen.marks, screen.mark_views, screen.size)
+        if panel.shape[1] <= screen.canvas.shape[1]:
+            screen.canvas[:, :panel.shape[1]] = panel
+
+    def show(self, screen: _Screen, wait_ms: int) -> bool:
+        """Mostra a janela e trata a tecla; devolve False para sair (tecla ou janela fechada)."""
+        if not self.args.snapshot:
+            cv2.imshow(WINDOW, self.draw_picker(screen.canvas if screen.canvas is not None else self.waiting()))
+        if not self.handle_key(cv2.waitKey(wait_ms) & 0xFF, screen.live):
+            return False
+        return bool(self.args.snapshot) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1
+
+    def save_snapshot(self, screen: _Screen) -> None:
+        path = self.args.snapshot
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(path), screen.canvas)
+        print(f'snapshot salvo em {path} | rostos: {[v.title for v in screen.mark_views]}')
 
     def waiting(self) -> np.ndarray:
         """Ainda sem imagem: a situação da câmera."""
@@ -324,7 +351,7 @@ class DesktopApp:
         else:
             if self.events:
                 self.events.log(main)
-            roi = np.array(overlay.square_roi(main.face.bbox, frame.shape), np.float64)
+            roi = np.array(square_crop(main.face.bbox, frame.shape, LIVE_CROP), np.float64)
             # média móvel: evita que o zoom do recorte trema a cada quadro
             self.roi_smooth = roi if self.roi_smooth is None else 0.75 * self.roi_smooth + 0.25 * roi
             x0, y0, side = (int(round(v)) for v in self.roi_smooth)
@@ -435,58 +462,65 @@ class DesktopApp:
 
     # ----------------------------------------------------------- teclas ---
     def handle_key(self, key: int, views: list) -> bool:
-        """Trata a tecla; devolve False para sair."""
+        """Trata a tecla; devolve False para sair. Lista aberta ou nome sendo digitado ficam com todas."""
         if self.mode_picker:
-            if key in (27, ord('r')):
-                self.mode_picker = False
-            elif ord('1') <= key < ord('1') + len(MODES):
-                self.mode_picker = False
-                self.set_mode(key - ord('1'))
-            return True
-        if self.picker is not None:
-            # lista de câmeras aberta: número escolhe, Esc (ou c) fecha
-            if key in (27, ord('c')):
-                self.picker = None
-            elif ord('1') <= key <= ord('9') and key - ord('1') < len(self.picker):
-                src = self.picker[key - ord('1')]
-                self.picker = None
-                self.switch_camera(src)
-            return True
-        if self.typing is not None:
-            # digitando o nome: as teclas viram texto (letras sem acento, números, espaço e hífen)
-            if key == 27:
-                self.typing = None
-            elif key in (13, 10):
-                self.finish_typing()
-            elif key == 8:
-                self.typing['text'] = self.typing['text'][:-1]
-            elif key != 255 and key < 128 and (chr(key).isalnum() or chr(key) in ' -') and len(self.typing['text']) < 30:
-                self.typing['text'] += chr(key)
-            return True
-        if key in (ord('q'), 27):
+            self.mode_key(key)
+        elif self.picker is not None:
+            self.picker_key(key)
+        elif self.typing is not None:
+            self.typing_key(key)
+        elif key in (ord('q'), ESC):
             return False
-        if key == ord('n'):
+        else:
+            self.command_key(chr(key), views)
+        return True
+
+    def mode_key(self, key: int) -> None:
+        """Lista de modos aberta: o número escolhe, Esc (ou r) fecha."""
+        if key in (ESC, ord('r')):
+            self.mode_picker = False
+        elif ord('1') <= key < ord('1') + len(MODES):
+            self.mode_picker = False
+            self.set_mode(key - ord('1'))
+
+    def picker_key(self, key: int) -> None:
+        """Lista de câmeras aberta: o número escolhe, Esc (ou c) fecha."""
+        if key in (ESC, ord('c')):
+            self.picker = None
+        elif ord('1') <= key <= ord('9') and key - ord('1') < len(self.picker):
+            src = self.picker[key - ord('1')]
+            self.picker = None
+            self.switch_camera(src)
+
+    def typing_key(self, key: int) -> None:
+        """Digitando o nome: as teclas viram texto (letras sem acento, números, espaço e hífen)."""
+        text = self.typing['text']
+        if key == ESC:
+            self.typing = None
+        elif key in (13, 10):
+            self.finish_typing()
+        elif key == 8:
+            self.typing['text'] = text[:-1]
+        elif key < 128 and (chr(key).isalnum() or chr(key) in ' -') and len(text) < 30:
+            self.typing['text'] = text + chr(key)
+
+    def command_key(self, key: str, views: list) -> None:
+        options = {k: option for k, option, _ in LAB_KEYS}
+        if key in PANEL_KEYS:
+            setattr(self, PANEL_KEYS[key], not getattr(self, PANEL_KEYS[key]))
+        elif key in options:
+            self.lab.toggle(options[key])
+        elif key == 'n':
             self.start_typing(views)
-        elif key == ord('c'):
+        elif key == 'c':
             self.finder.search(int(self.source.source) if self.source.is_webcam else None)
             self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
-        elif key == ord('r'):
+        elif key == 'r':
             self.mode_picker = True
-        elif key == ord('m'):
+        elif key == 'm':
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
-        elif key == ord('v'):
-            self.show_video = not self.show_video
-        elif key == ord('b'):
-            self.show_covered = not self.show_covered
+        if key == 'b':
             self.say('Rosto coberto: ' + ('ligado (~20 ms a mais por análise)' if self.show_covered else 'desligado'))
-        elif key == ord('1'):
-            self.show_face = not self.show_face
-        elif key == ord('2'):
-            self.show_mesh = not self.show_mesh
-        for k, option, _ in LAB_KEYS:
-            if key == ord(k):
-                self.lab.toggle(option)
-        return True
 
     def start_typing(self, views: list) -> None:
         engine, hub = self.engine, self.hub

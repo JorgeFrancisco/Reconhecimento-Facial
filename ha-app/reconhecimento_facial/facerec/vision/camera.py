@@ -241,6 +241,10 @@ class _FfmpegMessages:
         self.size_ready.set()  # o ffmpeg terminou: ninguém espera mais pelo tamanho
 
 
+def open_webcam(index: int) -> cv2.VideoCapture:
+    return cv2.VideoCapture(index, cv2.CAP_DSHOW if sys.platform == 'win32' else cv2.CAP_ANY)
+
+
 class Camera:
     def __init__(self, source: str, webcam_size: tuple[int, int] = (640, 480), max_fps: float = 5.0) -> None:
         self.source = source
@@ -271,8 +275,7 @@ class Camera:
 
     def _open(self) -> cv2.VideoCapture | None:
         if self.is_webcam:
-            backend = cv2.CAP_DSHOW if sys.platform == 'win32' else cv2.CAP_ANY
-            cap = cv2.VideoCapture(int(self.source), backend)
+            cap = open_webcam(int(self.source))
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
             # 640x480: a webcam entrega 30 fps; em 1280x720 cai para 5 fps
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.webcam_size[0])

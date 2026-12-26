@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
-from ..render import TILE, to_jpeg
+from ..render import TILE, square_crop, to_jpeg
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
@@ -93,11 +93,7 @@ def photo_label(score: float) -> str:
 
 
 def face_crop_jpeg(frame: np.ndarray, face) -> bytes:
-    h, w = frame.shape[:2]
-    x1, y1, x2, y2 = face.bbox[:4]
-    side = int(min(max(x2 - x1, y2 - y1) * 1.6, h, w))
-    x0 = int(np.clip((x1 + x2) / 2 - side / 2, 0, w - side))
-    y0 = int(np.clip((y1 + y2) / 2 - side / 2, 0, h - side))
+    x0, y0, side = square_crop(face.bbox, frame.shape, 1.6)
     return to_jpeg(cv2.resize(frame[y0 : y0 + side, x0 : x0 + side], (TILE, TILE)))
 
 

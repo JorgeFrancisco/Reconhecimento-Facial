@@ -34,6 +34,7 @@ def limit_cpu(threads: int) -> None:
     cv2.setNumThreads(threads)
 
 
+REFINE_SIZE = 320  # entrada do detector do recorte do principal: o rosto ocupa boa parte dele
 WIDE = 16 / 9  # proporção das câmeras de rede (o principal e o secundário esticado)
 
 

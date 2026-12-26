@@ -101,7 +101,9 @@ class FakeCamera:
     take_delay = ffmpeg_cpu
 
 
-class LoopTest(TempDataTest):
+class AppTest(TempDataTest):
+    """O App montado com câmera, modelos e broker falsos."""
+
     def setUp(self):
         super().setUp()
         self.ana, self.detector, self.recognizer = random_person(), FakeDetector(), FakeRecognizer()
@@ -132,6 +134,8 @@ class LoopTest(TempDataTest):
             self.app.run()
         return done[0]
 
+
+class LoopTest(AppTest):
     def test_the_loop_works_without_failures(self):  # controle: o arranjo do teste funciona
         self.detector.faces = [FakeFace(100, 100)]
         self.assertEqual(self.turns(4), 4)

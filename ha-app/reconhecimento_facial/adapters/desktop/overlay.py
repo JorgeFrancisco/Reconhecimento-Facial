@@ -7,6 +7,7 @@ import numpy as np
 
 from facerec.enrollment import READY
 from facerec.render import name_color, put_text
+from facerec.vision.quality import COVERED
 
 PANEL = 480  # lado de cada painel (quadrado)
 MESH_MODES = ('full', 'partial', 'points')
@@ -19,15 +20,6 @@ ACTION_KEYS = [('m', 'modo', None), ('n', 'nome', None), ('q', 'sair', None)]
 def title(img, text):
     cv2.rectangle(img, (0, 0), (img.shape[1], 30), (40, 40, 40), -1)
     put_text(img, text, (10, 21), 0.6, (255, 255, 255), 1)
-
-
-def square_roi(bbox, shape, margin: float = 0.35) -> tuple[int, int, int]:
-    x1, y1, x2, y2 = bbox[:4]
-    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-    side = int(min(max(x2 - x1, y2 - y1) * (1 + 2 * margin), shape[0], shape[1]))
-    x0 = int(np.clip(cx - side / 2, 0, shape[1] - side))
-    y0 = int(np.clip(cy - side / 2, 0, shape[0] - side))
-    return x0, y0, side
 
 
 def video_panel(frame: np.ndarray, boxes: list) -> np.ndarray:
@@ -106,7 +98,6 @@ def _wrap(text: str, width: int, scale: float) -> list[str]:
     return lines + ([line] if line else [])
 
 
-COVERED = 0.5  # a partir daqui o rosto aparece como coberto
 COVERED_COLOR = (0, 140, 255)  # laranja
 
 
