@@ -1,5 +1,5 @@
 uniface[cpu]==4.3.0
-opencv-python>=4.9
-numpy
-paho-mqtt>=2,<3
-requests
+opencv-python==5.1.0.95
+numpy==2.4.6
+paho-mqtt==2.2.0
+requests==2.34.2

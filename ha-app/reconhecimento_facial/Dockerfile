@@ -10,7 +10,9 @@ RUN apt-get update \
         ffmpeg intel-media-va-driver i965-va-driver vainfo \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install "uniface[cpu]==4.3.0" "paho-mqtt>=2,<3" requests
+# versoes exatas, iguais as do requirements.txt (computador e CI). O opencv-python e o pacote que o uniface
+# ja instala: nao somar o opencv-python-headless, que escreve na mesma pasta cv2
+RUN pip install "uniface[cpu]==4.3.0" "opencv-python==5.1.0.95" "numpy==2.4.6" "paho-mqtt==2.2.0" "requests==2.34.2"
 
 WORKDIR /app
 # copia o App e, se existir no servidor, a galeria inicial (não versionada)
