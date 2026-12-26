@@ -172,8 +172,13 @@ class Gallery:
     def save(self, force: bool = False) -> None:
         if not (self._dirty and (force or time.time() - self._saved_at > SAVE_INTERVAL)):
             return
+        self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
         self.store.save([i.to_dict() for i in self.identities])
-        self._dirty, self._saved_at = False, time.time()
+        self._dirty = False
+
+    def shift_clock(self, seconds: float) -> None:
+        """O relógio andou `seconds` (negativo: para trás): a próxima gravação automática acompanha."""
+        self._saved_at += seconds
 
     # ------------------------------------------------------ reconhecimento ---
     def evaluate(self, emb: np.ndarray) -> Match:

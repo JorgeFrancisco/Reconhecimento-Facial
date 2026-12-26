@@ -131,7 +131,7 @@ class RoomVideo:
         result = self.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
         if result.detected:
             self.frame, self.faces = self.live_faces(frame, detail, synced, size, result.faces)
-            self.faces_at = time.time()
+            self.faces_at = time.monotonic()
         return result, (size if size is not None else frame.shape[:2])
 
     def live_faces(self, frame, detail, synced: bool, size, faces: list) -> tuple:

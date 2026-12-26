@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import sys
 import time
 
 from . import storage
@@ -27,7 +29,7 @@ os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de impo
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore  # noqa: E402
-from facerec.log import log  # noqa: E402
+from facerec.log import error_text, log  # noqa: E402
 from facerec.models import WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
 from facerec.presence import NEW_PERSON  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
@@ -121,43 +123,70 @@ class HomeAssistantApp:
         self.gallery_sent_at = 0.0
 
     def run(self) -> None:
+        try:
+            self.loop()
+        finally:  # App parando: grava o que ainda esperava o próximo intervalo
+            self.guarded('gravar a galeria', self.gallery.save, True)
+
+    def loop(self) -> None:
         interval = 1.0 / self.settings.fps
         while True:
-            start = time.time()
-            self.handle_commands()
+            start = time.monotonic()  # com o relógio do sistema, ele voltar 1 h faria o laço dormir 1 h
+            self.guarded('comandos', self.handle_commands)
             self.hub.enroll_name = clean_name(self.pub.enroll_name)
             for room in self.rooms:
-                self.sync_video(room)
-            for room in self.rooms:
-                if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
-                    room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
-                room.sync_detail()
+                self.guarded(f'vídeo {room.camera.of_room}', self.sync_room, room)
             for room in self.rooms:  # um quadro de cada câmera por volta
-                self.process_room(room)
-                for passage in room.engine.take_passages():
-                    room.entities.passage(passage)
-            guided = self.hub.tick()
-            name = self.hub.suggested_name(self.pub.enroll_name)
-            if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
-                self.pub.set_enroll_name(name)
-            if guided:
-                self.pub.guided_status(guided)  # andamento do cadastro guiado
-            self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
-            swap = self.hub.photo_swap.tick(time.time())
-            if swap:
-                self.pub.photo_status(swap)  # andamento e resultado do Trocar foto
-            self.pub.photo_left(self.hub.photo_swap.remaining(time.time()))
-            self.publish_enrollment()
+                self.guarded(f'análise {room.camera.of_room}', self.process_room, room)
+                self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
+            self.guarded('cadastro', self.tick_commands)
+            self.guarded('oferta de cadastro', self.publish_enrollment)
             for room in self.rooms:
-                self.publish_presence(room)
-            self.publish_gallery()
-            self.pub.flush_images()
-            self.gallery.save()
-            self.report.run(self.rooms)  # resumo de minuto (motor, CPU e atraso)
-            light_days = self.hub.take_light_days()
-            if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
-                storage.save_light_days(light_days)
-            time.sleep(max(0.0, interval - (time.time() - start)))
+                self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
+            self.guarded('painel da galeria', self.publish_gallery)
+            self.guarded('imagens', self.pub.flush_images)
+            self.guarded('gravar a galeria', self.gallery.save)
+            self.guarded('resumo de minuto', self.minute_report)
+            time.sleep(max(0.0, interval - (time.monotonic() - start)))
+
+    def guarded(self, what: str, action, *args) -> None:
+        """Uma etapa do laço: se ela falhar, o erro vai para o log e as outras câmeras e etapas seguem."""
+        try:
+            action(*args)
+        except Exception as e:  # noqa: BLE001
+            if (text := error_text(what, e)) is not None:
+                log(text)
+
+    def sync_room(self, room: RoomRuntime) -> None:
+        self.sync_video(room)
+        if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
+            room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
+        room.sync_detail()
+
+    @staticmethod
+    def publish_passages(room: RoomRuntime) -> None:
+        for passage in room.engine.take_passages():
+            room.entities.passage(passage)
+
+    def tick_commands(self) -> None:
+        """Andamento da oferta de cadastro, do Juntar amostras e do Trocar foto."""
+        guided = self.hub.tick()
+        name = self.hub.suggested_name(self.pub.enroll_name)
+        if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
+            self.pub.set_enroll_name(name)
+        if guided:
+            self.pub.guided_status(guided)  # andamento do cadastro guiado
+        self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
+        swap = self.hub.photo_swap.tick(time.time())
+        if swap:
+            self.pub.photo_status(swap)  # andamento e resultado do Trocar foto
+        self.pub.photo_left(self.hub.photo_swap.remaining(time.time()))
+
+    def minute_report(self) -> None:
+        self.report.run(self.rooms)  # resumo de minuto (motor, CPU e atraso)
+        light_days = self.hub.take_light_days()
+        if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
+            storage.save_light_days(light_days)
 
     def process_room(self, room: RoomRuntime) -> None:
         """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""
@@ -246,17 +275,17 @@ class HomeAssistantApp:
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no cômodo: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
         gallery, engine, entities = self.gallery, room.engine, room.entities
-        now, mesh_on = time.time(), entities.mesh_on
-        if now < self.pub.images_after:
+        now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
+        if tick < self.pub.images_after:
             return
-        faces = room.faces if now - room.faces_at < IN_VIEW else []
+        faces = room.faces if tick - room.faces_at < IN_VIEW else []
         by_person: dict[str, object] = {}  # nome da presença -> rosto na imagem
         loose = []  # rostos ainda sem nome (incerto, desconhecido)
         for view in faces:
             identity = gallery.get(view.identity_id) if view.known and view.identity_id else None
             if identity is not None:
                 by_person.setdefault(gallery.display_name(identity), view)
-            elif view.title == 'Pessoa nova':
+            elif view.new_person:
                 by_person.setdefault(NEW_PERSON, view)
             else:
                 loose.append(view)
@@ -292,7 +321,7 @@ class HomeAssistantApp:
             tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, off,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
-        due = (live and now - room.list_sent_at >= LIVE_INTERVAL) or (rows and now - room.list_sent_at >= LIST_RESEND)
+        due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
         if key == room.list_key and not entities.photos_pending and not due:
             return
         if live:
@@ -312,7 +341,7 @@ class HomeAssistantApp:
         else:
             empty = f'{engine.camera.room} {engine.camera.empty}'
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
-        room.list_key, room.list_sent_at, entities.photos_pending = key, now, False
+        room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
 
     def publish_gallery(self) -> None:
         """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""
@@ -322,9 +351,9 @@ class HomeAssistantApp:
              int(i.last_seen // 60) if i.last_seen else None)  # muda a cada minuto, não a cada quadro
             for i in gallery.identities
         ]
-        if time.time() - self.gallery_sent_at >= GALLERY_RESEND:
+        if time.monotonic() - self.gallery_sent_at >= GALLERY_RESEND:
             pub.gallery_pending = True  # a imagem não é retida: reenvia de vez em quando
-        if time.time() < pub.images_after or (signature == self.last_gallery and not pub.gallery_pending):
+        if time.monotonic() < pub.images_after or (signature == self.last_gallery and not pub.gallery_pending):
             return
         order = sorted(
             gallery.identities,
@@ -352,8 +381,14 @@ class HomeAssistantApp:
         ]
         pub.id_list([f'{"Visitante" if d["nome"].startswith("Desconhecido (") else d["nome"]} ({d["id"]})' for d in items])
         pub.gallery(items, gallery_panel([(gallery.display_name(i), i.id, photos[i.id]) for i in order]))
-        self.last_gallery, pub.gallery_pending, self.gallery_sent_at = signature, False, time.time()
+        self.last_gallery, pub.gallery_pending, self.gallery_sent_at = signature, False, time.monotonic()
+
+
+def main() -> None:
+    # processo 1 do contêiner: sem isto o SIGTERM é ignorado, e cada parada levava 10 s e um SIGKILL
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    HomeAssistantApp().run()
 
 
 if __name__ == '__main__':
-    HomeAssistantApp().run()
+    main()

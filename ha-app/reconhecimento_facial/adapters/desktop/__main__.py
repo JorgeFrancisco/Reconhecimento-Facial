@@ -251,7 +251,7 @@ class DesktopApp:
                 now = time.perf_counter()
                 self.fps = 0.9 * self.fps + 0.1 / max(now - last_t, 1e-6)
                 last_t = now
-                live = room.faces if time.time() - room.faces_at < IN_VIEW else []
+                live = room.faces if time.monotonic() - room.faces_at < IN_VIEW else []
                 video = self.video_frame(size)
                 frame = room.frame if room.frame is not None else video
                 canvas = self.draw(frame, live, video, marks, mark_views, size)

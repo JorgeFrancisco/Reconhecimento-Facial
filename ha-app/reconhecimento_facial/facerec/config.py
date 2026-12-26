@@ -92,6 +92,11 @@ def clean_name(text: str | None) -> str:
     return ' '.join(''.join(' ' if unicodedata.category(c).startswith('C') else c for c in text).split())
 
 
+def reserved_name(name: str) -> bool:
+    """Nome que o App usa para quem não tem cadastro: como nome de pessoa, ela contaria como desconhecida."""
+    return name.startswith('Desconhecido') or name == 'Visitante'
+
+
 def parse_fixed_names(lines: list[str]) -> dict[str, str]:
     """Linhas "FACE-XXXXXXXX=Nome" -> {ID: nome}."""
     names = {}

@@ -55,7 +55,7 @@ MAX_WIDTH = 1920  # largura máxima das imagens entregues pelo ffmpeg (a câmera
 RENDER_DEVICE = '/dev/dri/renderD128'  # placa de vídeo para o ffmpeg (VAAPI)
 # a saída do ffmpeg ("Video: rawvideo (...), bgr24(...), 1920x1080 ..."): largura e altura das imagens
 OUTPUT_SIZE = re.compile(r'rawvideo\b.*?\b(\d{1,5})x(\d{1,5})\b')
-CREDENTIALS = re.compile(r'(\w+://)[^/\s]*@')  # usuário e senha numa URL (rtsp://admin:senha@...)
+CREDENTIALS = re.compile(r'(\w+://)\S*@')  # usuário e senha numa URL (rtsp://admin:senha@...)
 
 
 def hide_password(text: str) -> str:
@@ -64,7 +64,10 @@ def hide_password(text: str) -> str:
 
 
 # showinfo: o número e o horário (no relógio da câmera) de cada imagem entregue
-SHOWINFO = re.compile(r'Parsed_showinfo.*?\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*(-?[\d.]+)')
+SHOWINFO = re.compile(r'Parsed_showinfo.*?\bn:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:\s*(-?[\d.]+(?:e[+-]?\d+)?)')
+# a base de tempo do pts. O pts_time não serve: o ffmpeg do Debian (5.1) o escreve com 6 algarismos, então
+# ele passa a segundos inteiros aos 100 mil s de conexão (27,8 h) e a "1e+06" aos 11,6 dias
+TIME_BASE = re.compile(r'Parsed_showinfo.*?config in time_base:\s*(\d+)/(\d+)')
 HARDWARE_ERROR = ('vaapi', 'hwaccel', 'hardware', 'va_', 'libva', 'hwdownload', 'device creation')
 
 
@@ -189,16 +192,19 @@ class _FfmpegMessages:
         self.pts: dict[int, float] = {}  # número da imagem -> horário dela no vídeo (s)
 
     def drain(self, stream) -> None:
-        output = False
+        output, time_base = False, None
         for raw in iter(stream.readline, b''):
             line = raw.decode(errors='replace').strip()
             if not line:
                 continue
             if (info := SHOWINFO.search(line)) is not None:  # uma linha por imagem: fora das mensagens
-                self.pts[int(info.group(1))] = float(info.group(2))
+                pts = int(info.group(2)) * time_base if time_base else float(info.group(3))
+                self.pts[int(info.group(1))] = pts
                 if len(self.pts) > 300:
                     del self.pts[min(self.pts)]
                 continue
+            if (base := TIME_BASE.search(line)) is not None and int(base.group(2)):
+                time_base = int(base.group(1)) / int(base.group(2))
             self.tail.append(line)
             output = output or line.startswith('Output #0')
             if output and self.size is None and (size := output_size(line)):
@@ -219,7 +225,7 @@ class Camera:
         self.scale_driver = scaling_driver() if self.use_ffmpeg and self.hardware else None
         self._proc: subprocess.Popen | None = None
         self._cpu_mark: tuple[int, float, float] | None = None  # (pid, CPU gasto, hora) da última medida
-        self.frame_time = 0.0  # hora estimada em que a imagem atual foi filmada (com o ffmpeg)
+        self.frame_time = 0.0  # quando a imagem atual foi filmada, no relógio monotônico (com o ffmpeg)
         self._delays: list[float] = []  # atraso de cada imagem desde a última medida (s)
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
@@ -267,14 +273,14 @@ class Camera:
                 continue
             log('Câmera conectada')
             self.status, self.connected, wait = 'Conectado', True, FIRST_RETRY
-            failures, last_ok = 0, time.time()
-            while self.running and failures < MAX_FAILED_READS and time.time() - last_ok < NO_FRAME_RECONNECT:
+            failures, last_ok = 0, time.monotonic()
+            while self.running and failures < MAX_FAILED_READS and time.monotonic() - last_ok < NO_FRAME_RECONNECT:
                 ok, frame = cap.read()
                 if not ok:
                     failures += 1
                     time.sleep(0.02)
                     continue
-                failures, last_ok = 0, time.time()
+                failures, last_ok = 0, time.monotonic()
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
                     self.cond.notify_all()
@@ -288,7 +294,10 @@ class Camera:
     def _ffmpeg_loop(self) -> None:
         wait = FIRST_RETRY
         while self.running:
-            frames, messages = self._run_ffmpeg()
+            try:
+                frames, messages = self._run_ffmpeg()
+            except Exception as e:  # noqa: BLE001 - ex.: sem memória para abrir o ffmpeg; sem isto a câmera nunca mais voltava
+                frames, messages = 0, [f'{type(e).__name__}: {e}']
             self.connected = False
             if not self.running:
                 return
@@ -325,12 +334,12 @@ class Camera:
         self._proc = proc
         messages = _FfmpegMessages()
         threading.Thread(target=messages.drain, args=(proc.stderr,), daemon=True).start()
-        last_ok = [time.time()]
+        last_ok = [time.monotonic()]  # nunca o relógio do sistema, que o NTP adianta ou atrasa
 
         def watchdog() -> None:  # câmera travada sem fechar a conexão: fecha e reconecta
             while proc.poll() is None:
                 time.sleep(1.0)
-                if not self.running or time.time() - last_ok[0] > NO_FRAME_RECONNECT:
+                if not self.running or time.monotonic() - last_ok[0] > NO_FRAME_RECONNECT:
                     proc.kill()
 
         threading.Thread(target=watchdog, daemon=True).start()
@@ -350,7 +359,7 @@ class Camera:
                         return frames, list(messages.tail)
                     got += n
                 frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
-                last_ok[0] = arrived = time.time()
+                last_ok[0] = arrived = time.monotonic()
                 pts = messages.pts.pop(frames, None)
                 if pts is not None:
                     # o relógio do vídeo anda junto com o real: chegada - horário no vídeo só cresce

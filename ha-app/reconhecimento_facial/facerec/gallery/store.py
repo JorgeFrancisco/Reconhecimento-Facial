@@ -44,6 +44,14 @@ def _convert_v2(items: list[dict]) -> list[dict]:
     ]
 
 
+def _read(path: Path) -> str:
+    """Texto do arquivo; bytes que não são UTF-8 contam como arquivo corrompido (e o App usa a cópia)."""
+    try:
+        return path.read_text(encoding='utf-8')
+    except UnicodeDecodeError:
+        raise _Unreadable('corrompida') from None
+
+
 def _validate(items) -> list[dict]:
     if not isinstance(items, list):
         raise _Unreadable('corrompida')
@@ -97,7 +105,7 @@ class GalleryStore:
             if not path.exists():
                 continue
             try:
-                items, converted = parse_gallery(path.read_text(encoding='utf-8'))
+                items, converted = parse_gallery(_read(path))
             except _Unreadable as e:
                 self._set_aside(path, e.reason, name)
                 continue
@@ -108,7 +116,7 @@ class GalleryStore:
 
         if self.legacy_path is not None and self.legacy_path.exists():
             try:
-                items, _ = parse_gallery(self.legacy_path.read_text(encoding='utf-8'))
+                items, _ = parse_gallery(_read(self.legacy_path))
             except _Unreadable as e:
                 self._set_aside(self.legacy_path, e.reason, 'galeria antiga')
             else:

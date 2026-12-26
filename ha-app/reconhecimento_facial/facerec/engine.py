@@ -17,7 +17,7 @@ from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Match
 from .guided import Guided
 from .log import log
-from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, UNCERTAIN, light_text, summarize
+from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, RECOGNIZED, UNCERTAIN, light_text, summarize
 from .presence import Presence
 from .tracking import TRACK_VALIDITY, Track, Tracker, same_place
 from .vision.light import (
@@ -72,6 +72,8 @@ class FaceView:
     known: bool
     track_id: int
     identity_id: str | None = None
+    outcome: str = RECOGNIZED  # o que o motor concluiu (passages): as decisões usam isto, nunca os textos
+    new_person: bool = False  # desconhecido com amostras para virar oferta de cadastro
 
 
 @dataclass
@@ -103,6 +105,7 @@ class Engine:
         self.photo_swap = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
         self._active_until = 0.0
         self._last_detection = 0.0
+        self._last_frame = 0.0
         self._moved_at = 0.0
         # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
         self.camera_motion: bool | None = None
@@ -192,6 +195,9 @@ class Engine:
         (cômodo parado): detecta e acompanha no secundário, sem reconhecer rosto novo.
         """
         now = time.time() if now is None else now
+        if now < self._last_frame - 1:
+            self._clock_went_back(now)
+        self._last_frame = now
         self.stats['frames'] += 1
         dual = detail is not None or detail_size is not None
         if detail is not None:
@@ -301,6 +307,21 @@ class Engine:
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
 
+    def _clock_went_back(self, now: float) -> None:
+        """O relógio do sistema voltou (NTP): recomeça os tempos.
+
+        Sem isto, a detecção esperava o relógio alcançar a hora de antes, e quem estava no cômodo
+        continuava nele até lá.
+        """
+        log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
+        self.pause()
+        self._last_detection = self._active_until = self._moved_at = self._camera_quiet_since = 0.0
+        self._detail_wanted_at = self._light_since = now
+        self._ignored_spots = []
+        self.forget_detail_misses()
+        self.motion.brightness, self.motion.stable_from = [], 0.0
+        self._reset_stats(now)
+
     def _update_light(self, mode: str, now: float) -> None:
         """Troca a luz do cômodo só quando a nova luz se mantém por LIGHT_STABLE s."""
         if mode != self._light_seen:
@@ -405,7 +426,7 @@ class Engine:
         p = track.passage
         p.add(face_side(face), self._reliable(face), {})
         p.recognized[track.name] += 1
-        p.outcomes['reconhecido'] += 1
+        p.outcomes[RECOGNIZED] += 1
         self.presence.mark(track.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
         return FaceView(face, track.name.split(' (')[0], identity.id, track.confirmed_sim, True, track.id, identity.id)
@@ -473,19 +494,13 @@ class Engine:
         p = track.passage
         p.add(face_side(face), reliable, m.scores)
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
-        if view.known:
+        p.outcomes[view.outcome] += 1
+        if view.outcome == RECOGNIZED:
             p.recognized[track.name or m.name] += 1
-            p.outcomes['reconhecido'] += 1
-        elif view.title == 'Incerto':
-            p.uncertain[view.detail.rstrip('?')] += 1
-            p.outcomes[UNCERTAIN] += 1
-        elif view.detail.startswith('parecido com') and 'amostras' not in view.detail:
+        elif view.outcome == UNCERTAIN:
+            p.uncertain[f'{m.name} ou {m.runner_up}'] += 1
+        elif view.outcome == LOOKALIKE:
             p.lookalike[m.name] += 1
-            p.outcomes[LOOKALIKE] += 1
-        elif view.detail == BAD_FACE:
-            p.outcomes[BAD_FACE] += 1
-        else:
-            p.outcomes[GOOD_UNKNOWN] += 1
         if not view.known:
             p.photo_score = max(p.photo_score, track.photo_score)
         return view, track
@@ -589,11 +604,13 @@ class Engine:
                              identity.id if identity else None), *result)
         if uncertain:
             self.stats['uncertain'] += 1
-            return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id), *result
+            return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id,
+                            outcome=UNCERTAIN), *result
         lookalike = bool(m.name) and m.sim >= s.threshold - LOOKALIKE_SLACK
         if lookalike and not (reliable and self.gallery.weak(m.identity)):
             # parecido com alguém conhecido, mas sem certeza: não vira pessoa nova
-            return (FaceView(face, 'Desconhecido', f'parecido com {m.name.split(" (")[0]}', m.sim, False, track.id),
+            return (FaceView(face, 'Desconhecido', f'parecido com {m.name.split(" (")[0]}', m.sim, False, track.id,
+                             outcome=LOOKALIKE),
                     *result)
         if reliable:
             # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
@@ -605,8 +622,9 @@ class Engine:
             n = len(track.samples)
             title = 'Pessoa nova' if n >= 8 else 'Desconhecido'
             detail = f'parecido com {m.name.split(" (")[0]}, {n} amostras' if lookalike else f'{n} amostras'
-            return FaceView(face, title, detail, max(m.sim, 0.0), False, track.id), *result
-        return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id), *result
+            return (FaceView(face, title, detail, max(m.sim, 0.0), False, track.id, outcome=GOOD_UNKNOWN,
+                             new_person=n >= 8), *result)
+        return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE), *result
 
     def _known_face(self, frame, face, emb, track: Track, m: Match, now: float,
                     exposure_stable: bool, reliable: bool) -> FaceView:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 
@@ -21,7 +22,10 @@ class PhotoStore:
 
     def write(self, identity_id: str, jpeg: bytes) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.path(identity_id).write_bytes(jpeg)
+        path = self.path(identity_id)
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_bytes(jpeg)
+        os.replace(tmp, path)  # de uma vez: se a energia cair no meio, fica a foto anterior
 
     def copy(self, source_id: str, target_id: str) -> None:
         jpeg = self.read(source_id)

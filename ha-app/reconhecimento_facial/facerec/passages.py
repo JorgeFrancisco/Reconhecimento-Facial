@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 MIN_FRAMES = 2  # trilha com um quadro só costuma ser detecção falsa (não vira passagem)
 
 # classificações de um quadro (o que o motor concluiu sobre o rosto)
+RECOGNIZED = 'reconhecido'
 BAD_FACE = 'rosto pequeno, borrado ou de lado'
 UNCERTAIN = 'incerto'
 LOOKALIKE = 'parecido'

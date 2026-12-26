@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.3.11
+
+- Câmera com dois streams não perde mais a sincronia depois de 27,8 h ligada. O ffmpeg escreve o
+  horário de cada imagem com só 6 algarismos: depois de 100 mil segundos ele passava a contar em
+  segundos inteiros, o log mostrava atraso de até 1 s no secundário e cerca de 38% das tentativas
+  de reconhecimento saíam como `sem_sincronia` (com 11,6 dias, o horário ficava inutilizável).
+  Agora o App usa o contador inteiro do vídeo, que não perde precisão.
+- Um erro não para mais o App inteiro. Falha numa câmera, disco cheio ou modelo da malha que não
+  baixou vai para o log (`ERRO em ...`, no máximo uma vez por minuto cada) e o resto continua.
+- Broker MQTT ou Supervisor fora do ar na partida: o App espera e conecta quando eles voltam.
+  Antes ele encerrava. Conexão recusada pelo broker não aparece mais como `MQTT conectado`.
+- Erro ao tratar um comando do HA não derruba mais a conexão MQTT. Antes o App seguia rodando, mas
+  sem publicar nada nem receber comandos até ser reiniciado.
+- Galeria com bytes inválidos é tratada como corrompida: fica guardada ao lado e a cópia de
+  segurança é usada. Um `juntar_amostras.json` malformado é ignorado, com aviso no log.
+- Câmera cujo ffmpeg não conseguiu abrir (por exemplo, falta de memória) é tentada de novo.
+- Parar ou atualizar o App leva menos de 1 s (antes, 10 s e encerramento forçado) e grava a galeria
+  antes de sair.
+- Relógio do sistema que volta (acerto pela internet) não para mais a detecção nem o laço, e não
+  estica os prazos do Juntar amostras e do Trocar foto. Relógio que adianta não tira mais os dois
+  streams de sincronia.
+- Foto guardada que ficou vazia ou pela metade (queda de energia) dá lugar à próxima aceitável, e
+  a gravação da foto agora é feita de uma vez, como a da galeria.
+- **Cadastrar pessoa** recusa `Desconhecido...` e `Visitante`, como o Renomear ID: com esses nomes
+  a pessoa contava como desconhecida.
+- Visitante juntado a alguém já cadastrado durante um Juntar amostras ou Trocar foto: o que estava
+  em andamento segue nessa pessoa, em vez de se perder com o ID antigo.
+- Senha de câmera com `/` não aparece mais no log. Mensagens com mais de 255 caracteres são
+  cortadas, em vez de deixar o sensor sem estado.
+- `requirements.txt` do programa do computador com as mesmas bibliotecas e versões do App.
+
 ## 1.3.10
 
 - Câmera com dois streams cujo stream principal trava ao abrir volta a reconhecer sozinha. Se o

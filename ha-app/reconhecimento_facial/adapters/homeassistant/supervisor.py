@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 import requests
 
@@ -10,6 +11,7 @@ from facerec.config import has_legacy_options, migrate_option_keys
 from facerec.log import log
 
 SUPERVISOR = 'http://supervisor'
+MQTT_RETRY = 10  # s entre tentativas de achar o broker MQTT
 
 
 def _headers() -> dict:
@@ -26,8 +28,20 @@ def ha_state(entity_id: str) -> str | None:
 
 
 def mqtt_service() -> dict:
-    """Host, porta, usuário e senha do broker MQTT (Mosquitto)."""
-    return requests.get(f'{SUPERVISOR}/services/mqtt', headers=_headers(), timeout=10).json()['data']
+    """Host, porta, usuário e senha do broker MQTT (Mosquitto). Espera até o Supervisor ter o broker."""
+    warned = False
+    while True:
+        try:
+            data = requests.get(f'{SUPERVISOR}/services/mqtt', headers=_headers(), timeout=10).json()['data']
+            if data['host'] and data['port']:
+                return data
+            reason = 'sem endereço'
+        except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+            reason = f'{type(e).__name__}: {e}'
+        if not warned:
+            warned = True  # uma vez só: a espera pode ser longa
+            log(f'Broker MQTT ainda não disponível ({reason}). Tentando de novo a cada {MQTT_RETRY} s')
+        time.sleep(MQTT_RETRY)
 
 
 def migrate_options(schema_keys: set[str]) -> dict | None:

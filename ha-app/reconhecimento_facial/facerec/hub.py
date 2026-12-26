@@ -11,7 +11,7 @@ import time
 import cv2
 import numpy as np
 
-from .config import Settings, clean_name
+from .config import Settings, clean_name, reserved_name
 from .engine import Engine
 from .enrollment import Enrollment
 from .gallery import Gallery
@@ -37,6 +37,7 @@ class Hub:
                    self.light_references[camera.slug], refiner)
             for camera in settings.cameras
         ]
+        self._last_tick = 0.0
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
         self._suggested = ''  # nome que a oferta sugeriu no campo (sai quando a oferta encerra)
         for engine in self.engines:
@@ -53,6 +54,9 @@ class Hub:
             jpeg = self.gallery.photo(identity) if identity.photo_score > 0 else None
             img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) if jpeg else None
             if img is None:
+                if identity.photo_score > 0:  # arquivo vazio, pela metade ou sumido: a nota dela impediria uma nova
+                    log(f'Foto de {self.gallery.display_name(identity)} ilegível: a próxima aceitável entra no lugar')
+                    self.gallery.demote_photo(identity)
                 continue
             try:
                 faces = detector.detect(img)
@@ -74,8 +78,22 @@ class Hub:
         Devolve a mensagem nova do cadastro guiado, se houver (para mostrar ao usuário).
         """
         now = time.time() if now is None else now
+        if now < self._last_tick - 1:
+            self._shift_clock(now - self._last_tick)
+        self._last_tick = now
         self.enrollment.tick(self.enroll_name, now)
         return self.guided.tick(now)
+
+    def _shift_clock(self, seconds: float) -> None:
+        """O relógio do sistema voltou (NTP): sem isto, os prazos em andamento durariam a diferença a mais."""
+        log(f'O relógio do sistema voltou {-seconds:.0f} s: prazos ajustados')
+        self.enrollment.shift_clock(seconds)
+        self.gallery.shift_clock(seconds)
+        if self.guided.capture is not None:
+            self.guided.capture.until += seconds
+            self.guided.capture.track_seen += seconds
+        if self.photo_swap.swap is not None:
+            self.photo_swap.swap.until += seconds
 
     def suggested_name(self, typed: str) -> str | None:
         """Novo valor do campo "Nome para cadastrar" pelas sugestões da oferta (None: fica como está).
@@ -129,7 +147,18 @@ class Hub:
 
     def enroll(self, name: str) -> bool:
         """Cadastra a pessoa nova com o nome. O resultado fica em `enrollment.status`."""
-        return self.enrollment.enroll(clean_name(name), self.engines, time.time())
+        name, candidate = clean_name(name), self.enrollment.candidate
+        visitor = candidate.identity if candidate is not None else None
+        done = self.enrollment.enroll(name, self.engines, time.time())
+        if done and visitor is not None and all(i is not visitor for i in self.gallery.identities):
+            # o visitante foi juntado a quem já tinha esse nome: o que estava em andamento segue nessa pessoa
+            identity, capture, swap = self.gallery.by_name(name), self.guided.capture, self.photo_swap.swap
+            if capture is not None and capture.identity is visitor:
+                capture.identity, capture.name = identity, self.gallery.display_name(identity)
+            if swap is not None and swap.identity is visitor:
+                swap.identity, swap.old_score = identity, identity.photo_score
+                swap.old_photo = self.gallery.photo(identity)
+        return done
 
     def swap_photo(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
         """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
@@ -151,7 +180,7 @@ class Hub:
         identity = self.gallery.get(identity_id) if identity_id else None
         if identity is None:
             return 'Escolha um ID na lista antes de renomear'
-        if not new_name or new_name.startswith('Desconhecido') or new_name == 'Visitante':
+        if not new_name or reserved_name(new_name):
             return 'Digite o novo nome'
         if identity.id in self.settings.fixed_names:
             return f'{identity.id} tem nome fixo na opção "Renomear IDs" do App. Tire de lá para editar aqui'

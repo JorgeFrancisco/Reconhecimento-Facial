@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .config import reserved_name
 from .gallery import MIN_PHOTO_SCORE, Gallery, Identity, normalize, unknown_label
 from .log import log
 from .presence import NEW_PERSON, Presence
@@ -126,6 +127,12 @@ class Enrollment:
         self.name_outbox.append(None)
         self.notice = ''
         self.status = msg
+
+    def shift_clock(self, seconds: float) -> None:
+        """O relógio andou `seconds` (negativo: para trás): os prazos em andamento acompanham."""
+        self.notice_until += seconds
+        if self.candidate is not None:
+            self.candidate.seen += seconds
 
     def _refuse(self, msg: str, name: str, now: float) -> bool:
         """Cadastro recusado: a mensagem fica no status por um tempo e vai para o log."""
@@ -345,6 +352,8 @@ class Enrollment:
         if not name:
             self.status = self.notice = 'Digite um nome antes de cadastrar'
             self.notice_until = now + NOTICE_HOLD
+        elif reserved_name(name):
+            return self._refuse(f'"{name}" é usado para quem não tem cadastro. Digite o nome da pessoa', name, now)
         elif c is None:
             self.status = 'Nenhuma pessoa nova para cadastrar'
         elif c.identity is not None:

@@ -23,7 +23,7 @@ import paho.mqtt.client as mqtt
 from facerec.config import CameraConfig
 from facerec import photo_swap
 from facerec.guided import DURATION, MAX_DURATION, MIN_DURATION
-from facerec.log import log
+from facerec.log import error_text, log
 
 from . import storage
 from .supervisor import mqtt_service
@@ -323,7 +323,8 @@ class Publisher:
         self.cli.will_set(self.availability, 'offline', retain=True)
         self.cli.on_connect = self._on_connect
         self.cli.on_message = self._on_message
-        self.cli.connect(service['host'], int(service['port']))
+        # sem esperar: com o broker fora do ar, a thread do paho tenta até ele voltar
+        self.cli.connect_async(service['host'], int(service['port']))
         self.cli.loop_start()
 
     # --------------------------------------------------------- discovery ---
@@ -349,7 +350,10 @@ class Publisher:
         """O cômodo é processado: interruptor geral e o do cômodo ligados."""
         return self.all_on and room.enabled
 
-    def _on_connect(self, cli, *_):
+    def _on_connect(self, cli, _userdata=None, _flags=None, reason=None, _properties=None):
+        if reason is not None and reason.is_failure:
+            log(f'O broker MQTT recusou a conexão: {reason}')  # o paho tenta de novo sozinho
+            return
         log('MQTT conectado')
         b = self.base
         for room in self.rooms:
@@ -461,7 +465,7 @@ class Publisher:
             'icon': 'mdi:cctv',
         }, 'select.reconhecimento_facial_camera_do_juntar_amostras')
         self.gallery_pending = True
-        self.images_after = time.time() + IMAGES_DELAY
+        self.images_after = time.monotonic() + IMAGES_DELAY
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
                       'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
@@ -494,6 +498,14 @@ class Publisher:
 
     # ---------------------------------------------------------- comandos ---
     def _on_message(self, cli, _userdata, msg):
+        """Um erro aqui encerraria a thread do paho: o App seguiria rodando, mas mudo e surdo no HA."""
+        try:
+            self._handle_message(cli, msg)
+        except Exception as e:  # noqa: BLE001
+            if (text := error_text(f'comando {msg.topic}', e)) is not None:
+                log(text)
+
+    def _handle_message(self, cli, msg) -> None:
         text = msg.payload.decode(errors='ignore').strip()
         topic, b = msg.topic, self.base
         if topic == 'homeassistant/status':
@@ -502,7 +514,7 @@ class Publisher:
                 for room in self.rooms:
                     room.photos_pending = True
                     room._last_marks = None  # o sensor de rostos não é retido: a próxima detecção republica
-                self.images_after = time.time() + IMAGES_DELAY
+                self.images_after = time.monotonic() + IMAGES_DELAY
         elif any(room.on_message(cli, topic, text) for room in self.rooms):
             pass
         elif topic == f'{b}/geral/set':
@@ -579,6 +591,7 @@ class Publisher:
 
     # ---------------------------------------------------------- publicar ---
     def enroll_status(self, msg: str, force: bool = False) -> None:
+        msg = msg[:STATE_MAX]  # maior que isso, o HA mostraria "desconhecido"
         if msg != self._last_enroll_status or force:
             self._last_enroll_status = msg
             self.cli.publish(f'{self.base}/cadastro/status', msg, retain=True)
@@ -607,7 +620,7 @@ class Publisher:
 
     def edit_status(self, msg: str) -> None:
         """Resultado do Renomear."""
-        self._last_edit = msg
+        self._last_edit = msg = msg[:STATE_MAX]
         self.cli.publish(f'{self.base}/editar/status', msg, retain=True)
 
     def guided_status(self, msg: str) -> None:
@@ -639,11 +652,11 @@ class Publisher:
     def send_image(self, topic: str, jpeg: bytes) -> None:
         """Imagem só para a tela (não retida), com a cópia que a faz aparecer no cartão ao vivo."""
         self.cli.publish(topic, jpeg, retain=False)
-        self._flush[topic] = (time.time() + FLUSH_DELAY, jpeg + bytes(1))
+        self._flush[topic] = (time.monotonic() + FLUSH_DELAY, jpeg + bytes(1))
 
     def flush_images(self) -> None:
         """Envia as cópias que já deram o tempo (chamado a cada volta do laço)."""
-        now = time.time()
+        now = time.monotonic()
         for topic, (when, jpeg) in list(self._flush.items()):
             if now >= when:
                 del self._flush[topic]

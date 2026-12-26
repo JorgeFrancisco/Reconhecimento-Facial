@@ -8,7 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
-from facerec.log import log
+from facerec.log import error_text, log
 
 DATA = Path('/data')
 GALLERY = DATA / 'gallery.json'
@@ -28,6 +28,17 @@ PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Junt
 RESTORE = SHARE / 'juntar_amostras.json'
 
 
+def _write_json(path: Path, content) -> None:
+    """Grava de uma vez. Disco cheio não derruba o App: o ajuste vale até ele reiniciar."""
+    tmp = path.with_name(path.name + '.tmp')
+    try:
+        tmp.write_text(json.dumps(content), encoding='utf-8')
+        os.replace(tmp, path)
+    except OSError as e:
+        if (text := error_text(f'gravar {path.name}', e)) is not None:
+            log(text)
+
+
 def load_switches() -> tuple[bool, set[str], set[str]]:
     """(geral ligado, cômodos desligados, cômodos sem a foto do cadastro na lista), pelo slug.
 
@@ -42,10 +53,7 @@ def load_switches() -> tuple[bool, set[str], set[str]]:
 
 
 def save_switches(all_on: bool, rooms_off: set[str], photos_off: set[str]) -> None:
-    tmp = SWITCHES.with_name(SWITCHES.name + '.tmp')
-    tmp.write_text(json.dumps({'all_on': all_on, 'rooms_off': sorted(rooms_off), 'photos_off': sorted(photos_off)}),
-                   encoding='utf-8')
-    os.replace(tmp, SWITCHES)
+    _write_json(SWITCHES, {'all_on': all_on, 'rooms_off': sorted(rooms_off), 'photos_off': sorted(photos_off)})
 
 
 def load_prefs() -> dict:
@@ -57,9 +65,7 @@ def load_prefs() -> dict:
 
 
 def save_prefs(prefs: dict) -> None:
-    tmp = PREFS.with_name(PREFS.name + '.tmp')
-    tmp.write_text(json.dumps(prefs), encoding='utf-8')
-    os.replace(tmp, PREFS)
+    _write_json(PREFS, prefs)
 
 
 def load_light_days() -> dict:
@@ -71,9 +77,7 @@ def load_light_days() -> dict:
 
 
 def save_light_days(days: dict) -> None:
-    tmp = LIGHT.with_name(LIGHT.name + '.tmp')
-    tmp.write_text(json.dumps(days), encoding='utf-8')
-    os.replace(tmp, LIGHT)
+    _write_json(LIGHT, days)
 
 
 def migrate_photo_folder() -> None:
@@ -123,15 +127,25 @@ def restore_samples_from_share(gallery) -> None:
         log(f'Arquivo {RESTORE} ignorado: {e}')
         return
     for item in items:
-        identity = next((i for i in gallery.identities if i.id == item.get('id')), None)
-        samples, night = item.get('prototypes') or [], item.get('night_prototypes') or []
-        if identity is None or not (samples or night):
-            log(f'{item.get("id")}: não existe mais na galeria, amostras não juntadas')
-            continue
-        kept = gallery.restore_samples(identity, samples, night)
-        log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
-            f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')
-    RESTORE.rename(RESTORE.with_name(RESTORE.name + '.juntado'))
+        try:
+            _restore_item(gallery, item)
+        except (AttributeError, TypeError, ValueError) as e:  # arquivo feito à mão ou de outro modelo
+            log(f'Item de {RESTORE.name} ignorado: {e}')
+    RESTORE.replace(RESTORE.with_name(RESTORE.name + '.juntado'))
+
+
+def _restore_item(gallery, item: dict) -> None:
+    identity = next((i for i in gallery.identities if i.id == item.get('id')), None)
+    samples, night = item.get('prototypes') or [], item.get('night_prototypes') or []
+    if identity is None or not (samples or night):
+        log(f'{item.get("id")}: não existe mais na galeria, amostras não juntadas')
+        return
+    size = len(identity.all_prototypes[0])
+    if any(len(s) != size for s in samples + night):  # misturadas, quebrariam toda comparação com a galeria
+        raise ValueError(f'amostras de outro modelo (o deste App tem {size} números)')
+    kept = gallery.restore_samples(identity, samples, night)
+    log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
+        f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')
 
 
 def export_to_share() -> None:
