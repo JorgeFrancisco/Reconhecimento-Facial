@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.13
+
+- Nada muda no funcionamento do App: é uma arrumação do código. As funções grandes foram divididas e o
+  que se repetia entre o App e o programa do computador agora é um código só. O App novo foi comparado
+  com o da 1.3.12 com entradas aleatórias iguais, e as saídas foram idênticas.
+- Os testes passaram de 213 para 322 e rodam no GitHub a cada envio, que exige pelo menos 90% de
+  cobertura no App e no programa do computador (hoje 96% e 99%).
+- Programa do computador: relógio do Windows que volta não para mais a análise nem o `eventos.csv`, e
+  ao trocar de câmera a imagem da anterior sai da tela na hora.
+
 ## 1.3.12
 
 - Achada a causa do stream principal que abria e não reconhecia ninguém: às vezes o ffmpeg só entrega
