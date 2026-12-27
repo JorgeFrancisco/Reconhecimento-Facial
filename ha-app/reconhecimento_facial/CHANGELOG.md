@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.23
+
+- Quem passa andando é mais reconhecido: na média dos últimos quadros, os nítidos agora pesam mais que os
+  borrados. Em teste com fotos e borrão simulado, com um quadro nítido em sete, o reconhecimento subiu de 40%
+  para 72%.
+- O peso maior só vale por 3 segundos, para o nome não ficar com outra pessoa que tome o lugar.
+- O limite de semelhança e as regras para aprender não mudaram.
+
 ## 1.3.22
 
 - A cópia feita por **Exportar galeria para o /share** é apagada sozinha depois de 24 horas, mesmo que o App

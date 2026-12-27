@@ -53,10 +53,11 @@ class FakeRecognizer:
 
     def __init__(self) -> None:
         self.embeddings: dict[float, np.ndarray] = {}
+        self.norm = 20.0  # tamanho do vetor: ~22 num rosto nítido, ~12 num borrado
 
-    def get_normalized_embedding(self, _frame, landmarks):
+    def get_embedding(self, _frame, landmarks):
         x = float(landmarks[0][0])
-        return min(self.embeddings.items(), key=lambda kv: abs(kv[0] - x))[1]
+        return self.norm * min(self.embeddings.items(), key=lambda kv: abs(kv[0] - x))[1][None]
 
 
 class FakeQuality:

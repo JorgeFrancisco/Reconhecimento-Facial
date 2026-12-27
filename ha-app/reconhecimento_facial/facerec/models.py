@@ -85,6 +85,13 @@ def load_recognizer():
     return ArcFace(model_name=ArcFaceWeights.MNET)
 
 
+def face_embedding(recognizer, frame: np.ndarray, landmarks) -> tuple[np.ndarray, float]:
+    """Embedding normalizado do rosto e o tamanho do vetor antes disso (cai quando o rosto está borrado)."""
+    raw = np.asarray(recognizer.get_embedding(frame, landmarks)).ravel()
+    norm = float(np.linalg.norm(raw))
+    return (raw / norm if norm > 0 else raw), norm
+
+
 def load_mesher():
     """FaceMesh de 478 pontos e a função que desenha a malha."""
     from uniface import FaceMesh

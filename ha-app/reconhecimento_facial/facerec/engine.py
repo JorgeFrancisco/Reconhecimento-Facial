@@ -23,6 +23,7 @@ from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .guided import Guided
 from .log import error_text, log
+from .models import face_embedding
 from .passages import (
     BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, light_text, summarize,
 )
@@ -533,7 +534,7 @@ class Engine:
         """O que é este rosto: (FaceView, trilha, comparação com a galeria, rosto bom)."""
         s = self.settings
         t0 = time.perf_counter()
-        emb = self.recognizer.get_normalized_embedding(frame, face.landmarks)
+        emb, norm = face_embedding(self.recognizer, frame, face.landmarks)
         self.stats['faces'] += 1
         self.stats['face_brightness'] += face_brightness(frame, face)  # só para o log, ainda não decide nada
         self.stats['ms_rec'] += (time.perf_counter() - t0) * 1000
@@ -544,9 +545,9 @@ class Engine:
         track.confirmed_at = 0.0  # volta a valer só se este quadro reconhecer a pessoa com certeza
         if reliable:
             self._check_live(frame, face, track)
-        track.add_embedding(emb, reliable and not track.not_live, bright)
-        # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim
-        mean = track.mean_embedding() if len(track.embs) >= 3 else None
+        track.add_embedding(emb, reliable and not track.not_live, bright, norm, now)
+        # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim, e os nítidos pesam mais
+        mean = track.recognition_embedding() if len(track.embs) >= 3 else None
         m = self.gallery.evaluate(emb if mean is None else mean)
 
         known = self._is_known(m)

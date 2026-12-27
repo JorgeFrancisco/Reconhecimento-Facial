@@ -1,7 +1,7 @@
 """Acompanhamento de rostos entre quadros (uma trilha por rosto).
 
 A trilha junta os últimos quadros da mesma pessoa: a média deles cancela o ruído de um
-quadro ruim, e o nome reconhecido continua valendo por alguns segundos em quadros ruins.
+quadro ruim, os nítidos pesam mais (quem passa andando tem poucos), e o nome reconhecido continua valendo por alguns segundos em quadros ruins.
 """
 
 from __future__ import annotations
@@ -17,6 +17,12 @@ from .passages import PassageLog
 TRACK_VALIDITY = 2.0  # s sem ver o rosto até a trilha ser considerada outra pessoa
 TRACK_FORGET = 5.0  # s sem ver o rosto até a trilha ser descartada
 FRAMES_AVERAGE = 8  # últimos quadros usados na média do reconhecimento
+# Peso do quadro na média do reconhecimento: o tamanho do vetor que o modelo (ArcFace MNET) devolve, antes de
+# normalizar, cai com o borrão (mediana de 22 num rosto nítido e de 15 num muito borrado). Medido em 27/12/2026
+# com 9.777 fotos e borrão simulado: com um quadro nítido em sete, reconhecer a pessoa subiu de 40% para 72%.
+BLURRED_NORM = 10.0  # daqui para baixo, o quadro só tem o peso mínimo
+MIN_SHARPNESS = 0.3
+SHARP_SECONDS = 3.0  # s em que o quadro nítido pesa mais que o atual (depois, pode já ser outra pessoa no lugar)
 # Rosto bom (de frente, nítido) muito diferente da média da trilha é OUTRA pessoa no mesmo
 # lugar (ex.: duas pessoas se cruzando). A mesma pessoa, de frente, fica bem acima disso.
 MIN_SIM_SAME_TRACK = 0.3
@@ -34,6 +40,7 @@ class Track:
     name: str | None = None  # nome reconhecido (herdado por alguns segundos em quadros ruins)
     named_at: float = 0.0
     embs: list = field(default_factory=list)  # últimos quadros (média do reconhecimento)
+    emb_marks: list = field(default_factory=list)  # (peso pela nitidez, hora) de cada um deles, na mesma ordem
     good_embs: list = field(default_factory=list)  # últimos quadros bons (média do aprendizado)
     # por que o último rosto bom não vale como amostra ('' se vale): foto ou tela, perto demais...
     not_live: str = ''
@@ -60,8 +67,11 @@ class Track:
     def clear_samples(self) -> None:
         self.samples, self.sample_qualities = [], []
 
-    def add_embedding(self, emb: np.ndarray, good: bool, brightness: float | None = None) -> None:
+    def add_embedding(self, emb: np.ndarray, good: bool, brightness: float | None = None,
+                      norm: float = 0.0, now: float = 0.0) -> None:
         self.embs = (self.embs + [emb])[-FRAMES_AVERAGE:]
+        weight = max(norm - BLURRED_NORM, MIN_SHARPNESS) ** 3
+        self.emb_marks = (self.emb_marks + [(weight, now)])[-FRAMES_AVERAGE:]
         if good:
             self.good_embs = (self.good_embs + [emb])[-FRAMES_AVERAGE:]
             if brightness is not None:
@@ -73,6 +83,18 @@ class Track:
 
     def mean_embedding(self) -> np.ndarray | None:
         return normalize(np.mean(self.embs, axis=0)) if self.embs else None
+
+    def recognition_embedding(self) -> np.ndarray | None:
+        """Média dos últimos quadros em que os nítidos pesam mais: é com ela que se dá o nome.
+
+        Um quadro nítido antigo pesa no máximo como o atual: senão, quem tomasse o lugar da pessoa com o
+        rosto borrado continuaria com o nome dela enquanto esse quadro estivesse na média.
+        """
+        if not self.embs:
+            return None
+        current, now = self.emb_marks[-1]
+        weights = [w if now - at <= SHARP_SECONDS else min(w, current) for w, at in self.emb_marks]
+        return normalize(np.average(self.embs, axis=0, weights=weights))
 
     def mean_good_embedding(self) -> np.ndarray | None:
         return normalize(np.mean(self.good_embs, axis=0)) if self.good_embs else None
