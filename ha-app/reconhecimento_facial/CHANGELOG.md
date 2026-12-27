@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.26
+
+- A lista de quem está no cômodo tem o mesmo tamanho com o cômodo vazio e com uma pessoa: antes, sem a foto e sem
+  a malha, a imagem de cômodo vazio tinha o dobro da altura e os cartões de baixo mudavam de lugar.
+
 ## 1.3.25
 
 - Novo sensor **Ângulo do rosto agora** em cada cômodo: com **Medir ângulo do rosto** ligado, mostra quem está na

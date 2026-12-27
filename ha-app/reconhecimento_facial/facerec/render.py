@@ -58,9 +58,9 @@ def face_boxes(faces, width: int, height: int) -> list[list[float]]:
 INFO = 360  # largura da coluna com nome, ID e situação na lista de quem está no cômodo
 
 
-def empty_panel(msg: str, width: int = TILE * 3) -> bytes:
-    img = np.full((TILE, width, 3), 18, np.uint8)
-    put_text(img, msg, (20, TILE // 2), 0.8, (120, 120, 120), 2)
+def empty_panel(msg: str, width: int = TILE * 3, height: int = TILE) -> bytes:
+    img = np.full((height, width, 3), 18, np.uint8)
+    put_text(img, msg, (20, height // 2 + 8), 0.8, (120, 120, 120), 2)
     return to_jpeg(img)
 
 
@@ -117,7 +117,7 @@ def room_panel(rows: list[Row], mesh_on: bool, empty_msg: str, photo_on: bool = 
     height = TILE if first_column else COMPACT_ROW
     name_y, ident_y = (80, 115) if first_column else (50, 88)
     if not rows:
-        return empty_panel(empty_msg, width)
+        return empty_panel(empty_msg, width, height)  # a altura de uma linha: o cartão não muda de tamanho
     lines = []
     for row in rows[:5]:
         color = name_color(row.name) if row.known else (150, 150, 150)
