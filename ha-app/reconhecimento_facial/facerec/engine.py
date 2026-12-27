@@ -25,8 +25,8 @@ from .guided import Guided
 from .log import error_text, log
 from .models import face_embedding
 from .passages import (
-    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, angle_text, light_text,
-    summarize,
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, angle_label, angle_text, light_text,
+    short_name, summarize,
 )
 from .pace import DetectionPace
 from .photo_swap import PhotoSwap
@@ -52,6 +52,7 @@ MIN_ENROLL_CONFIDENCE = 0.8
 MAX_PASSAGES = 50  # passagens esperando a saída (MQTT) ler
 ANGLE_EVERY = 0.5  # s entre medidas do ângulo do mesmo rosto (só registro, para o log e o histórico)
 ANGLE_RETRY = 600.0  # s até medir o ângulo de novo depois de um erro (ex.: sem internet para baixar o modelo)
+ANGLE_IN_VIEW = 5.0  # s sem ver o rosto ou sem medir até o ângulo dele deixar de valer como o de agora
 QUALITY_EVERY = 2.0  # s entre notas de qualidade do mesmo rosto (registro da luz no rosto; ~15 ms cada)
 # Rosto ignorado: trilha com tantos quadros, nenhum bom e nunca parecida com ninguém (ex.: um bicho
 # deitado na poltrona). Deixa de ser reconhecida (só conferida de vez em quando), não mantém a
@@ -525,6 +526,21 @@ class Engine:
             self._angle_retry_at = now + ANGLE_RETRY
             if (text := error_text('medir o ângulo do rosto', e)) is not None:
                 log(text)
+
+    def angles_now(self, now: float) -> list[str]:
+        """Ângulo de cada rosto na imagem agora ("Ana, de perfil (60°)"), de 5 em 5 graus.
+
+        Arredondado para não mudar (e ir para o histórico do HA) a cada tremida da medida.
+        """
+        texts = []
+        for track in self.tracker.tracks:
+            angles = track.passage.angles
+            if not angles or track.ignored or now - min(track.seen, track.angle_at) >= ANGLE_IN_VIEW:
+                continue
+            known = track.name if now - track.named_at < NAME_INHERITANCE else None
+            yaw = abs(angles[-1][1])
+            texts.append(f'{short_name(known or "Desconhecido")}, {angle_label(yaw)} ({5 * round(yaw / 5)}°)')
+        return sorted(texts)
 
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
         """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""

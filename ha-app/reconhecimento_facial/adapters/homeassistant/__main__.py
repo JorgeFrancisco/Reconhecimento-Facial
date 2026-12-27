@@ -160,6 +160,7 @@ class HomeAssistantApp:
             for room in self.rooms:  # um quadro de cada câmera por volta
                 self.guarded(f'análise {room.camera.of_room}', self.process_room, room)
                 self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
+                self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
             self.guarded('cadastro', self.tick_commands)
             self.guarded('oferta de cadastro', self.publish_enrollment)
@@ -197,6 +198,19 @@ class HomeAssistantApp:
     def publish_passages(room: RoomRuntime) -> None:
         for passage in room.engine.take_passages():
             room.entities.passage(passage)
+
+    @staticmethod
+    def publish_angle(room: RoomRuntime) -> None:
+        """Ângulo de quem está na imagem agora, com o interruptor "Medir ângulo do rosto" ligado."""
+        if not room.on or not room.entities.angle_on:
+            text = 'Desligado'
+        elif room.error:
+            text = ANALYSIS_ERROR
+        elif not room.connected:
+            text = 'Sem câmera'
+        else:
+            text = '; '.join(room.engine.angles_now(time.time())) or 'Nenhum rosto'
+        room.entities.angle(text)
 
     def publish_confirmed(self, room: RoomRuntime) -> None:
         """Quem está confirmado no cômodo, com a confiança. Sem ver o cômodo, ninguém está."""

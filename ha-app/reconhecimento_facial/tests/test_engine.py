@@ -101,6 +101,18 @@ class EngineTest(unittest.TestCase):
                       log.call_args[0][0])
         self.assertNotIn('ângulo', passage['texto'])
 
+    def test_angle_of_who_is_in_the_image_now(self):
+        self.engine.measure_angle = True
+        self.quality.pose = (0.0, -62.0)
+        self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (60°)'])
+        self.quality.pose = (0.0, 31.0)
+        self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (30°)'])
+        self.assertEqual(self.engine.angles_now(self.now + 5), [])  # saiu da imagem
+        self.step(FakeFace(500, 100), random_person(), seconds=20)
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (30°)'])
+
     def test_angle_is_not_measured_with_the_switch_off(self):
         with mock.patch.object(self.quality, 'angles') as angles:
             for _ in range(4):

@@ -1,5 +1,6 @@
 """Camada do Home Assistant: comandos, lista do painel, arquivos do App, Supervisor e sensor de movimento."""
 
+import itertools
 import json
 import os
 import time
@@ -118,6 +119,29 @@ class CommandsTest(base.AppTest):
         self.assertEqual((first.engine.measure_angle, second.engine.measure_angle), (True, False))
         again = mqtt_module.Publisher([first.camera, second.camera])  # vale depois de reiniciar
         self.assertEqual([r.angle_on for r in again.rooms], [True, False])
+
+    def test_live_angle(self):
+        room = self.app.rooms[0]
+        clock = mock.patch.object(mqtt_module.time, 'monotonic', side_effect=itertools.count(1000.0, 0.6))
+
+        def sent(faces=(), connected=True):
+            self.cli.publish.reset_mock()
+            self.pub.cli.publish.reset_mock()
+            with mock.patch.object(type(room), 'connected', connected), \
+                    mock.patch.object(room.engine, 'angles_now', return_value=list(faces)):
+                self.app.publish_angle(room)
+            return [c.args[1] for c in self.pub.cli.publish.call_args_list]
+
+        room.open()
+        with clock:
+            self.assertEqual(sent(['Ana, virado (30°)']), ['Desligado'])
+            room.entities.angle_on = True
+            self.assertEqual(sent(), [])  # menos de 1 s depois da última mudança: espera
+            self.assertEqual(sent(), ['Nenhum rosto'])
+            sent()
+            self.assertEqual(sent(['Ana, virado (30°)', 'Bia, de frente (5°)']), ['Ana, virado (30°); Bia, de frente (5°)'])
+            self.assertEqual(sent(['Ana, virado (30°)', 'Bia, de frente (5°)']), [])
+            self.assertEqual(sent(connected=False), ['Sem câmera'])
 
     def test_home_assistant_restart_sends_the_images_again(self):
         for room in self.app.rooms:

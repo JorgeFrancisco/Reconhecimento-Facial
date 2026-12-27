@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.25
+
+- Novo sensor **Ângulo do rosto agora** em cada cômodo: com **Medir ângulo do rosto** ligado, mostra quem está na
+  imagem e se o rosto está de frente, virado ou de perfil, sem esperar a pessoa sair. Serve para testar a posição
+  da câmera. O valor é arredondado de 5 em 5 graus e muda no máximo uma vez por segundo.
+
 ## 1.3.24
 
 - Novo interruptor **Medir ângulo do rosto** em cada cômodo, desligado por padrão. Ligado, o log e os atributos

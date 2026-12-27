@@ -185,6 +185,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 | `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem horário, prova de vida e a última confirmação |
 | `sensor.confianca_da_pessoa_confirmada_na_sala` | A menor semelhança dos quadros da confirmação, de 0 a 100 (não é porcentagem de certeza) |
 | `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele cômodo (começa ligado) |
+| `sensor.angulo_do_rosto_sala` | Quem está na imagem agora e o ângulo do rosto (de frente, virado ou de perfil), com o interruptor abaixo ligado |
 | `switch.medir_angulo_do_rosto_sala` | Põe no log e nos atributos das Passagens o ângulo do rosto em graus, para entender por que alguém não foi reconhecido (começa desligado; usa um pouco mais de processador) |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
 | `camera.fotos_quem_esta_na_sala` | Lista de quem está no cômodo: foto (a melhor de cada um), nome e ID |

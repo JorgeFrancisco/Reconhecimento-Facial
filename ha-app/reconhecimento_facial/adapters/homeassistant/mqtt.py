@@ -47,7 +47,7 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 # entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
-    '_confirmada', '_confianca', '_confirmar', '_angulo',
+    '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora',
 )
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
@@ -94,6 +94,7 @@ def guided_seconds(value, fallback: float = DURATION) -> float:
         return fallback
 
 
+ANGLE_INTERVAL = 1.0  # s entre mudanças do ângulo ao vivo (cada uma vira uma linha no histórico do HA)
 STATE_MAX = 255  # o HA recusa estado de sensor maior que isso
 
 
@@ -143,6 +144,8 @@ class Room:
         self._last_state: tuple | None = None
         self._last_light: str | None = None
         self._last_confirmed: str | None = None
+        self._last_angle: str | None = None
+        self._angle_sent_at = 0.0
 
     def announce(self, cli) -> None:
         c, b, s = self.camera, self.base, self.slug
@@ -205,6 +208,9 @@ class Room:
             'name': f'Medir ângulo do rosto {c.of_room}', 'command_topic': f'{b}/angulo/set',
             'state_topic': f'{b}/angulo/estado', 'icon': 'mdi:angle-acute',
         })
+        announce(cli, 'sensor', s, '_angulo_agora', self.device, f'sensor.angulo_do_rosto_{s}', {
+            'name': f'Ângulo do rosto agora {c.in_room}', 'state_topic': f'{b}/angulo/agora', 'icon': 'mdi:angle-acute',
+        })
         announce(cli, 'switch', s, '_marcar', self.device, f'switch.marcar_rostos_no_video_{s}', {
             'name': f'Marcar rostos no vídeo {c.of_room}', 'command_topic': f'{b}/marcar/set',
             'state_topic': f'{b}/marcar/estado', 'icon': 'mdi:selection',
@@ -233,7 +239,7 @@ class Room:
         self.marks([], cli)  # nenhum quadrado até a próxima detecção
         self.photos_pending = True  # republica a lista após reconectar
         self._last_state = None  # republica o estado após reconectar
-        self._last_light = self._last_confirmed = None
+        self._last_light = self._last_confirmed = self._last_angle = None
 
     def on_message(self, cli, topic: str, text: str) -> bool:
         on = text.upper() == 'ON'
@@ -287,6 +293,14 @@ class Room:
         if mode != self._last_light:
             self._last_light = mode
             self.link.cli.publish(f'{self.base}/luz', mode, retain=True)
+
+    def angle(self, text: str) -> None:
+        """Ângulo de quem está na imagem; só publica quando muda, no máximo uma vez a cada ANGLE_INTERVAL s."""
+        text = text[:STATE_MAX]
+        now = time.monotonic()
+        if text != self._last_angle and (self._last_angle is None or now - self._angle_sent_at >= ANGLE_INTERVAL):
+            self._last_angle, self._angle_sent_at = text, now
+            self.link.cli.publish(f'{self.base}/angulo/agora', text, retain=True)
 
     def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
         """Pessoa confirmada no cômodo e a confiança (a menor, se houver mais de uma); só publica quando muda."""

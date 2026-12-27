@@ -167,6 +167,12 @@ def light_text(passage: dict) -> str:
             f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
 
 
+def angle_label(yaw: float) -> str:
+    """Posição do rosto pelo ângulo lateral em graus."""
+    yaw = abs(yaw)
+    return 'de frente' if yaw <= FRONT_YAW else 'virado' if yaw <= SIDE_YAW else 'de perfil'
+
+
 def angle_text(passage: dict) -> str:
     """Ângulo da cabeça na passagem, para o log (fica fora do texto do sensor no HA)."""
     angle = passage.get('angulo_rosto')
