@@ -30,7 +30,7 @@ from facerec.confirm import Confirmation  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
-from facerec.gallery.sample import rooms_text  # noqa: E402
+from facerec.gallery.sample import info_of, rooms_text, sample_rows  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
@@ -143,6 +143,7 @@ class HomeAssistantApp:
         self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
         self.last_gallery: list | None = None
+        self.last_chosen: tuple | None = None  # amostras do ID escolhido já publicadas
         self.last_suspects = 0  # versão dos alertas publicada por último
         self.gallery_sent_at = 0.0
 
@@ -172,6 +173,7 @@ class HomeAssistantApp:
                 if presence is not None:  # à parte: a lista com problema não segura o estado do cômodo
                     self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
             self.guarded('painel da galeria', self.publish_gallery)
+            self.guarded('amostras do ID escolhido', self.publish_chosen_samples)
             self.guarded('amostras suspeitas', self.publish_suspects)
             self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
@@ -484,6 +486,22 @@ class HomeAssistantApp:
             self.pub.suspended(list(suspects.suspended_options()), suspects.suspended_report())
             self.pub.pairs(list(suspects.pair_options()), suspects.pairs_report())
             self.last_suspects = suspects.version
+
+    def publish_chosen_samples(self) -> None:
+        """De onde veio cada amostra do ID escolhido em "ID para editar", só quando muda."""
+        chosen = self.pub.selected_id()
+        identity = next((i for i in self.gallery.identities if i.id == chosen), None)
+        normal, night = (identity.prototypes, identity.night_prototypes) if identity else ([], [])
+        name = self.gallery.display_name(identity) if identity else None
+        signature = (chosen, name, [info_of(e) for e in normal], [info_of(e) for e in night])
+        if signature == self.last_chosen:
+            return
+        rows = sample_rows(normal, night)
+        total = len(normal) + len(night)
+        self.pub.chosen_samples(total, {
+            'pessoa': name, 'id': chosen or None, 'origem_desconhecida': total - len(rows), 'amostras': rows,
+        })
+        self.last_chosen = signature
 
     def publish_gallery(self) -> None:
         """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""

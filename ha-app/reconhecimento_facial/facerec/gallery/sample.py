@@ -7,6 +7,7 @@ conta (média, recorte, pilha de amostras) sai sem dados: quem cria uma amostra 
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from dataclasses import dataclass, fields, replace
 from typing import Any
@@ -88,3 +89,23 @@ def unpack(raw) -> Sample:
 def rooms_text(samples: list) -> dict[str, int]:
     """Quantas amostras vieram de cada cômodo, para o painel."""
     return dict(Counter((i.room if (i := info_of(s)) else None) or UNKNOWN_ROOM for s in samples).most_common())
+
+
+def sample_rows(normal: list, night: list) -> list[dict]:
+    """As amostras com câmera anotada, da mais nova para a mais antiga, para a tabela do painel.
+
+    Só os dados: os números do rosto não saem da galeria.
+    """
+    found = [(info, light) for group, light in ((normal, 'normal'), (night, 'pouca')) for s in group
+             if (info := info_of(s)) is not None and info.room]
+    found.sort(key=lambda f: f[0].at or 0.0, reverse=True)
+    return [{
+        'data': time.strftime('%d/%m %H:%M', time.localtime(i.at)) if i.at else None,
+        'comodo': i.room, 'entrada': i.how, 'luz': light, 'rosto_px': _whole(i.size), 'lateral': _whole(i.yaw),
+        'vertical': _whole(i.pitch), 'brilho': _whole(i.bright),
+        'qualidade': None if i.quality is None else round(i.quality, 2),
+    } for i, light in found]
+
+
+def _whole(value: float | None) -> int | None:
+    return None if value is None else round(value)

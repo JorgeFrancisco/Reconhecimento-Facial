@@ -54,7 +54,7 @@ ROOM_SUFFIXES = (
     '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora',
 )
 SHARED_SUFFIXES = (
-    '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
+    '_amostras_id', '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
     '_pares', '_par_escolha', '_par_diferentes', '_par_desfazer', '_par_resultado',
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
@@ -459,6 +459,12 @@ class Publisher:
         self._shared(cli, 'camera', '_galeria', {
             'name': 'Galeria de cadastrados', 'topic': f'{b}/galeria/imagem', 'icon': 'mdi:account-box-multiple',
         })
+        self._shared(cli, 'sensor', '_amostras_id', {
+            # de onde veio cada amostra do ID escolhido em "ID para editar"
+            'name': 'Amostras do ID escolhido', 'state_topic': f'{b}/galeria/amostras_id',
+            'json_attributes_topic': f'{b}/galeria/amostras_id/atributos', 'unit_of_measurement': 'amostras',
+            'icon': 'mdi:image-search-outline',
+        }, 'sensor.reconhecimento_facial_amostras_do_id_escolhido')
         self._shared(cli, 'sensor', '_amostras_suspeitas', {
             # só avisa: quantas amostras podem ser de outra pessoa; quais e por quê vai nos atributos
             'name': 'Amostras suspeitas', 'state_topic': f'{b}/galeria/suspeitas',
@@ -771,6 +777,13 @@ class Publisher:
         self.cli.publish(f'{self.base}/galeria/estado', str(len(items)), retain=True)
         self.cli.publish(f'{self.base}/galeria/atributos', json.dumps({'cadastrados': items}), retain=True)
         self.cli.publish(f'{self.base}/galeria/imagem', jpeg, retain=False)
+
+    def chosen_samples(self, count: int, report: dict) -> None:
+        """De onde veio cada amostra do ID escolhido."""
+        # sem espaços: com o cadastro cheio, chega perto do limite de 16 KB do histórico do HA
+        text = json.dumps(report, ensure_ascii=False, separators=(',', ':'))
+        self.cli.publish(f'{self.base}/galeria/amostras_id/atributos', text, retain=True)
+        self.cli.publish(f'{self.base}/galeria/amostras_id', str(count), retain=True)
 
     def suspects(self, count: int, report: dict) -> None:
         """Amostras que podem ser de outra pessoa, com a justificativa de cada alerta."""

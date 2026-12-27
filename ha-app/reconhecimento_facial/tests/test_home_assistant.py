@@ -17,7 +17,8 @@ from adapters.homeassistant import mqtt as mqtt_module
 from facerec.config import CameraConfig, Settings
 from facerec.confirm import REARM, Confirmation, _Visit
 from facerec.engine import FaceView
-from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, NewerGalleryError, PhotoStore
+from facerec.gallery.sample import SampleInfo, sample_rows, with_info
 
 from tests import test_robustness as base
 from tests.helpers import FakeFace, random_person, sample_of, with_similarity
@@ -91,6 +92,50 @@ class SuspectsSensorTest(base.AppTest):
             self.assertEqual(len(app.gallery.quarantine.different), confirmed)
             self.assertEqual(pub.pair_choice, mqtt_module.CHOOSE_PAIR)
         self.assertIn('desfeita', pub._last_pair)
+
+
+class ChosenSamplesTest(base.AppTest):
+    """De onde veio cada amostra do ID escolhido no painel."""
+
+    def sent(self) -> list:
+        calls = self.app.pub.cli.publish.call_args_list
+        return [json.loads(c.args[1]) for c in calls if c.args[0].endswith('/amostras_id/atributos')]
+
+    def test_publishes_only_when_the_samples_or_the_choice_change(self):
+        app, ana = self.app, self.app.gallery.identities[0]
+        app.pub.cli = mock.Mock()
+        app.pub.edit_id = f'Ana ({ana.id})'
+        old = len(ana.all_prototypes)
+        early, late = (SampleInfo('Sala', at, 'aprendizado', 5, 139.6, -12.4, 3.0, 114.2, 0.613) for at in (1e9, 1.1e9))
+        ana.prototypes.append(with_info(random_person(), early))
+        ana.night_prototypes.append(with_info(random_person(), late))
+        for _ in range(3):
+            app.publish_chosen_samples()
+        [report] = self.sent()
+        self.assertEqual((report['id'], report['origem_desconhecida']), (ana.id, old))
+        newest, oldest = report['amostras']
+        self.assertEqual((newest['luz'], oldest['luz']), ('pouca', 'normal'))
+        self.assertEqual({k: v for k, v in oldest.items() if k not in ('data', 'luz')},
+                         {'comodo': 'Sala', 'entrada': 'aprendizado', 'rosto_px': 140, 'lateral': -12, 'vertical': 3,
+                          'brilho': 114, 'qualidade': 0.61})
+        self.assertEqual(app.pub.cli.publish.call_args.args[1], str(old + 2))
+        app.pub.edit_id = ''
+        app.publish_chosen_samples()
+        self.assertEqual(self.sent()[-1], {'pessoa': None, 'id': None, 'origem_desconhecida': 0, 'amostras': []})
+
+    def test_full_registration_fits_the_history_of_home_assistant(self):
+        ana = self.app.gallery.identities[0]
+        self.app.pub.cli, self.app.pub.edit_id = mock.Mock(), f'Ana ({ana.id})'
+        info = SampleInfo('Escritório', 1e9, 'juntar amostras', 40, 1000.0, -45.0, -25.0, 200.0, 0.88)
+        ana.prototypes = [with_info(random_person(), info) for _ in range(MAX_PROTOTYPES)]
+        ana.night_prototypes = list(ana.prototypes)
+        self.app.publish_chosen_samples()
+        text = next(c.args[1] for c in self.app.pub.cli.publish.call_args_list if c.args[0].endswith('atributos'))
+        self.assertLess(len(text.encode()), 15500)  # o HA não grava no histórico atributos acima de 16384 bytes
+
+    def test_missing_measures(self):
+        [row] = sample_rows([with_info(random_person(), SampleInfo('Sala'))], [])
+        self.assertEqual((row['comodo'], row['data'], row['qualidade'], row['lateral']), ('Sala', None, None, None))
 
 
 class CommandsTest(base.AppTest):
@@ -471,7 +516,7 @@ class StartTest(base.TempDataTest):
         ana = gallery.enroll([sample_of(person) for _ in range(3)], 'Ana')
         storage.SHARE.mkdir()
         storage.RESTORE.write_text(json.dumps({'items': [
-            {'id': ana.id, 'prototypes': [sample_of(person, 0.06).tolist()]}, {'id': 'FACE-SUMIU000', 'prototypes': [[1.0]]}]}))
+            {'id': ana.id, 'prototypes': [with_similarity(ana.prototypes[0], 0.7).tolist()]}, {'id': 'FACE-SUMIU000', 'prototypes': [[1.0]]}]}))
         before = len(ana.prototypes)
         storage.restore_samples_from_share(gallery)
         self.assertEqual(len(ana.prototypes), before + 1)

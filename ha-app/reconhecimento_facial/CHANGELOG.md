@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.34
+
+- **Novo sensor "Amostras do ID escolhido"**: para a pessoa escolhida em **ID para editar**, mostra a câmera, a data, como
+  entrou, a luz, o tamanho do rosto, o ângulo, o brilho e a qualidade de cada amostra. As de antes da 1.3.33 são só contadas.
+
 ## 1.3.33
 
 - **Cada amostra nova guarda de onde veio**: câmera, data, como entrou (cadastro, Juntar amostras ou aprendizado),
