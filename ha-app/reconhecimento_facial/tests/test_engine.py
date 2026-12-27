@@ -506,7 +506,9 @@ class EngineTest(unittest.TestCase):
         self.assertIn('rosto pequeno, borrado ou de lado em 5 de 5 quadros', passage['motivo'])
 
     def test_lookalike_passage_names_who_it_resembles(self):
-        near_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.45)
+        ana = self.gallery.by_name('Ana')
+        ana.prototypes = [ana.prototypes[0]] * 8  # cadastro completo: o fraco junta amostras e muda o texto
+        near_ana = with_similarity(ana.prototypes[0], 0.45)
         for _ in range(5):
             self.assertEqual(self.step(FakeFace(100, 100), near_ana).detail, 'parecido com Ana')
         [passage] = self.leave()
