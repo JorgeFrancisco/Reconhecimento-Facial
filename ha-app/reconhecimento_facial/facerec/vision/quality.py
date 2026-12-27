@@ -11,7 +11,8 @@ from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
 from ..render import TILE, square_crop, to_jpeg
 
 if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na primeira vez
-    from uniface import EDifFIQA, FaceAttribNet, HeadPose
+    from uniface import EDifFIQA, FaceAttribNet, FairFace, HeadPose
+    from uniface.spoofing import MiniFASNet
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
@@ -109,6 +110,8 @@ class QualityModels:
         self._head_pose: HeadPose | None = None
         self._quality: EDifFIQA | None = None
         self._attributes: FaceAttribNet | None = None
+        self._spoofer: MiniFASNet | None = None
+        self._age: FairFace | None = None
 
     @property
     def head_pose(self):
@@ -134,6 +137,28 @@ class QualityModels:
 
             self._attributes = FaceAttribNet()  # olhos abertos, óculos escuros, máscara
         return self._attributes
+
+    def angles(self, frame: np.ndarray, face) -> tuple[float, float]:
+        """Ângulo da cabeça em relação à câmera, em graus: (vertical, lateral)."""
+        _, pitch, yaw = gaze_factor(self.head_pose, frame, face)
+        return pitch, yaw
+
+    def live(self, frame: np.ndarray, face) -> float:
+        """Probabilidade de ser um rosto de verdade, não foto ou tela (MiniFASNet)."""
+        if self._spoofer is None:
+            from uniface.spoofing import MiniFASNet
+
+            self._spoofer = MiniFASNet()
+        result = self._spoofer.predict(frame, face.bbox)
+        return float(result.confidence) if result.is_real else 0.0
+
+    def is_child(self, frame: np.ndarray, face) -> bool:
+        """Parece ter menos de 10 anos (FairFace). A idade exata do AgeGender erra muito em criança."""
+        if self._age is None:
+            from uniface import FairFace
+
+            self._age = FairFace()
+        return self._age.predict(frame, face).age_group in ('0-2', '3-9')
 
     def covered(self, frame: np.ndarray, face) -> float:
         """Probabilidade de boca/nariz cobertos (máscara, mão na boca)."""

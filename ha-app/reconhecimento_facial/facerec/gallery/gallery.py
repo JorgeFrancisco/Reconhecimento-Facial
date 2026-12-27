@@ -13,7 +13,7 @@ from ..log import log
 from .photos import PhotoStore
 from .store import GalleryStore
 
-MAX_PROTOTYPES = 30  # amostras guardadas por pessoa em cada conjunto (luz normal e pouca luz)
+MAX_PROTOTYPES = 45  # amostras guardadas por pessoa em cada conjunto (luz normal e pouca luz)
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
 VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas amostras variadas
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
@@ -93,7 +93,7 @@ class Identity:
         return self.prototypes + self.night_prototypes
 
     def samples_text(self) -> str:
-        """Ex.: '30' ou '30 + 15 com pouca luz' (para o log e o painel)."""
+        """Ex.: '45' ou '45 + 15 com pouca luz' (para o log e o painel)."""
         night = f' + {len(self.night_prototypes)} com pouca luz' if self.night_prototypes else ''
         return f'{len(self.prototypes)}{night}'
 
@@ -157,6 +157,10 @@ class Gallery:
     # ------------------------------------------------------------ básico ---
     def display_name(self, identity: Identity) -> str:
         return self.fixed_names.get(identity.id) or identity.name or unknown_label(identity.id)
+
+    def has_name(self, identity: Identity) -> bool:
+        """Pessoa com nome (na galeria ou na opção "Renomear IDs"), não um visitante."""
+        return identity.name is not None or identity.id in self.fixed_names
 
     def get(self, identity_id: str) -> Identity | None:
         wanted = identity_id.strip().upper()

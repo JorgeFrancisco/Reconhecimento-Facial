@@ -1,0 +1,152 @@
+"""Pessoa confirmada: um reconhecimento mais rigoroso que o da presença.
+
+A presença quer não perder quem está no cômodo: aceita um quadro só, rosto de lado e nome herdado. Aqui é
+o contrário: na dúvida, não confirma. Só vale rosto reconhecido na própria imagem (nunca a média da
+trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhança maior e sinais de
+rosto de verdade. Cada confirmação sai uma vez por visita.
+
+Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. Desligado por padrão (`confirm_people`).
+A prova de vida ainda não foi testada com fotos e telas nas câmeras de verdade.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+
+import numpy as np
+
+from .config import Settings
+from .gallery import Gallery, Identity, Match
+from .log import error_text, log
+from .vision.quality import QualityModels, face_side
+
+FRAMES = 5  # quadros aprovados seguidos
+MIN_TIME = 1.0  # s entre o primeiro e o último deles
+MAX_GAP = 1.0  # s sem quadro aprovado até a sequência recomeçar
+REARM = 10.0  # s fora de vista até a mesma pessoa poder ser confirmada de novo
+FACE_SIDE = 60  # px: menor que isso, ângulo, idade e prova de vida não são confiáveis
+MAX_YAW, MAX_PITCH = 20.0, 25.0  # graus em relação à câmera
+MIN_LIVE = 0.8  # probabilidade de rosto de verdade
+MAX_WAITING = 20  # confirmações esperando a saída ler
+
+
+@dataclass
+class Confirmation:
+    identity_id: str
+    name: str
+    room: str
+    at: float  # hora do último quadro: quem usa deve recusar uma confirmação antiga
+    sim: float  # a menor semelhança dos quadros
+    live: float  # a menor probabilidade de rosto de verdade
+    child: bool  # parece ter menos de 10 anos: o rosto muda rápido e o modelo confunde mais
+
+
+@dataclass
+class _Sequence:
+    identity_id: str
+    start: float
+    last: float
+    image: np.ndarray
+    emb: np.ndarray
+    frames: int = 1
+    sim: float = 1.0
+    live: float = 1.0
+
+
+class Confirmer:
+    """As sequências em andamento de uma câmera."""
+
+    def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, room: str) -> None:
+        self.settings, self.gallery, self.quality, self.room = settings, gallery, quality, room
+        self.refused: Counter = Counter()  # por que os quadros não serviram (log de minuto)
+        self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
+        self._confirmed: dict[str, float] = {}  # ID já confirmado nesta visita -> última vez visto
+        self._waiting: list[Confirmation] = []
+
+    def take(self) -> list[Confirmation]:
+        waiting, self._waiting = self._waiting, []
+        return waiting
+
+    def reset(self) -> None:
+        """Câmera desligada ou relógio que voltou: nada em andamento continua valendo."""
+        self._sequences, self._confirmed, self._waiting = {}, {}, []
+
+    def running(self, now: float, track_id: int | None = None) -> bool:
+        """Há sequência em andamento (nesta trilha): reconhecer em toda imagem, sem só acompanhar."""
+        return any(now - s.last <= MAX_GAP for t, s in self._sequences.items() if track_id in (None, t))
+
+    def saw(self, identity: Identity, now: float) -> None:
+        """A pessoa continua à vista: ainda é a mesma visita."""
+        if identity.id in self._confirmed:
+            if now - self._confirmed[identity.id] >= REARM:
+                del self._confirmed[identity.id]
+            else:
+                self._confirmed[identity.id] = now
+
+    def check(self, frame: np.ndarray, face, emb: np.ndarray, track_id: int, now: float, *, reliable: bool,
+              synced: bool, infrared: bool) -> None:
+        """Um quadro com o rosto reconhecido na hora. Um quadro reprovado recomeça a sequência."""
+        if not self.settings.confirm_people:
+            return
+        self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
+        match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
+        identity = match.identity
+        if identity is not None and identity.id in self._confirmed:
+            return
+        sequence = self._sequences.get(track_id)
+        if sequence is not None and (frame is sequence.image or np.array_equal(emb, sequence.emb)):
+            return  # a mesma imagem de novo (vídeo congelado, ou o principal mais lento): não conta
+        try:
+            reason, live = self._refusal(frame, face, match, reliable, synced, infrared)
+            if identity is None or reason:
+                self.refused[reason] += 1
+                self._sequences.pop(track_id, None)
+                return
+            if sequence is None or sequence.identity_id != identity.id:
+                sequence = self._sequences[track_id] = _Sequence(identity.id, now, now, frame, emb, frames=0)
+            sequence.frames += 1
+            sequence.last, sequence.image, sequence.emb = now, frame, emb
+            sequence.sim, sequence.live = min(sequence.sim, match.sim), min(sequence.live, live)
+            if sequence.frames >= FRAMES and now - sequence.start >= MIN_TIME:
+                self._confirm(sequence, identity, now, self.quality.is_child(frame, face))
+                del self._sequences[track_id]
+        except Exception as e:  # noqa: BLE001 - sem os modelos, ninguém é confirmado, mas a presença segue
+            self._sequences.pop(track_id, None)
+            self.refused['erro'] += 1
+            if (text := error_text(f'pessoa confirmada {self.room}', e)) is not None:
+                log(text)
+
+    def _refusal(self, frame, face, match: Match, reliable: bool, synced: bool,
+                 infrared: bool) -> tuple[str, float]:
+        """Por que este quadro não serve ('' se serve) e a prova de vida. Do teste mais barato ao mais caro."""
+        s = self.settings
+        if match.identity is None or not self.gallery.has_name(match.identity):
+            return 'sem_nome', 0.0
+        if match.sim < s.confirm_threshold:
+            return 'semelhança', 0.0
+        if match.runner_up is not None and match.margin < s.margin:
+            return 'margem', 0.0
+        if not synced:
+            return 'sem_sincronia', 0.0
+        if infrared:  # idade e prova de vida foram treinadas com imagem colorida
+            return 'infravermelho', 0.0
+        if face_side(face) < FACE_SIDE:
+            return 'rosto_pequeno', 0.0
+        if not reliable:
+            return 'rosto_ruim', 0.0
+        pitch, yaw = self.quality.angles(frame, face)
+        if abs(yaw) > MAX_YAW or abs(pitch) > MAX_PITCH:
+            return 'ângulo', 0.0
+        if not self.quality.learn_check(frame, face, s.learn_min_quality)[0]:
+            return 'qualidade', 0.0
+        live = self.quality.live(frame, face)
+        return ('' if live >= MIN_LIVE else 'prova_de_vida'), live
+
+    def _confirm(self, sequence: _Sequence, identity: Identity, now: float, child: bool) -> None:
+        name = self.gallery.display_name(identity)
+        self._confirmed[identity.id] = now
+        found = Confirmation(identity.id, name, self.room, now, sequence.sim, sequence.live, child)
+        self._waiting = (self._waiting + [found])[-MAX_WAITING:]
+        log(f'[{self.room}] Pessoa confirmada: {name} ({sequence.frames} quadros, semelhança mínima '
+            f'{sequence.sim:.2f}, rosto de verdade {sequence.live:.0%}{", parece criança" if child else ""})')

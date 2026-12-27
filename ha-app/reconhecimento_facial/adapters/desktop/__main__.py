@@ -102,6 +102,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--video', action='store_true', help='abre com o vídeo ligado (tecla v)')
     ap.add_argument('--covered', action='store_true',
                     help='calcula e mostra o aviso de rosto coberto (~20 ms por análise, que o HA não gasta)')
+    ap.add_argument('--confirm', action='store_true', help='testa a pessoa confirmada (rosto de frente, vários quadros, '
+                    'prova de vida): o resultado e os motivos de recusa saem no log; o HA ainda não usa')
     ap.add_argument('--no-events', action='store_true', help='não registra o eventos.csv')
     for key, option, label in LAB_KEYS:
         ap.add_argument(f'--{option}', action='store_true', help=f'liga o extra "{label}" (tecla {key})')
@@ -124,6 +126,7 @@ def load_settings(args, source: Source) -> Settings:
         if value is not None:
             setattr(settings, name, value)
     settings.detector_size = args.det_size or (320 if source.is_webcam else settings.detector_size)
+    settings.confirm_people = args.confirm
     settings.cameras = [camera_config(source)]
     return settings
 

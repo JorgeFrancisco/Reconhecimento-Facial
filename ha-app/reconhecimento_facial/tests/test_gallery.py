@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from facerec.config import Settings, migrate_option_keys
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
 
 from tests.helpers import random_person, sample_of, with_similarity
 
@@ -51,9 +51,9 @@ class GalleryTest(unittest.TestCase):
     def test_learn_keeps_the_enrollment_sample(self):
         ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         first = ana.prototypes[0]
-        for _ in range(40):
+        for _ in range(MAX_PROTOTYPES + 10):
             self.gallery.learn(ana, sample_of(self.ana), 0.7, 0.6)
-        self.assertEqual(len(ana.prototypes), 30)
+        self.assertEqual(len(ana.prototypes), MAX_PROTOTYPES)
         self.assertIs(ana.prototypes[0], first)
 
     def test_guided_samples_at_night_keep_the_day_samples(self):
@@ -62,12 +62,12 @@ class GalleryTest(unittest.TestCase):
         night = with_similarity(self.ana, 0.3)  # a mesma pessoa no infravermelho: bem diferente
         ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
         first = ana.prototypes[0]
-        for _ in range(29):
+        for _ in range(MAX_PROTOTYPES - 1):
             ana.prototypes.append(with_similarity(self.ana, 0.75))
         day = list(ana.prototypes)
         added = self.gallery.add_samples(ana, [with_similarity(night, 0.75) for _ in range(15)])
         self.assertGreaterEqual(added, 10)
-        self.assertEqual(len(ana.prototypes), 30)
+        self.assertEqual(len(ana.prototypes), MAX_PROTOTYPES)
         self.assertIs(ana.prototypes[0], first)
         kept_day = sum(any(p is d for d in day) for p in ana.prototypes)
         self.assertGreaterEqual(kept_day, 8)  # antes: só as 15 mais novas de dia ficavam, sem a do cadastro
@@ -77,38 +77,38 @@ class GalleryTest(unittest.TestCase):
 
     def test_the_most_repeated_sample_leaves_first(self):
         ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
-        varied = [with_similarity(self.ana, 0.7) for _ in range(28)]
+        varied = [with_similarity(self.ana, 0.7) for _ in range(MAX_PROTOTYPES - 2)]
         twin = sample_of(varied[3], 0.01)  # quase igual a uma que já está lá
         ana.prototypes += varied + [twin]
-        self.gallery.learn(ana, with_similarity(self.ana, 0.7), 0.7, 0.6)  # 31 amostras: uma sai
-        self.assertEqual(len(ana.prototypes), 30)
+        self.gallery.learn(ana, with_similarity(self.ana, 0.7), 0.7, 0.6)  # passou do limite: uma sai
+        self.assertEqual(len(ana.prototypes), MAX_PROTOTYPES)
         self.assertFalse(any(p is varied[3] for p in ana.prototypes))  # a mais antiga das gêmeas
         self.assertTrue(any(p is twin for p in ana.prototypes))
 
     def test_restored_samples_bring_back_the_enrollment_sample(self):
         # cadastro guiado no escuro (antes dos dois conjuntos) tirou as amostras de luz normal
         night = with_similarity(self.ana, 0.3)  # o infravermelho é bem diferente
-        old = [sample_of(self.ana, 0.05)] + [with_similarity(self.ana, 0.75) for _ in range(29)]
+        old = [sample_of(self.ana, 0.05)] + [with_similarity(self.ana, 0.75) for _ in range(MAX_PROTOTYPES - 1)]
         ana = self.gallery.enroll([night], 'Ana')
         survivors = [o.round(5) for o in old[15:]]  # as 15 mais novas tinham ficado (gravadas com 5 casas)
         dark = [with_similarity(night, 0.75) for _ in range(15)]
         ana.prototypes, ana.night_prototypes = survivors + dark, []
         kept = self.gallery.restore_samples(ana, [o.tolist() for o in old])
-        self.assertEqual(kept, 30)  # todas as antigas voltaram
-        self.assertEqual(len(ana.prototypes), 30)
+        self.assertEqual(kept, MAX_PROTOTYPES)  # todas as antigas voltaram
+        self.assertEqual(len(ana.prototypes), MAX_PROTOTYPES)
         self.assertTrue(np.allclose(ana.prototypes[0], old[0], atol=1e-6))
         self.assertEqual(len(ana.night_prototypes), 15)  # as do escuro foram para pouca luz
         self.assertGreater(self.gallery.similarity(ana, with_similarity(night, 0.75)), 0.5)
 
     def test_low_light_samples_have_their_own_limit(self):
         ana = self.gallery.enroll([sample_of(self.ana, 0.05)], 'Ana')
-        normal = [with_similarity(self.ana, 0.7) for _ in range(29)]
+        normal = [with_similarity(self.ana, 0.7) for _ in range(MAX_PROTOTYPES - 1)]
         ana.prototypes += normal
         night = with_similarity(self.ana, 0.3)
-        for _ in range(40):
+        for _ in range(MAX_PROTOTYPES + 10):
             self.gallery.learn(ana, with_similarity(night, 0.7), 0.7, 0.6, night=True)
-        self.assertEqual(len(ana.prototypes), 30)
-        self.assertEqual(len(ana.night_prototypes), 30)
+        self.assertEqual(len(ana.prototypes), MAX_PROTOTYPES)
+        self.assertEqual(len(ana.night_prototypes), MAX_PROTOTYPES)
         self.assertTrue(all(any(p is n for p in ana.prototypes) for n in normal))
 
     def test_gallery_with_low_light_samples_is_saved_and_read_back(self):

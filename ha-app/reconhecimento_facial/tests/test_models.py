@@ -71,6 +71,19 @@ class QualityTest(PatchedTest):
     def photo(self, current=0.0):
         return self.models.photo_score(self.good, self.face, current)[0]
 
+    def test_confirmation_models(self):
+        """Ângulo, prova de vida e criança, usados só pela pessoa confirmada."""
+        self.assertEqual(self.models.angles(self.good, self.face), (-5.0, 0.0))
+        spoofer = mock.patch('uniface.spoofing.MiniFASNet').start()
+        for real, expected in ((True, 0.9), (False, 0.0)):  # 90% de certeza de ser falso não é rosto de verdade
+            spoofer.return_value.predict.return_value = types.SimpleNamespace(is_real=real, confidence=0.9)
+            self.assertEqual(self.models.live(self.good, self.face), expected)
+        age = mock.patch('uniface.FairFace').start()
+        for group, child in (('0-2', True), ('3-9', True), ('10-19', False), ('30-39', False)):
+            age.return_value.predict.return_value = types.SimpleNamespace(age_group=group)
+            self.assertEqual(self.models.is_child(self.good, self.face), child)
+        self.assertEqual((spoofer.call_count, age.call_count), (1, 1))  # carregados uma vez só
+
     def test_each_defect_of_the_image_lowers_the_score(self):
         good = quality.face_score(self.good, self.face)
         self.assertGreater(good, quality.GOOD_PHOTO_SCORE)

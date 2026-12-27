@@ -129,6 +129,9 @@ class Settings:
     recheck_interval: float = 2.0
     # todos na imagem já reconhecidos e nada se mexendo: s entre detecções; 0 = sem ritmo calmo
     steady_interval: float = 1.0
+    # pessoa confirmada (ver confirm.py): ainda sem opção no App do HA
+    confirm_people: bool = False
+    confirm_threshold: float = 0.6  # semelhança mínima em cada quadro; a da presença é `threshold`
     export_gallery: bool = False
     delete_ids: list[str] = field(default_factory=list)
     detector_size: int = 640  # entrada do RetinaFace em px

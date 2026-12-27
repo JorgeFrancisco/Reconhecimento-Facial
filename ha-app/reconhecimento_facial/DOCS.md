@@ -240,7 +240,7 @@ As novidades de cada versão aparecem no aviso de atualização do HA (arquivo `
 
 ## Amostras de luz normal e de pouca luz
 
-Cada pessoa tem dois conjuntos de amostras, cada um com até 30: **luz normal** e **pouca luz**
+Cada pessoa tem dois conjuntos de amostras, cada um com até 45: **luz normal** e **pouca luz**
 (imagem escura, ou câmera no infravermelho, quando a imagem fica sem cor). Para o
 reconhecimento, a mesma pessoa no escuro é quase outra pessoa, então o App guarda cada amostra
 no conjunto da luz em que ela foi vista e compara o rosto com os dois. Com um conjunto cheio,

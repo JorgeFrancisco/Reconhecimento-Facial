@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.16
+
+- Nome herdado passa a ter prazo. Com dois streams, quem ocupasse o lugar de uma pessoa reconhecida ficava
+  com o nome dela, sem limite, enquanto o stream principal não achasse o rosto. Agora o nome vale por até
+  10 s desde a última conferência, como já era com um stream só. Efeito colateral: quem ficar mais que
+  isso com o rosto fora do alcance do principal deixa de ser contado, e sai do sensor **Quem está** depois
+  do tempo de presença.
+- Cada conjunto de amostras (luz normal e pouca luz) guarda até 45 por pessoa, em vez de 30. Em testes com
+  fotos, isso reduziu quantas vezes a pessoa certa não é reconhecida. As amostras atuais continuam
+  valendo, e os lugares novos são ocupados aos poucos, pelo aprendizado ou pelo **Juntar amostras**.
+- Preparação, sem efeito no App: reconhecimento mais rigoroso ("pessoa confirmada"), com vários quadros
+  seguidos, rosto de frente e prova de vida. Vem desligado e ainda não tem opção nem entidade no HA.
+
 ## 1.3.15
 
 - Falta de imagem não conta mais como ausência. Com o vídeo congelado, ou logo depois de a câmera cair e

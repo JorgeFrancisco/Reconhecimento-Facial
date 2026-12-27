@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from .config import CameraConfig, Settings
+from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
@@ -37,7 +38,8 @@ __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outro
 
 SINGLE_PERSON_EXTRA = 0.08  # com uma pessoa só na galeria, exige mais semelhança para dar o nome
 LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não vira pessoa nova
-NAME_INHERITANCE = 10.0  # s que um rosto acompanhado mantém o nome reconhecido em quadros ruins
+# s que um rosto acompanhado mantém o nome reconhecido em quadros ruins, ou sem o rosto ser achado no principal
+NAME_INHERITANCE = 10.0
 LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
 MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
@@ -119,6 +121,7 @@ class Engine:
         self.room_light = RoomLight(camera, light_reference)
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
         self.detector, self.recognizer, self.quality = detector, recognizer, quality
+        self.confirmer = Confirmer(settings, gallery, quality, camera.room)  # pessoa confirmada (desligado por padrão)
         self.tracker = Tracker()
         self.presence = Presence(settings.presence_timeout)
         self.motion = MotionGate(settings.motion_sensitivity)
@@ -171,10 +174,12 @@ class Engine:
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
                f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
+            + (f" nao_confirmou=({', '.join(f'{r} {n}' for r, n in self.confirmer.refused.most_common())})"
+               if self.confirmer.refused else '')
             + (f" nao_acompanhou=({', '.join(f'{r} {n}' for r, n in self.follow_misses.most_common())})"
                if self.follow_misses else '')
         )
-        self.follow_misses = Counter()
+        self.follow_misses, self.confirmer.refused = Counter(), Counter()
         self._reset_stats(now)
         return line
 
@@ -286,7 +291,7 @@ class Engine:
             if face is None or source.detail is None:
                 return self._keep_track(seen, now), seen  # a trilha (e o nome) não se perde
             image = source.detail
-        view, track = self._process_face(image, face, now, source.exposure_stable, source.faces)
+        view, track = self._process_face(image, face, now, source.exposure_stable, source.faces, source.synced)
         if seen is not face:
             # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
             # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
@@ -350,7 +355,7 @@ class Engine:
 
     def _everyone_known(self, now: float) -> bool:
         """Todo rosto à vista já reconhecido (ou ignorado): com nada se mexendo, vale o ritmo calmo."""
-        if self._guided_here():
+        if self._guided_here() or self.confirmer.running(now):
             return False
         # com uma pessoa nova à vista, a trilha dela não está confirmada e o ritmo calmo não vale
         visible = [t for t in self.tracker.tracks if now - t.seen < TRACK_VALIDITY]
@@ -382,6 +387,9 @@ class Engine:
         if track is None:
             self.follow_misses[self.tracker.miss] += 1
             return None
+        if self.confirmer.running(now, track.id):
+            self.follow_misses['confirmando'] += 1
+            return None
         identity = self._identity_by_id(track.confirmed_id)
         if identity is None:
             self.follow_misses['sem_id'] += 1
@@ -399,6 +407,7 @@ class Engine:
         p.outcomes[RECOGNIZED] += 1
         self.presence.mark(track.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
+        self.confirmer.saw(identity, now)
         return FaceView(face, track.name.split(' (')[0], identity.id, track.confirmed_sim, True, track.id, identity.id)
 
     def _keep_track(self, face, now: float) -> FaceView | None:
@@ -406,11 +415,15 @@ class Engine:
 
         A trilha do lugar continua viva, como num quadro ruim: sem isso, depois de 2 s ela virava
         outra pessoa e o rosto (às vezes virado) precisava ser reconhecido do zero. Se a trilha já
-        estava reconhecida com certeza, segue com o nome.
+        estava reconhecida com certeza, segue com o nome, mas só por NAME_INHERITANCE s desde a última
+        conferência: sem prazo, quem tomasse o lugar da pessoa ficava com o nome dela enquanto o
+        principal não achasse o rosto.
         """
         track = self.tracker.near(face, now)
         if track is None or track.ignored:
             return None
+        if now - track.confirmed_at >= NAME_INHERITANCE:
+            track.confirmed_at = 0.0  # ninguém conferiu a tempo: o próximo reconhecimento decide
         identity = self._identity_by_id(track.confirmed_id) if track.confirmed_at else None
         if identity is None:
             self.tracker.touch(track, face, now)
@@ -431,6 +444,7 @@ class Engine:
             self._finish_passage(track)
         self.tracker.tracks = []
         self.presence.seen.clear()
+        self.confirmer.reset()
 
     def take_passages(self) -> list[dict]:
         passages, self.passages = self.passages, []
@@ -459,8 +473,10 @@ class Engine:
         log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}')
 
     def _process_face(self, frame, face, now: float, exposure_stable: bool,
-                      faces_in_frame: int) -> tuple[FaceView, Track]:
+                      faces_in_frame: int, synced: bool) -> tuple[FaceView, Track]:
         view, track, m, reliable = self._classify(frame, face, now, exposure_stable, faces_in_frame)
+        self.confirmer.check(frame, face, track.embs[-1], track.id, now, reliable=reliable, synced=synced,
+                             infrared=bool(self.room_light.infrared))
         p = track.passage
         p.add(face_side(face), reliable, m.scores)
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
@@ -599,14 +615,15 @@ class Engine:
         assert identity is not None and m.name is not None  # _is_known: a comparação achou alguém
         track.name, track.named_at = m.name, now
         track.clear_samples()  # era alguém conhecido, não pessoa nova
-        if identity.name is not None or identity.id in self.settings.fixed_names:
+        if self.gallery.has_name(identity):
             # pessoa com nome: os próximos quadros só acompanham o rosto até a próxima conferência
             track.confirmed_at, track.confirmed_id, track.confirmed_sim = now, identity.id, m.sim
         self.presence.mark(m.name, now)
         self.gallery.mark_seen(identity, now, self.camera.room)
+        self.confirmer.saw(identity, now)
         if reliable and track.good_brights and not self.room_light.infrared:
             self.gallery.note_face_light(identity, self.camera.slug, track.good_brights[-1])  # referência
-        if identity.name is None and identity.id not in self.settings.fixed_names:
+        if not self.gallery.has_name(identity):
             self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
         else:
             self.enrollment.known_person_seen(track, m.name, identity, self.presence, now)

@@ -1,0 +1,226 @@
+"""Pessoa confirmada (rigorosa, desligada por padrão) e o prazo do nome herdado com dois streams."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from facerec import confirm
+from facerec.config import OPTION_KEYS, Settings
+from facerec.engine import NAME_INHERITANCE
+from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
+from facerec.hub import Hub
+
+from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+
+STEP = 0.25
+
+
+def image() -> np.ndarray:
+    frame = np.zeros((480, 640, 3), np.uint8)
+    frame[:] = (90, 140, 200)
+    return frame
+
+
+class StrictQuality(FakeQuality):
+    """Um rosto de verdade, de frente, de adulto; cada teste muda uma coisa."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pose, self.alive, self.child = (0.0, 0.0), 0.95, False
+
+    def angles(self, _frame, _face):
+        return self.pose
+
+    def live(self, _frame, _face):
+        return self.alive
+
+    def is_child(self, _frame, _face):
+        return self.child
+
+
+class ConfirmTest(unittest.TestCase):
+    dual = False
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.ana, self.bia, self.stranger = random_person(), random_person(), random_person()
+        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
+        self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
+        self.detector, self.recognizer, self.quality = FakeDetector(), FakeRecognizer(), StrictQuality()
+        self.settings = Settings(confirm_people=True)
+        if self.dual:
+            self.settings.cameras[0].detect_source = 'rtsp://cam/sub'
+        self.hub = Hub(self.settings, self.gallery, self.detector, self.recognizer, self.quality)
+        self.engine = self.hub.engines[0]
+        self.now = 1000.0
+
+    def play(self, seconds, person=None, emb=None, face=None, same_image=False, **process):
+        """Passa um tempo com o rosto na imagem; devolve as confirmações que saíram."""
+        fixed, out = image(), []
+        for _ in range(round(seconds / STEP)):
+            self.now += STEP
+            self.detector.faces = [] if person is None and emb is None else [face or FakeFace(100, 100, 120)]
+            if self.detector.faces:
+                x = float(self.detector.faces[0].landmarks[0][0])
+                self.recognizer.embeddings = {x: emb if emb is not None else sample_of(person)}
+            self.engine.process(fixed if same_image else image(), self.now, **process)
+            out += self.engine.confirmer.take()
+        return out
+
+    def test_confirms_once_per_visit(self):
+        found = self.play(4, self.ana)
+        self.assertEqual([(c.name, c.room, c.child) for c in found], [('Ana', 'Sala', False)])
+        self.assertGreaterEqual(found[0].sim, self.settings.confirm_threshold)
+        self.assertEqual(self.play(60, self.ana), [])  # continua ali: não repete
+        self.play(confirm.REARM + 1)
+        self.assertEqual(len(self.play(4, self.ana)), 1)  # saiu e voltou
+
+    def test_needs_several_frames_and_some_time(self):
+        self.assertEqual(self.play(1, self.ana), [])  # quatro quadros
+        self.assertEqual(len(self.play(1, self.ana)), 1)
+
+    def test_off_by_default_and_not_an_option_of_the_app(self):
+        self.assertFalse(Settings().confirm_people)
+        self.assertFalse({'confirm_people', 'confirm_threshold'} & OPTION_KEYS)
+        self.settings.confirm_people = False
+        self.assertEqual(self.play(5, self.ana), [])
+        self.assertEqual(self.engine.confirmer.refused, {})
+
+    def refused(self, reason, **play):
+        self.assertEqual(self.play(5, **{'person': self.ana, **play}), [])
+        self.assertIn(reason, self.engine.confirmer.refused)
+        self.assertIn(f'nao_confirmou=({reason}', self.engine.stats_report(self.now + 1e10))
+
+    def test_presence_accepts_what_the_confirmation_refuses(self):
+        prototype = self.gallery.by_name('Ana').prototypes[0]
+        self.gallery.by_name('Ana').prototypes = [prototype]
+        for _ in range(3):
+            self.assertEqual(self.play(2, emb=with_similarity(prototype, 0.56)), [])
+        self.assertIn('Ana', self.engine.presence.seen)
+        self.assertIn('semelhança', self.engine.confirmer.refused)
+
+    def test_small_face(self):
+        self.refused('rosto_pequeno', face=FakeFace(100, 100, 50))
+
+    def test_side_face(self):
+        self.refused('rosto_ruim', face=FakeFace(100, 100, 120, frontal=False))
+
+    def test_head_turned(self):
+        self.quality.pose = (0.0, 30.0)
+        self.refused('ângulo')
+
+    def test_head_down(self):
+        self.quality.pose = (40.0, 0.0)
+        self.refused('ângulo')
+
+    def test_covered_or_bad_quality(self):
+        self.quality.learn_ok = False
+        self.refused('qualidade')
+
+    def test_photo_or_screen(self):
+        self.quality.alive = 0.0
+        self.refused('prova_de_vida')
+
+    def test_infrared(self):
+        with mock.patch('facerec.room_light.RoomLight.infrared', new_callable=mock.PropertyMock, return_value=True):
+            self.refused('infravermelho')
+
+    def test_close_second_person(self):
+        self.settings.margin = 0.99
+        self.refused('margem')
+
+    def test_visitor_without_a_name(self):
+        self.gallery.by_name('Ana').name = None
+        self.refused('sem_nome')
+
+    def test_child_is_told_not_refused(self):
+        self.quality.child = True
+        self.assertTrue(self.play(4, self.ana)[0].child)
+
+    def test_a_bad_frame_restarts_the_sequence(self):
+        self.play(1, self.ana)
+        self.quality.alive = 0.0
+        self.play(STEP, self.ana)
+        self.quality.alive = 0.95
+        self.assertEqual(self.play(1, self.ana), [])
+        self.assertEqual(len(self.play(3, self.ana)), 1)  # a próxima conferência começa outra
+
+    def test_someone_else_in_the_same_place_starts_over(self):
+        self.play(1, self.ana)
+        self.assertEqual([c.name for c in self.play(3, self.bia)], ['Bia'])
+
+    def test_stranger_who_takes_the_place_is_never_confirmed(self):
+        self.play(1, self.ana)
+        for face in (None, FakeFace(100, 100, 120, frontal=False)):
+            self.assertEqual(self.play(20, self.stranger, face=face), [])
+
+    def test_frozen_video_does_not_confirm(self):
+        self.assertEqual(self.play(5, self.ana, same_image=True), [])  # a mesma imagem
+        self.assertEqual(self.play(5, emb=sample_of(self.ana)), [])  # cópias da mesma imagem
+
+    def test_failing_model_does_not_stop_the_presence(self):
+        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('sem modelo')):
+            self.refused('erro')
+        self.assertIn('Ana', self.engine.presence.seen)
+
+    def test_turning_the_camera_off_forgets_the_sequence(self):
+        self.play(1, self.ana)
+        self.engine.pause()
+        self.assertEqual(self.play(1, self.ana), [])
+
+
+class DualInheritanceTest(ConfirmTest):
+    """Com dois streams, o rosto que o principal não acha segue com o nome só por um tempo."""
+
+    dual = True
+
+    def play(self, seconds, person=None, emb=None, face=None, same_image=False, main_sees=True, **process):
+        main = image()
+
+        def refine(_detail, seen, _refiner):
+            return seen if main_sees else None
+
+        self.engine.refiner = object()
+        with mock.patch('facerec.engine.refine_face', refine):
+            if same_image:
+                return super().play(seconds, person, emb, face, detail=main, **process)
+            out = []
+            for _ in range(round(seconds / STEP)):
+                out += super().play(STEP, person, emb, face, detail=image(), **process)
+            return out
+
+    def test_out_of_sync_main_does_not_confirm(self):
+        self.refused('sem_sincronia', detail_synced=False)
+
+    def test_inherited_name_expires(self):
+        self.play(3, self.ana)
+        seen = self.now
+        self.play(120, self.stranger, main_sees=False)  # alguém no lugar dela, e o principal não acha o rosto
+        self.assertLessEqual(self.engine.presence.seen.get('Ana', 0.0) - seen, NAME_INHERITANCE)
+        self.assertNotIn('Ana', self.engine.presence.update(self.now).known)
+
+    def test_short_miss_keeps_the_name(self):
+        self.play(3, self.ana)
+        self.play(5, self.ana, main_sees=False)
+        self.assertAlmostEqual(self.engine.presence.seen['Ana'], self.now)
+
+    def test_person_found_again_gets_the_name_back(self):
+        self.play(3, self.ana)
+        self.play(60, self.ana, main_sees=False)
+        self.play(1, self.ana)
+        self.assertAlmostEqual(self.engine.presence.seen['Ana'], self.now)
+
+
+class LimitTest(unittest.TestCase):
+    def test_each_light_keeps_45(self):
+        self.assertEqual(MAX_PROTOTYPES, 45)
+
+
+if __name__ == '__main__':
+    unittest.main()
