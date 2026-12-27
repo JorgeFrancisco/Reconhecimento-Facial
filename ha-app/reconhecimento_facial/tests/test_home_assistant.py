@@ -96,14 +96,16 @@ class CommandsTest(base.AppTest):
 
     def test_switches_of_a_room(self):
         room = self.app.rooms[0].entities
-        for command, attr in (('ligado', 'enabled'), ('foto', 'photo_on'), ('marcar', 'marks_on'), ('malha', 'mesh_on')):
+        for command, attr in (('ligado', 'enabled'), ('foto', 'photo_on'), ('confirmar', 'confirm_on'),
+                              ('marcar', 'marks_on'), ('malha', 'mesh_on')):
             for text in ('ON', 'OFF'):
                 with self.subTest(command=command, text=text):
                     self.assertTrue(room.on_message(self.cli, f'{room.base}/{command}/set', text))
                     self.assertEqual(getattr(room, attr), text == 'ON')
                     self.assertEqual(self.cli.publish.call_args.args[:2], (f'{room.base}/{command}/estado', text))
         self.assertFalse(room.on_message(self.cli, f'{room.base}/outro/set', 'ON'))
-        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}))
+        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}, {room.slug}))
+        self.assertFalse(mqtt_module.Publisher([room.camera]).rooms[0].confirm_on)  # vale depois de reiniciar
 
     def test_home_assistant_restart_sends_the_images_again(self):
         for room in self.app.rooms:
@@ -181,10 +183,26 @@ class ConfirmedTest(base.AppTest):
         with mock.patch.object(type(self.room), 'error', 'falhou'):
             self.assertEqual(self.sent()['texto'], 'Erro na análise')
         self.app.settings.confirm_people = False
-        self.assertEqual(self.sent()['texto'], 'Desligado')
+        self.assertEqual(self.sent()['texto'], 'Desligado nas opções do App')
         self.app.settings.confirm_people = True
         self.room.close()
         self.assertEqual(self.sent()['texto'], 'Desligado')
+
+    def test_switch_of_the_room_turns_it_off_at_once_and_only_there(self):
+        self.confirm(self.ana, 0.8)
+        for room in self.app.rooms:
+            room.entities.confirm_on = room is not self.room
+            self.app.sync_room(room)
+        sent = self.sent()
+        self.assertEqual((sent['texto'], sent['confianca'], sent['pessoas']), ('Desligado', None, []))
+        self.assertTrue(self.app.rooms[1].engine.confirmer.enabled)
+        self.room.entities.confirm_on = True
+        self.app.sync_room(self.room)
+        self.assertEqual(self.sent()['texto'], 'Ninguém')  # religado: precisa confirmar de novo
+
+    def test_old_switches_file_starts_with_it_on(self):
+        storage.SWITCHES.write_text('{"all_on": true, "rooms_off": [], "photos_off": ["sala"]}', encoding='utf-8')
+        self.assertEqual(storage.load_switches(), (True, set(), {'sala'}, set()))
 
     def test_deleted_person_disappears(self):
         self.confirm(self.ana, 0.8)
@@ -365,7 +383,7 @@ class StartTest(base.TempDataTest):
         self.assertTrue(any('ignorado' in line for line in self.logged))
 
     def test_broken_files_go_back_to_the_defaults(self):
-        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set())),
+        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set(), set())),
                                     (storage.PREFS, storage.load_prefs, {}), (storage.LIGHT, storage.load_light_days, {})):
             for content in (None, '{estragado', '[]', b'\xff\xfe'):
                 with self.subTest(path=path.name, content=content):

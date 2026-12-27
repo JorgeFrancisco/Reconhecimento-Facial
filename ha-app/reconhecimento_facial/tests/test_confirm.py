@@ -168,6 +168,14 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(self.names(), [])
         self.assertEqual(self.engine.confirmer.last.name, 'Ana')
 
+    def test_turned_off_in_this_camera(self):
+        self.play(4, self.ana)
+        self.engine.confirmer.turn(False)
+        self.assertEqual((self.names(), self.play(5, self.ana)), ([], []))
+        self.assertIn('Ana', self.engine.presence.seen)  # a presença não muda
+        self.engine.confirmer.turn(True)
+        self.assertEqual(len(self.play(4, self.ana)), 1)
+
     def test_photo_in_the_place_of_the_person_ends_the_confirmation(self):
         self.play(4, self.ana)
         self.quality.alive = 0.0

@@ -40,7 +40,7 @@ configuration:
     description: Só para câmeras com motion_entity. Com ninguém no cômodo e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar na hora.
   confirm_people:
     name: Pessoa confirmada
-    description: Cria em cada cômodo os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma.
+    description: Cria em cada cômodo os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um cômodo, use o interruptor Confirmar pessoas dele.
   export_gallery:
     name: Exportar galeria para o /share
     description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. Deixe desligado no uso normal.

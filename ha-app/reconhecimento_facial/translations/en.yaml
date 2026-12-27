@@ -40,7 +40,7 @@ configuration:
     description: Only for cameras with motion_entity. With nobody in the room and the camera's motion sensor off (and nothing changing in the image), looks for faces once every this many seconds, saving CPU. The sensor turning on brings the search back at once.
   confirm_people:
     name: Confirmed person
-    description: Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming.
+    description: Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.
   export_gallery:
     name: Export gallery to /share
     description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. Keep it off in normal use.

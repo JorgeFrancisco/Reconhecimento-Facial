@@ -67,6 +67,7 @@ class Confirmer:
 
     def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, room: str) -> None:
         self.settings, self.gallery, self.quality, self.room = settings, gallery, quality, room
+        self.enabled = True  # desliga só esta câmera (`confirm_people` desliga todas)
         self.refused: Counter = Counter()  # por que os quadros não serviram (log de minuto)
         self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
         self._confirmed: dict[str, _Visit] = {}  # ID já confirmado nesta visita
@@ -80,6 +81,16 @@ class Confirmer:
     def current(self, now: float) -> list[Confirmation]:
         """Quem está confirmado agora, na ordem em que foi confirmado."""
         return [v.confirmation for v in self._confirmed.values() if now - v.seen < REARM]
+
+    @property
+    def active(self) -> bool:
+        return self.settings.confirm_people and self.enabled
+
+    def turn(self, on: bool) -> None:
+        """Liga ou desliga nesta câmera; ao desligar, ninguém continua confirmado."""
+        if self.enabled and not on:
+            self.reset()
+        self.enabled = on
 
     def reset(self) -> None:
         """Câmera desligada ou relógio que voltou: nada em andamento continua valendo."""
@@ -101,7 +112,7 @@ class Confirmer:
     def check(self, frame: np.ndarray, face, emb: np.ndarray, track_id: int, now: float, *, reliable: bool,
               synced: bool, infrared: bool) -> None:
         """Um quadro com o rosto reconhecido na hora. Um quadro reprovado recomeça a sequência."""
-        if not self.settings.confirm_people:
+        if not self.active:
             return
         self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes

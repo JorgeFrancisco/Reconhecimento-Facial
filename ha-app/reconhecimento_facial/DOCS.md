@@ -27,6 +27,7 @@ O sensor **Pessoa confirmada na Sala** é mais rigoroso: exige rosto de frente e
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
 maior e pouca luz não foram testados. O sensor **Confiança da pessoa confirmada na Sala** traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
+O interruptor **Confirmar pessoas da Sala** desliga isso só naquele cômodo, na hora.
 
 **Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
 fizer parte de uma automação dessas, exija também algo que uma foto não tenha, como senha, chave ou

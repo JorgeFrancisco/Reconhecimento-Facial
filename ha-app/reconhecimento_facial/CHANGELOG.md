@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.21
+
+- Interruptor novo em cada cômodo: **Confirmar pessoas**. Liga e desliga a pessoa confirmada só naquela câmera,
+  na hora, sem reiniciar o App. O estado continua valendo depois de reiniciar. Começa ligado.
+- A opção **Pessoa confirmada** do App continua valendo para todas as câmeras. Com ela desligada, o sensor
+  mostra "Desligado nas opções do App", e o interruptor do cômodo não tem efeito.
+
 ## 1.3.20
 
 - Sensores novos em cada cômodo: **Pessoa confirmada** e **Confiança da pessoa confirmada**. As regras são mais

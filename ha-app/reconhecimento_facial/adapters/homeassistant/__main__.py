@@ -185,6 +185,7 @@ class HomeAssistantApp:
 
     def sync_room(self, room: RoomRuntime) -> None:
         self.sync_video(room)
+        room.engine.confirmer.turn(room.entities.confirm_on)
         if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
             room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
         room.sync_detail()
@@ -199,8 +200,10 @@ class HomeAssistantApp:
         confirmer = room.engine.confirmer
         confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
         people: list[dict] = []
-        if not room.on or not self.settings.confirm_people:
+        if not room.on or not confirmer.enabled:
             text = 'Desligado'
+        elif not self.settings.confirm_people:  # o interruptor do cômodo, sozinho, não liga
+            text = 'Desligado nas opções do App'
         elif room.error:
             text = ANALYSIS_ERROR
         elif not room.connected:
