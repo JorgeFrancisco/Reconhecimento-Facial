@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.19
+
+- Galeria conferida ao abrir. Uma amostra estragada no arquivo podia impedir o reconhecimento de todos, trocar
+  pessoas ou não deixar o App abrir. Agora só ela sai, e as outras pessoas continuam. Quem ficaria sem nenhuma
+  amostra volta da cópia de segurança. O arquivo original é guardado como `gallery.json.invalida-<data>`.
+- A galeria passa a dizer qual modelo de reconhecimento gerou as amostras. Se um dia o modelo mudar, o App para
+  e explica, em vez de comparar amostras que não se comparam. A galeria atual recebe essa informação sozinha,
+  sem mudar nada nas amostras, e a versão anterior do App continua abrindo o arquivo.
+- Disco cheio ou sem permissão não interrompe mais um cadastro no meio. A mesma visita podia ser cadastrada
+  várias vezes seguidas. Agora entra uma vez, o App tenta gravar de novo a cada minuto e, no **Cadastrar
+  pessoa**, avisa que ainda não gravou.
+
 ## 1.3.18
 
 - Celular quase colado na câmera não passa mais por rosto de verdade. A prova de vida precisa ver o que há em

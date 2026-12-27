@@ -11,6 +11,8 @@ import numpy as np
 import cv2
 import onnxruntime as ort
 
+from .gallery import EmbeddingModel
+
 _ORIGINAL_SESSION_OPTIONS = ort.SessionOptions
 
 
@@ -68,10 +70,19 @@ def load_detector(input_size: int, aspect: float = 1.0):
     return detector
 
 
+def recognizer_model() -> EmbeddingModel:
+    """Identificação do modelo de `load_recognizer` (nome e hash dos pesos), gravada com a galeria."""
+    from uniface.constants import MODEL_REGISTRY, ArcFaceWeights
+
+    weights = ArcFaceWeights.MNET
+    return EmbeddingModel(f'{weights.value}:{MODEL_REGISTRY[weights].sha256[:12]}', 512)
+
+
 def load_recognizer():
     from uniface import ArcFace
+    from uniface.constants import ArcFaceWeights
 
-    return ArcFace()
+    return ArcFace(model_name=ArcFaceWeights.MNET)
 
 
 def load_mesher():

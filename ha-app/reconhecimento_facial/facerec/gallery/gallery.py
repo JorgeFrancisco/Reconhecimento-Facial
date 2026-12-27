@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..config import clean_name
-from ..log import log
+from ..log import error_text, log
 from .photos import PhotoStore
 from .store import GalleryStore
 
@@ -150,6 +150,7 @@ class Gallery:
         data, self._dirty = store.load()
         self.identities = [Identity.from_dict(d) for d in data]
         self._saved_at = 0.0
+        self.unsaved = False  # a última gravação falhou (disco cheio, sem permissão)
         names = ', '.join(sorted({self.display_name(i) for i in self.identities}))
         log(f'Galeria: {len(self.identities)} IDs ({names})')
         self.save(force=True)
@@ -177,8 +178,28 @@ class Gallery:
         if not (self._dirty and (force or time.time() - self._saved_at > SAVE_INTERVAL)):
             return
         self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
-        self.store.save([i.to_dict() for i in self.identities])
-        self._dirty = False
+        try:
+            self.store.save([i.to_dict() for i in self.identities])
+        except OSError as e:
+            # não sobe: interrompia o cadastro no meio, e a mesma visita era cadastrada de novo a cada volta
+            self.unsaved = True
+            if (text := error_text('gravar a galeria', e)) is not None:
+                log(text)
+            return
+        if self.unsaved:
+            log('Galeria gravada: o que estava pendente está salvo')
+        self._dirty = self.unsaved = False
+
+    @staticmethod
+    def _photo_done(action, *args) -> bool:
+        """Grava, copia ou apaga uma foto; falha de disco vai para o log e não interrompe o cadastro."""
+        try:
+            action(*args)
+        except OSError as e:
+            if (text := error_text('gravar a foto', e)) is not None:
+                log(text)
+            return False
+        return True
 
     def shift_clock(self, seconds: float) -> None:
         """O relógio andou `seconds` (negativo: para trás): a próxima gravação automática acompanha."""
@@ -270,7 +291,7 @@ class Gallery:
         """Apaga IDs (amostras e foto)."""
         targets = {i.strip().upper() for i in ids if i.strip()}
         for identity in [i for i in self.identities if i.id in targets]:
-            self.photos.delete(identity.id)
+            self._photo_done(self.photos.delete, identity.id)
             self.identities.remove(identity)
             self._dirty = True
             log(f'ID apagado: {identity.id} ({self.display_name(identity)})')
@@ -290,10 +311,10 @@ class Gallery:
             self._add(existing, new, night)
             if (identity.last_seen or 0) > (existing.last_seen or 0):
                 existing.last_seen, existing.last_room = identity.last_seen, identity.last_room
-            if self.photos.exists(identity.id) and identity.photo_score > existing.photo_score:
-                self.photos.copy(identity.id, existing.id)
+            if (self.photos.exists(identity.id) and identity.photo_score > existing.photo_score
+                    and self._photo_done(self.photos.copy, identity.id, existing.id)):
                 existing.photo_score = identity.photo_score
-            self.photos.delete(identity.id)
+            self._photo_done(self.photos.delete, identity.id)
             self.identities.remove(identity)
             target = existing
         self._dirty = True
@@ -366,15 +387,16 @@ class Gallery:
         """
         if score < minimum or score <= identity.photo_score * PHOTO_IMPROVEMENT:
             return False
-        self.photos.write(identity.id, jpeg)
+        if not self._photo_done(self.photos.write, identity.id, jpeg):
+            return False
         identity.photo_score = float(score)
         self._dirty = True
         return True
 
     def restore_photo(self, identity: Identity, jpeg: bytes, score: float) -> None:
         """Volta uma foto guardada antes, com a nota dela (sem comparar com a atual)."""
-        self.photos.write(identity.id, jpeg)
-        identity.photo_score = float(score)
+        if self._photo_done(self.photos.write, identity.id, jpeg):
+            identity.photo_score = float(score)
         self.mark_dirty()
 
     def mark_dirty(self) -> None:

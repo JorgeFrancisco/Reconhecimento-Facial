@@ -13,7 +13,7 @@ from .gallery import (
     unknown_label,
 )
 from .photos import PhotoStore
-from .store import GalleryStore, NewerGalleryError
+from .store import EmbeddingModel, GalleryRefused, GalleryStore, NewerGalleryError, OtherModelError
 
 __all__ = [
     'MAX_PROTOTYPES',
@@ -21,11 +21,14 @@ __all__ = [
     'NEAR_DUPLICATE',
     'PHOTO_IMPROVEMENT',
     'VARIED_PER_CAPTURE',
+    'EmbeddingModel',
     'Gallery',
+    'GalleryRefused',
     'GalleryStore',
     'Identity',
     'Match',
     'NewerGalleryError',
+    'OtherModelError',
     'PhotoStore',
     'normalize',
     'unknown_label',

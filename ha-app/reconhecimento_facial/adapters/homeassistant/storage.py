@@ -8,6 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
+from facerec.gallery.clean import clean_sample
 from facerec.log import error_text, log
 
 DATA = Path('/data')
@@ -122,9 +123,14 @@ def restore_samples_from_share(gallery) -> None:
     if not RESTORE.exists():
         return
     try:
-        items = json.loads(RESTORE.read_text(encoding='utf-8')).get('items', [])
+        content = json.loads(RESTORE.read_text(encoding='utf-8'))
+        items, made_with = content.get('items', []), content.get('model')
     except (OSError, ValueError, AttributeError) as e:
         log(f'Arquivo {RESTORE} ignorado: {e}')
+        return
+    model = gallery.store.model
+    if made_with and model is not None and made_with != model.name:
+        log(f'Arquivo {RESTORE} ignorado: amostras de outro modelo de reconhecimento ({made_with})')
         return
     for item in items:
         try:
@@ -143,6 +149,7 @@ def _restore_item(gallery, item: dict) -> None:
     size = len(identity.all_prototypes[0])
     if any(len(s) != size for s in samples + night):  # misturadas, quebrariam toda comparação com a galeria
         raise ValueError(f'amostras de outro modelo (o deste App tem {size} números)')
+    samples, night = ([c for s in group if (c := clean_sample(s, size)) is not None] for group in (samples, night))
     kept = gallery.restore_samples(identity, samples, night)
     log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
         f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')

@@ -3,6 +3,8 @@
 - Grava num arquivo temporário e troca de uma vez (nunca deixa o arquivo pela metade).
 - A versão anterior fica em `<arquivo>.bak` e é usada se o arquivo principal estiver ilegível.
 - Arquivo ilegível nunca é apagado nem sobrescrito: é renomeado e guardado ao lado.
+- Amostra ou pessoa inválida sai sozinha, sem levar as outras; o arquivo original é guardado ao lado.
+- O arquivo diz qual modelo gerou as amostras: as de outro modelo não se comparam, e o App não abre com elas.
 - Galerias de formato antigo são convertidas sozinhas para o formato atual.
 """
 
@@ -10,16 +12,35 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..log import log
+from ..log import error_text, log
+from .clean import clean_item, sample_size
 
 SCHEMA_VERSION = 3
 
 
-class NewerGalleryError(RuntimeError):
-    """A galeria foi gravada por uma versão mais nova do App: não mexe nela."""
+@dataclass(frozen=True)
+class EmbeddingModel:
+    """Modelo que transforma o rosto em amostra: identificação (nome e hash) e quantos números ela tem."""
+
+    name: str
+    size: int
+
+
+class GalleryRefused(RuntimeError):
+    """A galeria está boa, mas não serve para este App: não mexe nela."""
+
+
+class NewerGalleryError(GalleryRefused):
+    """A galeria foi gravada por uma versão mais nova do App."""
+
+
+class OtherModelError(GalleryRefused):
+    """As amostras são de outro modelo de reconhecimento."""
 
 
 class _Unreadable(Exception):
@@ -52,17 +73,39 @@ def _read(path: Path) -> str:
         raise _Unreadable('corrompida') from None
 
 
-def _validate(items) -> list[dict]:
+@dataclass
+class _Parsed:
+    items: list[dict]  # no formato atual, só com o que serve
+    changed: bool  # convertida, ou ainda sem o modelo: precisa gravar
+    problems: list[str] = field(default_factory=list)
+    lost: set[str] = field(default_factory=set)  # IDs que ficaram sem nenhuma amostra
+
+
+def _validate(items, model: EmbeddingModel | None, changed: bool) -> _Parsed:
     if not isinstance(items, list):
         raise _Unreadable('corrompida')
+    size = model.size if model is not None else sample_size(items)
+    found, ids = _Parsed([], changed), set()
     for d in items:
-        if not isinstance(d, dict) or not d.get('id') or not (d.get('prototypes') or d.get('night_prototypes')):
-            raise _Unreadable('corrompida')
-    return items
+        item, problems = clean_item(d, size)
+        label = d['id'] if isinstance(d, dict) and isinstance(d.get('id'), str) else '?'
+        if item is None:
+            found.lost.add(label)
+        elif label in ids:
+            problems = ['ID repetido']
+        else:
+            ids.add(label)
+            found.items.append(item)
+        if problems:
+            found.problems.append(f'{label}: {", ".join(problems)}')
+    if items and not found.items:
+        raise _Unreadable('corrompida')
+    found.lost -= ids
+    return found
 
 
-def parse_gallery(text: str, accept_v1: bool = False) -> tuple[list[dict], bool]:
-    """Lê o conteúdo de uma galeria. Devolve (itens no formato atual, se foi convertida).
+def parse_gallery(text: str, accept_v1: bool = False, model: EmbeddingModel | None = None) -> _Parsed:
+    """Lê o conteúdo de uma galeria, no formato atual e só com o que serve.
 
     O formato 1 (lista solta) só é aceito na galeria inicial: nas galerias em uso ele tinha
     amostras misturadas e é deixado de lado.
@@ -75,16 +118,22 @@ def parse_gallery(text: str, accept_v1: bool = False) -> tuple[list[dict], bool]
         if isinstance(content, dict) and 'version' in content:
             version = content['version']
             if version == SCHEMA_VERSION:
-                return _validate(content.get('items')), False
+                made_with = content.get('model')
+                if model is not None and isinstance(made_with, str) and made_with != model.name:
+                    raise OtherModelError(
+                        f'galeria feita com outro modelo de reconhecimento ({made_with}; o deste App é {model.name}). '
+                        f'As amostras não se comparam: volte à versão anterior do App ou cadastre as pessoas de novo'
+                    )
+                return _validate(content.get('items'), model, model is not None and made_with != model.name)
             if isinstance(version, int) and version > SCHEMA_VERSION:
                 raise NewerGalleryError(
                     f'galeria no formato {version}, mais novo que o deste App ({SCHEMA_VERSION}). Atualize o App'
                 )
         if isinstance(content, dict) and content.get('versao') == 2:
-            return _validate(_convert_v2(content['itens'])), True
+            return _validate(_convert_v2(content['itens']), model, True)
         if isinstance(content, list):
             if accept_v1:
-                return _validate(_convert_v2(content)), True
+                return _validate(_convert_v2(content), model, True)
             raise _Unreadable('antiga')
     except (KeyError, TypeError):
         raise _Unreadable('corrompida') from None
@@ -92,8 +141,10 @@ def parse_gallery(text: str, accept_v1: bool = False) -> tuple[list[dict], bool]
 
 
 class GalleryStore:
-    def __init__(self, path: Path, legacy_path: Path | None = None, initial_paths: tuple[Path, ...] = ()) -> None:
+    def __init__(self, path: Path, legacy_path: Path | None = None, initial_paths: tuple[Path, ...] = (),
+                 model: EmbeddingModel | None = None) -> None:
         self.path = path
+        self.model = model  # None: não confere nem grava o modelo
         self.backup = path.with_name(path.name + '.bak')
         self.tmp = path.with_name(path.name + '.tmp')
         self.legacy_path = legacy_path  # galeria com o nome antigo (ex.: galeria.json)
@@ -105,23 +156,33 @@ class GalleryStore:
             if not path.exists():
                 continue
             try:
-                items, converted = parse_gallery(_read(path))
+                found = parse_gallery(_read(path), model=self.model)
             except _Unreadable as e:
                 self._set_aside(path, e.reason, name)
                 continue
+            if found.problems:
+                self._keep_original(path, name, found.problems)
             if path == self.backup:
-                log(f'Galeria recuperada da cópia de segurança ({len(items)} IDs)')
-                return items, True
-            return items, converted
+                log(f'Galeria recuperada da cópia de segurança ({len(found.items)} IDs)')
+                return found.items, True
+            items = found.items + self._recover(found.lost)
+            return items, found.changed or bool(found.problems)
 
         if self.legacy_path is not None and self.legacy_path.exists():
             try:
-                items, _ = parse_gallery(_read(self.legacy_path))
+                found = parse_gallery(_read(self.legacy_path), model=self.model)
             except _Unreadable as e:
                 self._set_aside(self.legacy_path, e.reason, 'galeria antiga')
             else:
+                items = found.items
+                if found.problems:
+                    self._keep_original(self.legacy_path, 'galeria antiga', found.problems)
                 # grava já no formato novo e só então tira o arquivo antigo do caminho
-                self.save(items)
+                try:
+                    self.save(items)
+                except OSError as e:  # disco cheio: o antigo fica, e a conversão é refeita na próxima vez
+                    log(error_text('gravar a galeria convertida', e) or '')
+                    return items, True
                 done = self.legacy_path.with_name(self.legacy_path.name + '.migrada')
                 os.replace(self.legacy_path, done)
                 os.utime(done)  # data da conversão (quem limpa arquivos antigos conta a partir dela)
@@ -130,14 +191,18 @@ class GalleryStore:
 
         for path in self.initial_paths:
             if path.exists():
-                items, _ = parse_gallery(path.read_text(encoding='utf-8'), accept_v1=True)
+                found = parse_gallery(path.read_text(encoding='utf-8'), accept_v1=True, model=self.model)
+                items = found.items
+                for problem in found.problems:
+                    log(f'{path.name}: {problem}')
                 log(f'Galeria nova a partir de {path.name} ({len(items)} IDs)')
                 return items, True
         return [], True
 
     def save(self, items: list[dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = json.dumps({'version': SCHEMA_VERSION, 'items': items})
+        model = {'model': self.model.name} if self.model is not None else {}
+        data = json.dumps({'version': SCHEMA_VERSION, **model, 'items': items})
         with open(self.tmp, 'w', encoding='utf-8') as f:
             f.write(data)
             f.flush()
@@ -145,6 +210,31 @@ class GalleryStore:
         if self.path.exists():
             os.replace(self.path, self.backup)  # a versão anterior vira a cópia de segurança
         os.replace(self.tmp, self.path)  # se cair entre as duas trocas, load() usa a cópia
+
+    def _recover(self, lost: set[str]) -> list[dict]:
+        """Pessoas que ficaram sem amostra nenhuma, como estavam na cópia de segurança."""
+        if not lost or not self.backup.exists():
+            return []
+        try:
+            saved = parse_gallery(_read(self.backup), model=self.model).items
+        except (_Unreadable, GalleryRefused):
+            return []
+        items = [d for d in saved if d['id'] in lost]
+        for d in items:
+            log(f'{d["id"]} recuperado da cópia de segurança da galeria')
+        return items
+
+    @staticmethod
+    def _keep_original(path: Path, name: str, problems: list[str]) -> None:
+        """Guarda o arquivo como estava antes de o App gravar sem as partes inválidas."""
+        aside = path.with_name(f'{path.name}.invalida-{time.strftime("%Y%m%d-%H%M%S")}')
+        try:
+            shutil.copy2(path, aside)
+        except OSError:  # sem espaço para a cópia: o próprio arquivo muda de nome (não ocupa mais nada)
+            aside.unlink(missing_ok=True)
+            os.replace(path, aside)
+        log(f'A {name} tinha partes inválidas, deixadas de fora ({"; ".join(problems)}). '
+            f'O arquivo original foi guardado como {aside.name}')
 
     @staticmethod
     def _set_aside(path: Path, reason: str, name: str) -> None:

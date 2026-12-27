@@ -150,6 +150,9 @@ class Hub:
         name, candidate = clean_name(name), self.enrollment.candidate
         visitor = candidate.identity if candidate is not None else None
         done = self.enrollment.enroll(name, self.engines, time.time())
+        if done and self.gallery.unsaved:
+            self.enrollment.status = ('ATENÇÃO: ainda não gravado no disco (cheio?), novas tentativas a cada minuto. '
+                                      + self.enrollment.status)
         if done and visitor is not None and all(i is not visitor for i in self.gallery.identities):
             # o visitante foi juntado a quem já tinha esse nome: o que estava em andamento segue nessa pessoa
             identity, capture, swap = self.gallery.by_name(name), self.guided.capture, self.photo_swap.swap

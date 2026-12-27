@@ -11,7 +11,12 @@ embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto
 
 A galeria é gravada de forma segura: a versão anterior fica em `/data/gallery.json.bak` e é
 usada se o arquivo principal estiver ilegível. Um arquivo ilegível nunca é apagado: ele é
-renomeado e fica guardado ao lado.
+renomeado e fica guardado ao lado. Se só uma parte estiver estragada, só ela sai: as outras pessoas
+continuam, e o arquivo original fica guardado como `gallery.json.invalida-<data>`. Com o disco cheio,
+o App continua funcionando e tenta gravar de novo a cada minuto.
+
+O arquivo diz também qual modelo de reconhecimento gerou as amostras. Se ele for de outro modelo, o App
+para e explica no log, sem alterar nada: as amostras de um modelo não servem para outro.
 
 ## Limite de segurança
 

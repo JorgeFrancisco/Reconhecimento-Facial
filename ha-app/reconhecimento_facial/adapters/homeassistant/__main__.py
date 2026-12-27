@@ -28,9 +28,9 @@ os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de impo
 
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
-from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore  # noqa: E402
+from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
-from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer  # noqa: E402
+from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
@@ -59,10 +59,10 @@ def load_settings() -> Settings:
 def open_gallery(settings: Settings) -> Gallery:
     storage.migrate_photo_folder()
     storage.import_from_share()
-    store = GalleryStore(storage.GALLERY, storage.LEGACY_GALLERY, storage.INITIAL_GALLERIES)
+    store = GalleryStore(storage.GALLERY, storage.LEGACY_GALLERY, storage.INITIAL_GALLERIES, recognizer_model())
     try:
         gallery = Gallery(store, PhotoStore(storage.PHOTOS), settings.fixed_names)
-    except NewerGalleryError as e:
+    except GalleryRefused as e:
         log(f'App parado: {e}. Nada foi alterado na galeria')
         raise SystemExit(1) from None
     storage.remove_migrated_gallery()
