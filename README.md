@@ -259,7 +259,8 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
    Para trocar de instalação sem perder a galeria e as fotos: ligue a opção
    `export_gallery` (**Exportar galeria para o /share**) na instalação antiga e reinicie (copia tudo para
    `/share/reconhecimento_facial`). A instalação nova, ainda sem galeria, importa essa cópia
-   sozinha ao iniciar. Depois de conferir, apague a pasta do `/share`.
+   sozinha ao iniciar. A instalação antiga apaga a cópia depois de 24 horas, desde que continue ligada; se
+   for removê-la antes, apague a pasta do `/share` depois de conferir.
 3. Ajuste as opções e inicie: em **Câmeras**, um cômodo por linha (`room` e o endereço RTSP em
    `source`); os limiares podem ficar no padrão. É preciso ter o broker MQTT (Mosquitto) instalado.
 4. Em Configurações > Dispositivos, ponha cada dispositivo "Reconhecimento Facial - <cômodo>" na

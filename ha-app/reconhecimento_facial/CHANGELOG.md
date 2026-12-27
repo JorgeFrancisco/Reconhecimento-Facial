@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.22
+
+- A cópia feita por **Exportar galeria para o /share** é apagada sozinha depois de 24 horas, mesmo que o App
+  reinicie nesse tempo. Ela tem os dados dos rostos e as fotos, e outros Apps leem essa pasta. O App só apaga
+  o que ele mesmo copiou.
+- Com a opção ligada, a exportação é feita uma vez, e não a cada início do App. Para exportar de novo, desligue
+  a opção, reinicie, ligue e reinicie outra vez.
+- Ao abrir, o App avisa no log se achar no `/share` uma cópia antiga da galeria, que ele não apaga.
+- Disco cheio ou `/share` sem permissão ao exportar não impede mais o App de abrir.
+
 ## 1.3.21
 
 - Interruptor novo em cada cômodo: **Confirmar pessoas**. Liga e desliga a pessoa confirmada só naquela câmera,

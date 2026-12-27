@@ -1,0 +1,142 @@
+"""Cópia da galeria no /share (opção "Exportar galeria"), apagada sozinha depois de um dia.
+
+O /share é lido por outros Apps, e a cópia tem os dados dos rostos e as fotos: serve para trocar de
+instalação e não pode ficar esquecida lá. O que foi copiado, e quando, fica anotado em /data, porque o
+prazo precisa valer também quando o App reinicia.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from pathlib import Path
+
+from facerec.log import error_text, log
+
+from . import storage
+
+KEEP = 24 * 3600  # s que a cópia fica no /share
+CHECK_INTERVAL = 60.0  # s entre conferências do prazo
+
+
+class ExportedCopy:
+    """A cópia feita por este App. Só apaga o que ele mesmo copiou, nunca outros arquivos da pasta."""
+
+    def __init__(self) -> None:
+        self.path = storage.GALLERY.with_name('exported.json')
+        self.state = self._load()
+        self._checked_at: float | None = None
+
+    def _load(self) -> dict:
+        try:
+            raw = json.loads(self.path.read_text(encoding='utf-8'))
+            files = {str(k): v for k, v in raw['files'].items()}
+            return {'at': float(raw['at']), 'files': files, 'option_off': bool(raw.get('option_off'))}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return {}
+
+    def _save(self) -> bool:
+        storage._write_json(self.path, self.state)
+        return self._load() == self.state
+
+    def start(self, wanted: bool) -> None:
+        """Ao abrir o App: exporta uma vez por vez que a opção é ligada, não a cada reinício."""
+        self.clean()
+        if not wanted:
+            if self.state and not self.state['option_off']:
+                self.state['option_off'] = True
+                self._save()
+        elif self.state and not self.state['option_off']:
+            log('Exportar galeria: a cópia desta vez já foi feita. Para outra, desligue a opção, reinicie o App '
+                'e ligue de novo')
+        else:
+            self._export()
+        self._warn_forgotten()
+
+    def _export(self) -> None:
+        photos = sorted(p for p in storage.PHOTOS.iterdir() if p.is_file()) if storage.PHOTOS.is_dir() else []
+        sources = {f'photos/{p.name}': p for p in photos} | {storage.GALLERY.name: storage.GALLERY}  # galeria por último
+        # anotado antes de copiar: se o App parar no meio, o que já foi copiado também é apagado
+        self.state = {'at': time.time(), 'files': dict.fromkeys(sources), 'option_off': False}
+        if not self._save():
+            self.state = {}
+            log('Galeria não exportada: sem gravar em /data, a cópia ficaria no /share sem prazo')
+            return
+        try:
+            for name, source in sources.items():
+                target = storage.SHARE / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                self.state['files'][name] = self._mark(target)
+        except OSError as e:
+            if (text := error_text('exportar a galeria', e)) is not None:
+                log(text)
+            self._delete()
+            self._forget()  # o próximo início tenta de novo
+            return
+        self._save()
+        log(f'Galeria e fotos exportadas para {storage.SHARE}. A cópia é apagada sozinha em 24 h. Desligue a opção '
+            '"Exportar galeria" depois da troca')
+
+    @staticmethod
+    def _mark(path: Path) -> list:
+        """Tamanho e data: se mudarem, alguém pôs outro arquivo no lugar."""
+        info = path.stat()
+        return [info.st_size, info.st_mtime_ns]
+
+    def tick(self) -> None:
+        now = time.monotonic()
+        if self._checked_at is None or now - self._checked_at >= CHECK_INTERVAL:
+            self._checked_at = now
+            self.clean()
+
+    def clean(self) -> None:
+        """Apaga a cópia vencida. O que não der para apagar agora é tentado de novo na próxima conferência."""
+        if not self.state or not self.state['files']:
+            return
+        age = time.time() - self.state['at']
+        if age < 0:  # o relógio voltou: sem isto, o prazo duraria a diferença a mais
+            self.state['at'] = time.time()
+            self._save()
+        if age < KEEP or not self._delete():
+            return
+        log(f'Cópia da galeria apagada de {storage.SHARE}: passaram 24 h')
+        self._save()  # fica anotado que a exportação desta vez já foi feita
+
+    def _delete(self) -> bool:
+        """Apaga o que foi copiado; devolve se não sobrou nada para tentar de novo."""
+        for name, mark in list(self.state['files'].items()):
+            path = storage.SHARE / name
+            try:
+                if path.exists():
+                    if mark is not None and self._mark(path) != mark:
+                        log(f'{path} não foi apagado: não é mais o arquivo que o App exportou')
+                    else:
+                        path.unlink()
+                del self.state['files'][name]
+            except OSError as e:
+                if (text := error_text(f'apagar {name} do /share', e)) is not None:
+                    log(text)
+        for folder in (storage.SHARE / 'photos', storage.SHARE):
+            try:
+                folder.rmdir()  # só se ficou vazia
+            except OSError:
+                pass
+        return not self.state['files']
+
+    def _forget(self) -> None:
+        if self.state['files']:
+            self._save()  # sobrou algo sem apagar: continua anotado
+            return
+        self.state = {}
+        self.path.unlink(missing_ok=True)
+
+    def _warn_forgotten(self) -> None:
+        """Cópias de versões anteriores ou postas à mão: o App avisa, mas não apaga o que não fez."""
+        ours = self.state.get('files', {})
+        names = (storage.GALLERY.name, storage.LEGACY_GALLERY.name, storage.RESTORE.name + '.juntado')
+        found = [n for n in names if n not in ours and (storage.SHARE / n).exists()]
+        if found:
+            log(f'Atenção: {storage.SHARE} tem dados de rostos que o App não apaga sozinho ({", ".join(found)}). '
+                'Se não precisar mais deles, apague')

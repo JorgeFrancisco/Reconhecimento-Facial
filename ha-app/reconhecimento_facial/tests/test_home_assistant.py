@@ -315,16 +315,13 @@ class StartTest(base.TempDataTest):
         with mock.patch.object(app_module, 'migrate_options', return_value={'threshold': 0.42}):
             self.assertEqual(app_module.load_settings().threshold, 0.42)
 
-    def test_opening_deletes_restores_and_exports(self):
+    def test_opening_deletes_the_ids_of_the_option(self):
         gallery = self.gallery()
-        ana = gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Ana')
+        gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Ana')
         bia = gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
-        gallery.photos.write(ana.id, b'jpeg')
         gallery.save(force=True)
-        opened = app_module.open_gallery(Settings(delete_ids=[bia.id], export_gallery=True))
+        opened = app_module.open_gallery(Settings(delete_ids=[bia.id]))
         self.assertEqual([i.name for i in opened.identities], ['Ana'])
-        self.assertTrue((storage.SHARE / 'gallery.json').exists())
-        self.assertEqual([p.read_bytes() for p in (storage.SHARE / 'photos').iterdir()], [b'jpeg'])
 
     def test_gallery_of_a_newer_version_is_never_touched(self):
         with mock.patch.object(app_module, 'Gallery', side_effect=NewerGalleryError('versão 9')), \

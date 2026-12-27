@@ -154,12 +154,3 @@ def _restore_item(gallery, item: dict) -> None:
     kept = gallery.restore_samples(identity, samples, night)
     log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
         f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')
-
-
-def export_to_share() -> None:
-    """Copia a galeria e as fotos para o /share (opção "export_gallery"), para outra instalação importar."""
-    SHARE.mkdir(parents=True, exist_ok=True)
-    if PHOTOS.is_dir():
-        shutil.copytree(PHOTOS, SHARE / 'photos', dirs_exist_ok=True)
-    shutil.copy2(GALLERY, SHARE / GALLERY.name)
-    log(f'Galeria e fotos exportadas para {SHARE}. Desligue a opção "Exportar galeria" depois da troca')

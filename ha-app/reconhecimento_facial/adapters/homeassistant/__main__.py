@@ -38,6 +38,7 @@ from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
+from .export import ExportedCopy  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
@@ -71,8 +72,6 @@ def open_gallery(settings: Settings) -> Gallery:
     if settings.delete_ids:
         gallery.delete(settings.delete_ids)
     storage.restore_samples_from_share(gallery)
-    if settings.export_gallery:
-        storage.export_to_share()
     return gallery
 
 
@@ -127,6 +126,8 @@ class HomeAssistantApp:
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE) if any(c.detect_source for c in s.cameras) else None
         self.gallery = open_gallery(s)
+        self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
+        self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
@@ -169,6 +170,7 @@ class HomeAssistantApp:
             self.guarded('painel da galeria', self.publish_gallery)
             self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
+            self.guarded('cópia exportada', self.exported.tick)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
 
