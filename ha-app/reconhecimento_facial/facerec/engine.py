@@ -749,5 +749,6 @@ class Engine:
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
-        self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night)
+        if not self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night):
+            return 'outra_pessoa (parece mais outra pessoa cadastrada)'
         return None

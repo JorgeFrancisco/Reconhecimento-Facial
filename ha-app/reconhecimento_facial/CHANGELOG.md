@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.28
+
+- **Proteção do cadastro contra amostras de outra pessoa.** Quando evidências fortes mostram que uma amostra é de
+  outra pessoa cadastrada, ela é suspensa: sai do reconhecimento e do aprendizado, mas não é apagada.
+- A conferência também vale na entrada: cadastrar com um nome que já existe, juntar um visitante a alguém ou usar
+  **Juntar amostras do ID** não coloca mais amostras de outra pessoa no cadastro, nem tira o lugar das boas.
+- **Restaurar amostra suspensa**: escolha em **Amostra suspensa para restaurar** e aperte o botão. Ela volta ao
+  mesmo lugar e não é mais suspensa.
+- Novos sensores **Amostras suspeitas** (só aviso) e **Amostras suspensas**, com o motivo de cada uma.
+- Nada é suspenso com poucas amostras, quando seria mais de um terço do cadastro, ou quando os dois cadastros podem
+  ser a mesma pessoa. Nesses casos o App só avisa.
+- Nova opção **Suspender amostras de outra pessoa** (ligada). Desligada, o App só avisa.
+
 ## 1.3.27
 
 - **Ângulo do rosto agora**: a mesma pessoa não aparece mais duas vezes quando o App perde o rosto por um instante

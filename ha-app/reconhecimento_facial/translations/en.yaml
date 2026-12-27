@@ -41,6 +41,9 @@ configuration:
   confirm_people:
     name: Confirmed person
     description: Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.
+  suspend_samples:
+    name: Suspend samples of someone else
+    description: 'When on, a sample that strong evidence shows belongs to another enrolled person stops being used for recognition and learning. It is not deleted and can be restored. When off, the App only warns.'
   export_gallery:
     name: Export gallery to /share
     description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. The copy is made once, when the App starts with this option on, and is deleted automatically after 24 hours. Keep it off in normal use.

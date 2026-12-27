@@ -174,10 +174,14 @@ class Guided:
         count_before = len(kept)
         varied = len(self.gallery.select_prototypes(group))
         added = self.gallery.add_samples(identity, group, night)
+        blocked = len(self.gallery.blocked)
         kept = identity.night_prototypes if night else identity.prototypes
         replaced = count_before + added - len(kept)  # saíram para caber no limite
         steps = [f'{len(group)} {"rosto" if len(group) == 1 else "rostos"}',
                  f"{varied} {'variado' if varied == 1 else 'variados'} (os outros eram quase iguais)"]
+        if blocked:
+            steps.append(f"{blocked} {'suspensa' if blocked == 1 else 'suspensas'}: parecem {self.gallery.blocked[0].resembles}")
+        varied -= blocked
         if added < varied:
             steps.append(f"{added} {'novo' if added == 1 else 'novos'} ({varied - added} já "
                          f"{'existia' if varied - added == 1 else 'existiam'})")

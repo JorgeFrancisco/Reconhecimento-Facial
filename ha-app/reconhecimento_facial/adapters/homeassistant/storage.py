@@ -15,6 +15,7 @@ DATA = Path('/data')
 GALLERY = DATA / 'gallery.json'
 LEGACY_GALLERY = DATA / 'galeria.json'  # nome usado até a versão 0.6
 PHOTOS = DATA / 'photos'
+SUSPENDED = DATA / 'suspended.json'  # amostras suspensas (ver facerec/gallery/suspended.py)
 LEGACY_PHOTOS = DATA / 'fotos'
 APP_DIR = Path(__file__).resolve().parents[2]
 # galeria para semear uma instalação nova (não versionada; só existe se copiada para o servidor)
@@ -114,6 +115,8 @@ def import_from_share() -> None:
     for photos in (SHARE / 'photos', SHARE / 'fotos'):
         if photos.is_dir():
             shutil.copytree(photos, PHOTOS, dirs_exist_ok=True)
+    if (SHARE / SUSPENDED.name).exists():
+        shutil.copy2(SHARE / SUSPENDED.name, SUSPENDED)
     shutil.copy2(source, DATA / source.name)  # por último: galeria presente = importação completa
     log(f'Galeria e fotos importadas de {SHARE}. Apague essa pasta depois de conferir')
 

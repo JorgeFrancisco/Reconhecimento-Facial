@@ -198,6 +198,44 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
   oferta reaparece para dar o nome; dá também para dar o nome depois, **sem ela presente**,
   pela troca de nome dos IDs (**Renomear ID**).
 
+### Amostras suspeitas e suspensas
+
+O App confere se alguma amostra de um cadastro é de outra pessoa (por exemplo, por um nome digitado errado). Conforme
+as evidências, ele avisa ou suspende. **Nada é apagado.**
+
+**Amostras suspeitas** continuam valendo. Nos atributos, cada alerta traz a pessoa e o ID, o tipo, com quem parece, as
+evidências com os números, por que não foi suspensa, desde quando, e as amostras (código, gaveta de luz e posição).
+
+- **parece outra pessoa**: está mais perto do conjunto de outra pessoa cadastrada, com pelo menos três evidências.
+- **não combina com o cadastro**: quase não se parece com as outras. É um sinal fraco: rosto de lado, borrado ou com
+  luz muito diferente também pode causar isso. Nunca é suspensa.
+- **entrou sem combinar com o cadastro**: um cadastro com nome que já existe, um visitante juntado a alguém ou um
+  Juntar amostras trouxe amostras diferentes das que havia. O aviso aparece também no resultado.
+
+**Amostras suspensas** saem do reconhecimento e do aprendizado. Só acontece no tipo "parece outra pessoa", com todas as
+evidências fortes ao mesmo tempo. O App não suspende, só avisa, quando:
+
+- um dos dois cadastros tem menos de 5 amostras sem suspeita, ou a outra pessoa é um visitante sem nome;
+- seria mais de um terço do cadastro (o lado errado pode ser o outro);
+- os dois cadastros se parecem demais: pode ser a mesma pessoa com dois nomes. **Isso inclui parentes muito
+  parecidos**, como irmãos: nesse caso confira o aviso e corrija à mão.
+
+Na entrada, as amostras são comparadas com as que o cadastro já tinha. Se a maioria é de outra pessoa, todas as que
+chegaram ficam suspensas e o resultado diz isso.
+
+Para devolver, escolha em **Amostra suspensa para restaurar** (uma, ou todas de uma pessoa) e aperte **Restaurar
+amostra suspensa**. Ela volta ao lugar que tinha e não é mais suspensa. No computador: `--suspects` lista e
+`--restore CÓDIGO` devolve. A opção **Suspender amostras de outra pessoa** desliga a suspensão e mantém os avisos.
+
+Limites: se as amostras erradas forem a maioria de um cadastro pequeno, o App pode achar que elas são as certas. Quem
+não está cadastrado não é reconhecido como "outra pessoa": gera só o aviso fraco. Não há imagem de cada amostra,
+porque o App não guarda uma.
+
+A conferência roda quando alguma amostra muda, no máximo uma vez por minuto e uma pessoa por vez. Os alertas e o
+histórico ficam em `/data/suspects.json`; as suspensas, inteiras, em `/data/suspended.json`, que também entra na
+exportação da galeria. Os dados de um ID apagado saem junto com ele. Se voltar para uma versão anterior à 1.3.28, as
+suspensas continuam fora do cadastro e guardadas nesse arquivo.
+
 ## Gerenciar os cadastrados
 
 - O sensor **Pessoas cadastradas** e a câmera **Galeria de cadastrados** mostram todos os

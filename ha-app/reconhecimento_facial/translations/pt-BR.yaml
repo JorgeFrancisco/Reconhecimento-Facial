@@ -41,6 +41,9 @@ configuration:
   confirm_people:
     name: Pessoa confirmada
     description: Cria em cada cômodo os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um cômodo, use o interruptor Confirmar pessoas dele.
+  suspend_samples:
+    name: Suspender amostras de outra pessoa
+    description: 'Ligado, a amostra de um cadastro que, com evidências fortes, é de outra pessoa cadastrada sai do reconhecimento e do aprendizado. Ela não é apagada e pode ser restaurada na lista "Amostra suspensa para restaurar". Desligado, o App só avisa no sensor "Amostras suspeitas".'
   export_gallery:
     name: Exportar galeria para o /share
     description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. A cópia é feita uma vez, ao iniciar o App com a opção ligada, e apagada sozinha depois de 24 horas. Deixe desligado no uso normal.

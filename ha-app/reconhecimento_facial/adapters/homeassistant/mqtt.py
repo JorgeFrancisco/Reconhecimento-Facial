@@ -35,6 +35,8 @@ IMAGES_DELAY = 5.0  # s depois de anunciar as câmeras (ou de o HA reiniciar) an
 # FLUSH_DELAY s depois, com um byte a mais depois do fim do JPEG (os decodificadores ignoram):
 # para o HA é outra imagem, e é ela que empurra a anterior para a tela.
 FLUSH_DELAY = 1.0
+NO_SUSPENDED = 'Nenhuma amostra suspensa'
+RESTORE_HINT = 'Escolha a amostra suspensa e aperte Restaurar'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
 PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
@@ -50,6 +52,7 @@ ROOM_SUFFIXES = (
     '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora',
 )
 SHARED_SUFFIXES = (
+    '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
@@ -348,6 +351,10 @@ class Publisher:
         self.id_options: list[str] = []  # lista "ID para editar" ("Nome (FACE-XXXXXXXX)")
         self.edit_id = ''  # ID escolhido na lista
         self.edit_name = ''  # campo "Novo nome do ID"
+        self.suspended_options: list[str] = []  # lista "Amostra suspensa para restaurar"
+        self.restore_choice = NO_SUSPENDED
+        self.restore_requested = False  # botão "Restaurar amostra suspensa" apertado
+        self._last_restore = ''
         self.rename_requested = False  # botão "Renomear ID" apertado
         self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
         self.photo_stop_requested = False  # botão "Parar Trocar foto" apertado
@@ -444,6 +451,25 @@ class Publisher:
         self._shared(cli, 'camera', '_galeria', {
             'name': 'Galeria de cadastrados', 'topic': f'{b}/galeria/imagem', 'icon': 'mdi:account-box-multiple',
         })
+        self._shared(cli, 'sensor', '_amostras_suspeitas', {
+            # só avisa: quantas amostras podem ser de outra pessoa; quais e por quê vai nos atributos
+            'name': 'Amostras suspeitas', 'state_topic': f'{b}/galeria/suspeitas',
+            'json_attributes_topic': f'{b}/galeria/suspeitas/atributos', 'unit_of_measurement': 'amostras',
+            'icon': 'mdi:account-alert',
+        }, 'sensor.reconhecimento_facial_amostras_suspeitas')
+        self._shared(cli, 'sensor', '_amostras_suspensas', {
+            'name': 'Amostras suspensas', 'state_topic': f'{b}/galeria/suspensas',
+            'json_attributes_topic': f'{b}/galeria/suspensas/atributos', 'unit_of_measurement': 'amostras',
+            'icon': 'mdi:account-cancel',
+        }, 'sensor.reconhecimento_facial_amostras_suspensas')
+        self._shared(cli, 'button', '_restaurar', {
+            'name': 'Restaurar amostra suspensa', 'command_topic': f'{b}/editar/restaurar', 'icon': 'mdi:restore',
+        }, 'button.reconhecimento_facial_restaurar_amostra_suspensa')
+        self._shared(cli, 'sensor', '_restaurar_resultado', {
+            'name': 'Restaurar amostra - resultado', 'state_topic': f'{b}/editar/restaurar/status',
+            'icon': 'mdi:restore',
+        }, 'sensor.reconhecimento_facial_restaurar_amostra_resultado')
+        self._announce_suspended(cli)
         self._announce_id_list(cli)
         self._shared(cli, 'text', '_editar_nome', {
             'name': 'Novo nome do ID', 'command_topic': f'{b}/editar/nome/set',
@@ -526,7 +552,7 @@ class Publisher:
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
                       'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
                       'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
-                      'editar/trocar_foto/cancelar'):
+                      'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
@@ -541,9 +567,18 @@ class Publisher:
         cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
         cli.publish(f'{b}/editar/trocar_foto/status', self._last_photo or PHOTO_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
+        cli.publish(f'{b}/editar/restaurar/escolha', self.restore_choice, retain=True)
+        cli.publish(f'{b}/editar/restaurar/status', self._last_restore or RESTORE_HINT, retain=True)
         cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
         cli.publish(self.availability, 'online', retain=True)
         self.enroll_status(self._last_enroll_status or READY, force=True)
+
+    def _announce_suspended(self, cli) -> None:
+        self._shared(cli, 'select', '_restaurar_escolha', {
+            'name': 'Amostra suspensa para restaurar', 'command_topic': f'{self.base}/editar/restaurar/escolha/set',
+            'state_topic': f'{self.base}/editar/restaurar/escolha', 'options': self.suspended_options or [NO_SUSPENDED],
+            'icon': 'mdi:playlist-check',
+        }, 'select.reconhecimento_facial_amostra_suspensa')
 
     def _announce_id_list(self, cli) -> None:
         self._shared(cli, 'select', '_editar_id', {
@@ -612,6 +647,11 @@ class Publisher:
         self.edit_name = text[:40]
         cli.publish(f'{self.base}/editar/nome', self.edit_name, retain=True)
 
+    def _choose_suspended(self, cli, text: str) -> None:
+        if text in self.suspended_options:
+            self.restore_choice = text
+        cli.publish(f'{self.base}/editar/restaurar/escolha', self.restore_choice, retain=True)
+
     def _set_photo_room(self, cli, text: str) -> None:
         self._choose_room(cli, text, 'photo_room', 'photo_swap_room', 'Trocar foto', 'trocar_foto')
 
@@ -646,6 +686,7 @@ class Publisher:
     REQUESTS = {
         'cadastro/iniciar': 'enroll_requested',
         'editar/renomear': 'rename_requested',
+        'editar/restaurar': 'restore_requested',
         'editar/trocar_foto': 'photo_reset_requested',
         'editar/trocar_foto/parar': 'photo_stop_requested',
         'editar/trocar_foto/cancelar': 'photo_cancel_requested',
@@ -659,6 +700,7 @@ class Publisher:
         'editar/id/set': _choose_id,
         'editar/id': _restore_id,
         'editar/nome/set': _set_edit_name,
+        'editar/restaurar/escolha/set': _choose_suspended,
         'editar/trocar_foto/camera/set': _set_photo_room,
         'editar/trocar_foto/tempo/set': _set_photo_seconds,
         'editar/juntar/camera/set': _set_guided_room,
@@ -686,6 +728,26 @@ class Publisher:
         self.cli.publish(f'{self.base}/galeria/estado', str(len(items)), retain=True)
         self.cli.publish(f'{self.base}/galeria/atributos', json.dumps({'cadastrados': items}), retain=True)
         self.cli.publish(f'{self.base}/galeria/imagem', jpeg, retain=False)
+
+    def suspects(self, count: int, report: dict) -> None:
+        """Amostras que podem ser de outra pessoa, com a justificativa de cada alerta."""
+        self.cli.publish(f'{self.base}/galeria/suspeitas/atributos', json.dumps(report, ensure_ascii=False), retain=True)
+        self.cli.publish(f'{self.base}/galeria/suspeitas', str(count), retain=True)
+
+    def suspended(self, options: list[str], report: dict) -> None:
+        """Amostras suspensas: quantas, por quê, e a lista para restaurar."""
+        self.cli.publish(f'{self.base}/galeria/suspensas/atributos', json.dumps(report, ensure_ascii=False), retain=True)
+        self.cli.publish(f'{self.base}/galeria/suspensas', str(report['total']), retain=True)
+        if options != self.suspended_options:
+            self.suspended_options = options
+            self._announce_suspended(self.cli)
+        if self.restore_choice not in (options or [NO_SUSPENDED]):
+            self.restore_choice = options[0] if options else NO_SUSPENDED
+        self.cli.publish(f'{self.base}/editar/restaurar/escolha', self.restore_choice, retain=True)
+
+    def restore_status(self, msg: str) -> None:
+        self._last_restore = msg = msg[:STATE_MAX]
+        self.cli.publish(f'{self.base}/editar/restaurar/status', msg, retain=True)
 
     def id_list(self, options: list[str]) -> None:
         """Atualiza as opções da lista "ID para editar" quando a galeria muda."""

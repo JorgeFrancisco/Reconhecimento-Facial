@@ -57,6 +57,8 @@ class ExportedCopy:
     def _export(self) -> None:
         photos = sorted(p for p in storage.PHOTOS.iterdir() if p.is_file()) if storage.PHOTOS.is_dir() else []
         sources = {f'photos/{p.name}': p for p in photos} | {storage.GALLERY.name: storage.GALLERY}  # galeria por último
+        if storage.SUSPENDED.exists():
+            sources = {storage.SUSPENDED.name: storage.SUSPENDED} | sources
         # anotado antes de copiar: se o App parar no meio, o que já foi copiado também é apagado
         self.state = {'at': time.time(), 'files': dict.fromkeys(sources), 'option_off': False}
         if not self._save():
@@ -135,7 +137,8 @@ class ExportedCopy:
     def _warn_forgotten(self) -> None:
         """Cópias de versões anteriores ou postas à mão: o App avisa, mas não apaga o que não fez."""
         ours = self.state.get('files', {})
-        names = (storage.GALLERY.name, storage.LEGACY_GALLERY.name, storage.RESTORE.name + '.juntado')
+        names = (storage.GALLERY.name, storage.LEGACY_GALLERY.name, storage.RESTORE.name + '.juntado',
+                 storage.SUSPENDED.name)
         found = [n for n in names if n not in ours and (storage.SHARE / n).exists()]
         if found:
             log(f'Atenção: {storage.SHARE} tem dados de rostos que o App não apaga sozinho ({", ".join(found)}). '

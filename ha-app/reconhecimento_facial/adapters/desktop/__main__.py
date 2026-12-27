@@ -29,6 +29,7 @@ from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
 from facerec.render import LIVE_CROP, square_crop
 from facerec.room import MinuteReport, RoomVideo
+from facerec.suspect_watch import SuspectWatch
 from facerec.vision.dual import iou, stretch
 from facerec.vision.quality import QualityModels
 
@@ -108,6 +109,10 @@ def parse_args() -> argparse.Namespace:
     for key, option, label in LAB_KEYS:
         ap.add_argument(f'--{option}', action='store_true', help=f'liga o extra "{label}" (tecla {key})')
     ap.add_argument('--rename', nargs=2, metavar=('ID', 'NOME'), help='troca o nome de um ID e sai')
+    ap.add_argument('--suspects', action='store_true', help='mostra as amostras que podem ser de outra pessoa, com o '
+                    'motivo, e sai (não altera a galeria)')
+    ap.add_argument('--restore', metavar='AMOSTRA', help='devolve ao cadastro uma amostra suspensa (o código que aparece em '
+                    '--suspects) e sai')
     ap.add_argument('--delete', nargs='+', metavar='ID', help='apaga IDs (amostras e foto) e sai')
     ap.add_argument('--snapshot', type=Path, help='processa alguns quadros, salva a imagem da janela e sai (teste)')
     return ap.parse_args()
@@ -163,6 +168,15 @@ def main() -> None:
         gallery = Gallery(store, PhotoStore(args.data / 'photos'), settings.fixed_names)
     except GalleryRefused as e:
         raise SystemExit(f'Programa parado: {e}. Nada foi alterado na galeria') from None
+    if args.restore:
+        done = gallery.restore_suspended([s for s in gallery.quarantine.samples if s.code == args.restore])
+        print(SuspectWatch(gallery).note_restored(done) if done else f'Amostra {args.restore} não restaurada: não está suspensa, ou o disco está cheio')
+        return
+    if args.suspects:
+        watch = SuspectWatch(gallery)
+        watch.check_now()
+        print(watch.text())
+        return
     cache: dict = {}
     detector, refiner = load_detectors(settings, source, cache)
     hub = Hub(settings, gallery, detector, load_recognizer(), QualityModels(), refiner=refiner)

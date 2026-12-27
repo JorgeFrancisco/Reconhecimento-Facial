@@ -24,6 +24,7 @@ from facerec import hub as hub_module
 from facerec import room as room_module
 from facerec.engine import FaceView
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.gallery.suspects import Strong
 from facerec.hub import Hub
 from facerec.render import square_crop
 from facerec.vision.quality import COVERED, QualityModels
@@ -216,6 +217,25 @@ class MainTest(DesktopTest):
         self.main('--delete', ident)
         self.assertEqual(self.saved_gallery().identities, [])
         self.assertEqual(FakeCamera.opened, [])
+
+    def test_suspects_only_reads_the_gallery(self):
+        self.enroll()
+        before = [i.to_dict() for i in self.saved_gallery().identities]
+        self.main('--suspects')
+        self.assertEqual([i.to_dict() for i in self.saved_gallery().identities], before)
+        self.assertEqual(FakeCamera.opened, [])
+
+    def test_restore_from_the_command_line(self):
+        ident = self.enroll()
+        gallery = self.saved_gallery()
+        before = [i.to_dict() for i in gallery.identities]
+        gallery.suspend([(ident, False, gallery.identities[0].prototypes[0], Strong('', 'Bia', ('teste',)))])
+        code = gallery.quarantine.samples[0].code
+        self.main('--restore', 'nenhuma')
+        self.assertEqual(len(self.saved_gallery().quarantine.samples), 1)
+        self.main('--restore', code)
+        restored = self.saved_gallery()
+        self.assertEqual((restored.quarantine.samples, [i.to_dict() for i in restored.identities]), ([], before))
 
     def test_camera_by_name(self):
         self.data.mkdir()

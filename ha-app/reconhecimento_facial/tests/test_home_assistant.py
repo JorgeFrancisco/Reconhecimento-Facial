@@ -20,11 +20,57 @@ from facerec.engine import FaceView
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
 
 from tests import test_robustness as base
-from tests.helpers import FakeFace, random_person, sample_of
+from tests.helpers import FakeFace, random_person, sample_of, with_similarity
 
 
 def message(topic: str, text: str):
     return types.SimpleNamespace(topic=topic, payload=text.encode())
+
+
+class SuspectsSensorTest(base.AppTest):
+    def test_publishes_the_alerts_with_the_reason_only_when_they_change(self):
+        app = self.app
+        people = [random_person(), random_person()]
+        for n, person in enumerate(people):
+            app.gallery.enroll([with_similarity(person, 0.72) for _ in range(12)], ('Cleo', 'Bia')[n])
+        app.gallery.protect = False  # opção desligada: só avisa
+        app.gallery.by_name('Cleo').prototypes += [with_similarity(people[1], 0.72) for _ in range(2)]
+        app.hub.suspects.check_now()
+        with mock.patch.object(app.pub, 'suspects') as publish:
+            app.publish_suspects()
+            app.publish_suspects()
+        publish.assert_called_once()
+        count, report = publish.call_args.args
+        self.assertEqual(count, 2)
+        self.assertTrue(all(len(a['evidencias']) >= 3 and a['parece'] == 'Bia' for a in report['alertas']))
+        with mock.patch.object(app.pub.cli, 'publish') as sent:
+            app.pub.suspects(count, report)
+        topics = {c.args[0].split('/', 2)[-1]: c.args[1] for c in sent.call_args_list}
+        self.assertEqual(topics['galeria/suspeitas'], '2')
+        self.assertEqual(json.loads(topics['galeria/suspeitas/atributos']), report)
+
+    def test_suspended_samples_can_be_listed_and_restored_from_the_panel(self):
+        app, people = self.app, [random_person(), random_person()]
+        for n, person in enumerate(people):
+            app.gallery.enroll([with_similarity(person, 0.72) for _ in range(12)], ('Cleo', 'Bia')[n])
+        cleo = app.gallery.by_name('Cleo')
+        cleo.prototypes += [with_similarity(people[1], 0.72) for _ in range(2)]
+        app.hub.suspects.check_now()
+        app.publish_suspects()
+        self.assertEqual(len(app.pub.suspended_options), 3)  # as duas e "Todas de"
+        self.assertEqual(len(cleo.prototypes), 13)
+        app.pub._handle_message(self.client, message(f'{app.pub.base}/editar/restaurar/escolha/set', 'não existe'))
+        app.pub._handle_message(self.client, message(f'{app.pub.base}/editar/restaurar/escolha/set',
+                                                     f'Todas de Cleo ({cleo.id})'))
+        app.pub._handle_message(self.client, message(f'{app.pub.base}/editar/restaurar', ''))
+        app.handle_commands()
+        self.assertEqual((len(cleo.prototypes), app.gallery.quarantine.samples), (15, []))
+        self.assertIn('2 amostras restauradas em Cleo', app.pub._last_restore)
+        app.publish_suspects()
+        self.assertEqual((app.pub.suspended_options, app.pub.restore_choice), ([], mqtt_module.NO_SUSPENDED))
+        app.pub.restore_requested = True
+        app.handle_commands()
+        self.assertIn('Escolha uma amostra', app.pub._last_restore)
 
 
 class CommandsTest(base.AppTest):

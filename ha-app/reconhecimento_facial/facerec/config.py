@@ -30,7 +30,7 @@ OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
     'threads',
     'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
-    'confirm_people',
+    'confirm_people', 'suspend_samples',
 }
 
 
@@ -134,6 +134,8 @@ class Settings:
     confirm_people: bool = False
     confirm_age: bool = False  # diz se parece criança (modelo de 83 MB, só no programa do computador)
     confirm_threshold: float = 0.6  # semelhança mínima em cada quadro; a da presença é `threshold`
+    # suspender sozinho a amostra que é, com evidências fortes, de outra pessoa (sai do reconhecimento, sem apagar)
+    suspend_samples: bool = True
     export_gallery: bool = False
     delete_ids: list[str] = field(default_factory=list)
     detector_size: int = 640  # entrada do RetinaFace em px

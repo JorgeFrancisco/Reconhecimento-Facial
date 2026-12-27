@@ -147,6 +147,7 @@ A emoção usa PyTorch (opcional): `.venv\Scripts\python -m pip install torch --
 Outras opções (`app.py --help`): `--detect-source` (secundário de uma câmera passada por
 `--source`), `--threshold`, `--margin`, `--learn-threshold`, `--threads` (valem por cima de
 `options.json`), `--det-size`, `--no-events`, `--rename ID NOME`, `--delete ID...`,
+`--suspects` (amostras suspeitas e suspensas), `--restore` (devolve uma suspensa),
 `--snapshot arquivo.png`.
 
 ---

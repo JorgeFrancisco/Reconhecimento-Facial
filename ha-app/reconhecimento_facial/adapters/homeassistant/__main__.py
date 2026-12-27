@@ -141,6 +141,7 @@ class HomeAssistantApp:
         self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
         self.last_gallery: list | None = None
+        self.last_suspects = 0  # versão dos alertas publicada por último
         self.gallery_sent_at = 0.0
 
     def run(self) -> None:
@@ -169,6 +170,7 @@ class HomeAssistantApp:
                 if presence is not None:  # à parte: a lista com problema não segura o estado do cômodo
                     self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
             self.guarded('painel da galeria', self.publish_gallery)
+            self.guarded('amostras suspeitas', self.publish_suspects)
             self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
@@ -298,6 +300,8 @@ class HomeAssistantApp:
         self._button('enroll_requested', 'Cadastrar pessoa', self._enroll, self._enroll_failed)
         self._button('rename_requested', 'Renomear ID', lambda: hub.rename(pub.selected_id(), pub.edit_name),
                      pub.edit_status)
+        self._button('restore_requested', 'Restaurar amostra suspensa', lambda: hub.restore_suspended(pub.restore_choice),
+                     pub.restore_status)
         self._button('photo_reset_requested', 'Trocar foto do ID', self._swap_photo, pub.photo_status)
         self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
         self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
@@ -466,6 +470,13 @@ class HomeAssistantApp:
         if presence.known or presence.unknown:
             return 'Ninguem reconhecido'  # só a pessoa nova sem foto: o sensor diz "Desconhecido"
         return f'{room.engine.camera.room} {room.engine.camera.empty}'
+
+    def publish_suspects(self) -> None:
+        suspects = self.hub.suspects
+        if suspects.version != self.last_suspects:  # retido no broker: só publica quando muda
+            self.pub.suspects(suspects.count, suspects.report())
+            self.pub.suspended(list(suspects.suspended_options()), suspects.suspended_report())
+            self.last_suspects = suspects.version
 
     def publish_gallery(self) -> None:
         """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""

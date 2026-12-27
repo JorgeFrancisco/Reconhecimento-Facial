@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -12,6 +12,8 @@ from ..config import clean_name
 from ..log import error_text, log
 from .photos import PhotoStore
 from .store import GalleryStore
+from .suspects import Strong, fingerprint, screen_entry
+from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample, SuspendedStore
 
 MAX_PROTOTYPES = 45  # amostras guardadas por pessoa em cada conjunto (luz normal e pouca luz)
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
@@ -151,6 +153,13 @@ class Gallery:
         self.identities = [Identity.from_dict(d) for d in data]
         self._saved_at = 0.0
         self.unsaved = False  # a última gravação falhou (disco cheio, sem permissão)
+        # (pessoa, amostras que ela tinha, amostras que chegaram): o que entrou em cadastro que já existia, para
+        # o SuspectWatch conferir. Só leitura: não muda o que é guardado
+        self.entries: list[tuple[Identity, list[np.ndarray], list[np.ndarray]]] = []
+        self.protect = False  # suspender sozinho as amostras de outra pessoa (o Hub liga, pela opção do App)
+        self.quarantine = SuspendedStore(store.path.with_name('suspended.json'))
+        self.blocked: list[SuspendedSample] = []  # as barradas na última entrada de amostras
+        self._finish_suspensions()
         names = ', '.join(sorted({self.display_name(i) for i in self.identities}))
         log(f'Galeria: {len(self.identities)} IDs ({names})')
         self.save(force=True)
@@ -231,13 +240,16 @@ class Gallery:
         """Maior semelhança com as amostras da pessoa (luz normal e pouca luz)."""
         return float(np.max(np.stack(identity.all_prototypes) @ emb))
 
-    @staticmethod
-    def _add(identity: Identity, new: list[np.ndarray], night: bool) -> None:
-        """Soma amostras ao conjunto da luz em que foram vistas (cada conjunto com seu limite)."""
+    def _add(self, identity: Identity, new: list[np.ndarray], night: bool) -> None:
+        """Soma amostras ao conjunto da luz em que foram vistas (cada conjunto com seu limite).
+
+        O lugar das suspensas fica reservado: restaurar nunca tira outra amostra.
+        """
+        maximum = MAX_PROTOTYPES - len(self.quarantine.of(identity.id, FROM_GALLERY, night))
         if night:
-            identity.night_prototypes = fit_prototypes(identity.night_prototypes + new)
+            identity.night_prototypes = fit_prototypes(identity.night_prototypes + new, maximum)
         else:
-            identity.prototypes = fit_prototypes(identity.prototypes + new)
+            identity.prototypes = fit_prototypes(identity.prototypes + new, maximum)
 
     def count_recognition(self, identity: Identity) -> None:
         identity.recognitions += 1
@@ -256,7 +268,7 @@ class Gallery:
     def learn(self, identity: Identity, emb: np.ndarray, sim: float, learn_threshold: float,
               night: bool = False) -> bool:
         """Guarda amostra nova só quando o reconhecimento é bem seguro (evita misturar pessoas)."""
-        if not learn_threshold <= sim < NEAR_DUPLICATE:
+        if not learn_threshold <= sim < NEAR_DUPLICATE or self.belongs_to_other(identity, emb):
             return False
         self._add(identity, [emb], night)
         self._dirty = True
@@ -293,12 +305,14 @@ class Gallery:
         for identity in [i for i in self.identities if i.id in targets]:
             self._photo_done(self.photos.delete, identity.id)
             self.identities.remove(identity)
+            self.quarantine.forget(identity.id)
             self._dirty = True
             log(f'ID apagado: {identity.id} ({self.display_name(identity)})')
         self.save(force=True)
 
     def name_visitor(self, identity: Identity, name: str, embs: list[np.ndarray], night: bool = False) -> Identity:
         """Dá nome a um visitante; se o nome já existe, junta o visitante a essa pessoa."""
+        self.blocked = []
         new = self.select_prototypes(embs) if embs else []
         existing = self.by_name(name, exclude=identity)
         if existing is None:
@@ -306,12 +320,12 @@ class Gallery:
             self._add(identity, new, night)
             target = identity
         else:
-            self._add(existing, identity.prototypes, False)
-            self._add(existing, identity.night_prototypes, True)
-            self._add(existing, new, night)
+            before = existing.all_prototypes
+            kept = self._admit(existing, [(identity.prototypes, False), (identity.night_prototypes, True), (new, night)])
+            self.entries.append((existing, before, kept))
             if (identity.last_seen or 0) > (existing.last_seen or 0):
                 existing.last_seen, existing.last_room = identity.last_seen, identity.last_room
-            if (self.photos.exists(identity.id) and identity.photo_score > existing.photo_score
+            if (kept and self.photos.exists(identity.id) and identity.photo_score > existing.photo_score
                     and self._photo_done(self.photos.copy, identity.id, existing.id)):
                 existing.photo_score = identity.photo_score
             self._photo_done(self.photos.delete, identity.id)
@@ -323,10 +337,12 @@ class Gallery:
 
     def enroll(self, embs: list[np.ndarray], name: str | None = None, night: bool = False) -> Identity:
         """Cadastra uma pessoa nova; se o nome já existe, as amostras vão para essa pessoa."""
+        self.blocked = []
         prototypes = self.select_prototypes(embs)
         identity = self.by_name(name)
         if identity is not None:
-            self._add(identity, prototypes, night)
+            before = identity.all_prototypes
+            self.entries.append((identity, before, self._admit(identity, [(prototypes, night)])))
         else:
             identity = Identity(id=f'FACE-{uuid.uuid4().hex[:8].upper()}', prototypes=[], name=name)
             self._add(identity, prototypes, night)
@@ -342,7 +358,9 @@ class Gallery:
         """
         new = [e for e in self.select_prototypes(embs)
                if not identity.all_prototypes or self.similarity(identity, e) < NEAR_DUPLICATE]
-        self._add(identity, new, night)
+        before = identity.all_prototypes
+        new = self._admit(identity, [(new, night)])
+        self.entries.append((identity, before, new))
         self._dirty = True
         self.save(force=True)
         return len(new)
@@ -366,11 +384,149 @@ class Gallery:
             if best >= RESTORE_SAME:
                 continue  # a mesma amostra que já está no backup
             (to_night if best < RESTORE_OTHER_LIGHT else keep).append(p)
-        identity.prototypes = fit_prototypes(restored + keep)
-        identity.night_prototypes = fit_prototypes(restored_night + identity.night_prototypes + to_night)
+        identity.prototypes, night = [], identity.night_prototypes
+        identity.night_prototypes = []
+        self._add(identity, restored + keep, False)
+        self._add(identity, restored_night + night + to_night, True)
         self._dirty = True
         self.save(force=True)
         return sum(any(p is r for r in restored + restored_night) for p in identity.all_prototypes)
+
+    # ---------------------------------------------------------- suspensão ---
+    def _named_others(self, identity: Identity) -> dict[str, list[np.ndarray]]:
+        name = self.display_name(identity)
+        others: dict[str, list[np.ndarray]] = {}
+        for other in self.identities:
+            if self.has_name(other) and (label := self.display_name(other)) != name:
+                others.setdefault(label, []).extend(other.all_prototypes)
+        return others
+
+    def _screen(self, identity: Identity, embs: list[np.ndarray]) -> list[Strong]:
+        if not self.protect or not self.has_name(identity):
+            return [Strong('proteção desligada')] * len(embs)
+        name = self.display_name(identity)
+        own = [e for i in self.identities if self.display_name(i) == name for e in i.all_prototypes]
+        return screen_entry(embs, own, self._named_others(identity))
+
+    def belongs_to_other(self, identity: Identity, emb: np.ndarray) -> bool:
+        """A amostra é, com evidências fortes, de outra pessoa cadastrada (não é aprendida)."""
+        return not self._screen(identity, [emb])[0].refusal
+
+    def _admit(self, identity: Identity, groups: list[tuple[list[np.ndarray], bool]]) -> list[np.ndarray]:
+        """Põe no cadastro as amostras que chegam (amostras, pouca luz?). As de outra pessoa ficam suspensas,
+        sem entrar: num cadastro cheio, elas tirariam o lugar das boas. Devolve as que entraram."""
+        arriving = [(e, night) for embs, night in groups for e in embs]
+        verdicts = self._screen(identity, [e for e, _ in arriving])
+        released = self.quarantine.released.get(identity.id, [])
+        batch, now, held = self.quarantine.next_batch(), time.time(), []
+        for (emb, night), verdict in zip(arriving, verdicts, strict=True):
+            if not verdict.refusal and fingerprint(emb) not in released:
+                held.append((emb, self._record(identity, emb, night, FROM_ENTRY, 0, batch, now, verdict)))
+        if held and not self._hold([record for _, record in held]):
+            held = []  # sem gravar em disco, suspender poderia perder a amostra: entra, e o aviso continua
+        self.blocked = [record for _, record in held]
+        out = {id(emb) for emb, _ in held}
+        for embs, night in groups:
+            self._add(identity, [e for e in embs if id(e) not in out], night)
+        return [e for e, _ in arriving if id(e) not in out]
+
+    def _record(self, identity: Identity, emb: np.ndarray, night: bool, origin: str, index: int, batch: int,
+                now: float, verdict: Strong) -> SuspendedSample:
+        other = self.by_name(verdict.resembles)
+        return SuspendedSample(fingerprint(emb), identity.id, self.display_name(identity), origin, night, index, batch, now,
+                               verdict.resembles, other.id if other else None, list(verdict.evidence),
+                               dict(verdict.measures), [float(v) for v in emb])
+
+    def _hold(self, records: list[SuspendedSample]) -> bool:
+        """Guarda as suspensas no disco ANTES de elas saírem da galeria. Devolve se gravou."""
+        before, new = self.quarantine.samples, {(r.identity_id, r.code) for r in records}
+        self.quarantine.samples = [s for s in before if (s.identity_id, s.code) not in new] + records
+        if self.quarantine.save():
+            return True
+        self.quarantine.samples = before
+        return False
+
+    def suspend(self, wanted: list[tuple[str, bool, np.ndarray, Strong]]) -> list[SuspendedSample]:
+        """Tira amostras do reconhecimento, guardando-as inteiras: (ID, pouca luz?, amostra, motivo)."""
+        batch, now, records = self.quarantine.next_batch(), time.time(), []
+        for identity_id, night, emb, verdict in wanted:
+            identity = self.get(identity_id)
+            if identity is None or fingerprint(emb) in self.quarantine.released.get(identity.id, []):
+                continue
+            drawer = identity.night_prototypes if night else identity.prototypes
+            index = next((n for n, e in enumerate(drawer) if e is emb), None)
+            if index is not None:  # a galeria pode ter mudado desde a conferência
+                records.append(self._record(identity, emb, night, FROM_GALLERY, index, batch, now, verdict))
+        if not records or not self._hold(records):
+            return []
+        self._finish_suspensions()
+        self.save(force=True)
+        return records
+
+    def _finish_suspensions(self) -> None:
+        """Tira da galeria o que está suspenso (também ao abrir, se o App caiu entre as duas gravações)."""
+        for identity in self.identities:
+            for night in (False, True):
+                codes = {s.code for s in self.quarantine.of(identity.id, night=night)}
+                drawer = identity.night_prototypes if night else identity.prototypes
+                left = [e for e in drawer if fingerprint(e) not in codes] if codes else drawer
+                if len(left) == len(drawer) or not left and len(identity.all_prototypes) == len(drawer):
+                    continue  # nada a tirar, ou o ID ficaria sem nenhuma amostra
+                if night:
+                    identity.night_prototypes = left
+                else:
+                    identity.prototypes = left
+                self._dirty = True
+
+    def restore_suspended(self, records: list[SuspendedSample]) -> list[SuspendedSample]:
+        """Devolve amostras suspensas ao cadastro, cada uma no lugar que tinha. Elas não são mais suspensas.
+
+        Primeiro a galeria, depois o arquivo das suspensas: se cair no meio, a amostra continua suspensa.
+        """
+        wanted, held = {s.place for s in records}, self.quarantine.samples
+        done = [s for s in held if s.place in wanted and self.get(s.identity_id) is not None]
+        if not done:
+            return []
+        before = {i.id: (i.prototypes, i.night_prototypes) for i in self.identities}
+        left = {id(s): s for s in held if s not in done}
+        for identity in self.identities:
+            for night in (False, True):
+                if any(s.identity_id == identity.id and s.night == night for s in done):
+                    left |= self._put_back(identity, night, done)
+        self._dirty = True
+        self.save(force=True)
+        if not self.unsaved:
+            released = {k: list(v) for k, v in self.quarantine.released.items()}
+            self.quarantine.samples = list(left.values())
+            for record in done:
+                self.quarantine.released.setdefault(record.identity_id, []).append(record.code)
+            if self.quarantine.save():
+                return done
+            self.quarantine.samples, self.quarantine.released = held, released
+        for identity in self.identities:  # disco cheio: tudo como estava, e a amostra continua suspensa
+            identity.prototypes, identity.night_prototypes = before[identity.id]
+        self._dirty = True
+        self.save(force=True)
+        return []
+
+    def _put_back(self, identity: Identity, night: bool, done: list[SuspendedSample]) -> dict[int, SuspendedSample]:
+        """Devolve à gaveta as de `done`. Refaz a gaveta como era antes das suspensões e tira só as que continuam
+        suspensas: a ordem não depende de qual volta primeiro. Devolve essas, com a posição atualizada."""
+        held = sorted(self.quarantine.of(identity.id, FROM_GALLERY, night), key=lambda s: (-s.batch, s.index))
+        whole: list[tuple[np.ndarray, SuspendedSample | None]] = [
+            (e, None) for e in (identity.night_prototypes if night else identity.prototypes)]
+        for record in held:
+            whole.insert(record.index, (record.vector, record))
+        drawer = [e for e, record in whole if record is None or record in done]
+        if night:
+            identity.night_prototypes = drawer
+        else:
+            identity.prototypes = drawer
+        arrived = [s.vector for s in done if s.origin == FROM_ENTRY and s.identity_id == identity.id and s.night == night]
+        if arrived:
+            self._add(identity, arrived, night)
+        return {id(record): replace(record, index=n, batch=1) for n, (_, record) in enumerate(whole)
+                if record is not None and record not in done}
 
     # -------------------------------------------------------------- fotos ---
     def has_photo(self, identity: Identity) -> bool:

@@ -342,6 +342,14 @@ class Enrollment:
                 return
         self.status = f'Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}{hint}'
 
+    def _all_suspended(self, name: str) -> bool:
+        """Nenhuma amostra entrou: são de outra pessoa. A foto e o nome de quem está na imagem não mudam."""
+        blocked = self.gallery.blocked
+        self.close(f'Não cadastrado: as {len(blocked)} amostras parecem {blocked[0].resembles}, não {name}. Ficaram '
+                   f'suspensas, sem valer. Se forem de {name}, restaure em Amostra suspensa para restaurar')
+        self.photos_version += 1
+        return True
+
     # ----------------------------------------------------------- comando ---
     def enroll(self, name: str, engines: list, now: float) -> bool:
         """Botão "Cadastrar pessoa": dá o nome digitado à pessoa nova. Devolve se cadastrou.
@@ -362,6 +370,9 @@ class Enrollment:
             old_label = unknown_label(c.identity.id)
             identity = self.gallery.name_visitor(c.identity, name, c.good_samples(self.min_quality), c.night)
             display = self.gallery.display_name(identity)
+            if identity is not c.identity and not self.gallery.entries[-1][2]:
+                c.presence.forget(old_label)
+                return self._all_suspended(display)
             for engine in engines:
                 engine.presence.rename(old_label, display)
             self._name_tracks(engines, display, now, extra_name=old_label)
@@ -385,15 +396,18 @@ class Enrollment:
                 return self.refuse(f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}', name, now)
             existing = self.gallery.by_name(name)
             identity = self.gallery.enroll(good, name, c.night)  # nome que já existe: amostras vão para esse ID
-            photo_status = self._store_photo(identity)
             display = self.gallery.display_name(identity)
             c.presence.forget(NEW_PERSON)
+            if existing is not None and not self.gallery.entries[-1][2]:
+                return self._all_suspended(display)
+            photo_status = self._store_photo(identity)
             c.presence.mark(display, now)
             self._name_tracks(engines, display, now)
             if existing is not None:
                 total = identity.samples_text()
-                log(f'Cadastro de {name} completado: +{len(good)} amostras ({identity.id}, {total})')
-                self.close(f'Cadastro de {name} completado com mais {len(good)} amostras ({total})')
+                entered = len(self.gallery.entries[-1][2]) if self.gallery.blocked else len(good)
+                log(f'Cadastro de {name} completado: +{entered} amostras ({identity.id}, {total})')
+                self.close(f'Cadastro de {name} completado com mais {entered} amostras ({total})')
             else:
                 log(f'{name} cadastrado(a) com {len(good)} amostras ({identity.id}, {photo_status})')
                 self.close(f'{name} cadastrado(a) com {len(good)} amostras, {photo_status}')

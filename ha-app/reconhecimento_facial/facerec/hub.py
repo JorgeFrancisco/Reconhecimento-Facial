@@ -18,6 +18,7 @@ from .gallery import Gallery
 from .guided import Guided
 from .log import log
 from .photo_swap import PhotoSwap
+from .suspect_watch import SuspectWatch
 from .vision.light import LightReference
 from .vision.quality import COVERED, QualityModels
 
@@ -27,9 +28,11 @@ class Hub:
                  light_days: dict | None = None, refiner=None) -> None:
         """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do cômodo."""
         self.settings, self.gallery = settings, gallery
+        gallery.protect = settings.suspend_samples
         self.enrollment = Enrollment(gallery, settings.learn_min_quality)
         self.guided = Guided(gallery)  # cadastro guiado (juntar amostras de um ID já cadastrado)
         self.photo_swap = PhotoSwap(gallery)  # "Trocar foto do ID" por um tempo
+        self.suspects = SuspectWatch(gallery)  # avisa e, com evidências fortes, suspende as amostras de outra pessoa
         light_days = light_days or {}
         self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}
         self.engines = [
@@ -82,7 +85,9 @@ class Hub:
             self._shift_clock(now - self._last_tick)
         self._last_tick = now
         self.enrollment.tick(self.enroll_name, now)
-        return self.guided.tick(now)
+        guided = self.guided.tick(now)
+        warning = self.suspects.tick()
+        return f'{warning}. {guided}' if guided and warning else guided
 
     def _shift_clock(self, seconds: float) -> None:
         """O relógio do sistema voltou (NTP): sem isto, os prazos em andamento durariam a diferença a mais."""
@@ -139,7 +144,8 @@ class Hub:
 
     def stop_guided(self) -> str:
         """Botão "Parar e guardar": termina o cadastro guiado agora, guardando o que já juntou."""
-        return self.guided.stop()
+        message, warning = self.guided.stop(), self.suspects.tick()
+        return f'{warning}. {message}' if warning else message
 
     def cancel_guided(self) -> str:
         """Botão "Cancelar Juntar amostras": para o cadastro guiado sem guardar nada."""
@@ -150,6 +156,8 @@ class Hub:
         name, candidate = clean_name(name), self.enrollment.candidate
         visitor = candidate.identity if candidate is not None else None
         done = self.enrollment.enroll(name, self.engines, time.time())
+        if done and (warning := self.suspects.tick()):
+            self.enrollment.status = f'{warning}. {self.enrollment.status}'
         if done and self.gallery.unsaved:
             self.enrollment.status = ('ATENÇÃO: ainda não gravado no disco (cheio?), novas tentativas a cada minuto. '
                                       + self.enrollment.status)
@@ -163,6 +171,16 @@ class Hub:
                 swap.identity, swap.old_score = identity, identity.photo_score
                 swap.old_photo = self.gallery.photo(identity)
         return done
+
+    def restore_suspended(self, choice: str) -> str:
+        """Botão "Restaurar amostra suspensa": a escolha da lista, ou todas de uma pessoa."""
+        records = self.suspects.suspended_options().get(choice)
+        if not records:
+            return 'Escolha uma amostra suspensa na lista antes de restaurar'
+        done = self.gallery.restore_suspended(records)
+        if not done:
+            return 'Não deu para gravar a restauração (disco cheio?). As amostras continuam suspensas e guardadas'
+        return self.suspects.note_restored(done)
 
     def swap_photo(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
         """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
