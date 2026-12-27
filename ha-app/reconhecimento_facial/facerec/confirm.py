@@ -114,9 +114,7 @@ class Confirmer:
         """Um quadro com o rosto reconhecido na hora. Um quadro reprovado recomeça a sequência."""
         if not self.active:
             return
-        self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
-        # a vencida não conta: a pessoa voltou, e começa uma visita nova
-        self._confirmed = {i: v for i, v in self._confirmed.items() if now - v.seen < REARM}
+        self._forget_expired(now)
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
         identity = match.identity
         if identity is not None and identity.id in self._confirmed:
@@ -145,6 +143,11 @@ class Confirmer:
             self.refused['erro'] += 1
             if (text := error_text(f'pessoa confirmada {self.room}', e)) is not None:
                 log(text)
+
+    def _forget_expired(self, now: float) -> None:
+        """Sequência parada recomeça; confirmação vencida não conta: quem voltou começa uma visita nova."""
+        self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
+        self._confirmed = {i: v for i, v in self._confirmed.items() if now - v.seen < REARM}
 
     def _still_real(self, frame, face, identity: Identity, usable: bool) -> None:
         """Já confirmada: se agora é uma foto ou tela dela, a confirmação cai na hora."""
