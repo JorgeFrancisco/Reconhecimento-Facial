@@ -12,6 +12,7 @@ from facerec.config import OPTION_KEYS, Settings
 from facerec.engine import NAME_INHERITANCE
 from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
+from facerec.refusal_log import MAX_LINES, WINDOW, RefusalLog
 
 from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 
@@ -167,6 +168,40 @@ class ConfirmTest(unittest.TestCase):
         self.play(2)
         self.assertEqual(self.names(), [])
         self.assertEqual(self.engine.confirmer.last.name, 'Ana')
+
+    def refusals(self, *args, **kwargs) -> list[str]:
+        with mock.patch('facerec.refusal_log.log') as log:
+            self.play(*args, **kwargs)
+        return [c.args[0] for c in log.call_args_list]
+
+    def test_refusal_is_logged_with_what_was_measured(self):
+        self.quality.alive, self.quality.pose = 0.4, (-10.0, 5.0)
+        lines = self.refusals(1, self.ana)
+        self.assertTrue(lines)
+        for part in ('prova_de_vida', 'rosto de verdade 40%', 'rosto 120 px em 25% x 33%',
+                     'lateral 5° vertical -10°', 'brilho 143'):
+            self.assertIn(part, lines[0])
+
+    def test_fall_of_a_confirmation_is_logged(self):
+        self.play(3, self.ana)
+        self.quality.alive = 0.0
+        self.assertIn('rosto de verdade 0%', self.refusals(3, self.ana)[0])
+
+    def test_logged_refusals_have_a_limit_per_minute(self):
+        refusals = RefusalLog(self.quality, 'Sala')
+        with mock.patch('facerec.refusal_log.log') as log:
+            for i in range(MAX_LINES + 10):
+                refusals.write(image(), FakeFace(100, 100), 'semelhança', 0.5, 1000.0 + i / 10)
+            self.assertEqual(log.call_count, MAX_LINES)
+            refusals.write(image(), FakeFace(100, 100), 'semelhança', 0.5, 1000.0 + WINDOW)
+            self.assertEqual(log.call_count, MAX_LINES + 1)
+
+    def test_error_in_the_log_does_not_change_the_confirmation(self):
+        with mock.patch('facerec.refusal_log.face_brightness', side_effect=RuntimeError('x')):
+            self.quality.alive = 0.4
+            self.play(1, self.ana)
+            self.quality.alive = 0.95
+            self.assertEqual(len(self.play(3, self.ana)), 1)
 
     def test_expired_confirmation_does_not_fall_again_when_the_person_returns(self):
         # o primeiro quadro da volta chega à conferência antes de a presença reconhecer a pessoa

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.32
+
+- **Confirmar pessoas**: cada recusa agora sai no log com a semelhança, a prova de vida, o tamanho e a posição do rosto,
+  o ângulo e o brilho, até 30 por minuto em cada câmera. Serve para achar por que alguém não é confirmado. Nenhum limite
+  mudou, e nenhuma imagem é guardada.
+
 ## 1.3.31
 
 - **O vídeo da câmera abre mais rápido.** O App descartava o começo do vídeo, com a primeira imagem completa, e

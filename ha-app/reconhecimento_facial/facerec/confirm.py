@@ -22,6 +22,7 @@ import numpy as np
 from .config import Settings
 from .gallery import Gallery, Identity, Match
 from .log import error_text, log
+from .refusal_log import RefusalLog
 from .vision.quality import MIN_LIVE, QualityModels, face_side, too_close
 
 FRAMES = 5  # quadros aprovados seguidos
@@ -69,6 +70,7 @@ class Confirmer:
         self.settings, self.gallery, self.quality, self.room = settings, gallery, quality, room
         self.enabled = True  # desliga só esta câmera (`confirm_people` desliga todas)
         self.refused: Counter = Counter()  # por que os quadros não serviram (log de minuto)
+        self._refusals = RefusalLog(quality, room)
         self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
         self._confirmed: dict[str, _Visit] = {}  # ID já confirmado nesta visita
         self.last: Confirmation | None = None  # a mais recente, mesmo depois de a pessoa sair
@@ -118,7 +120,7 @@ class Confirmer:
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
         identity = match.identity
         if identity is not None and identity.id in self._confirmed:
-            self._still_real(frame, face, identity, reliable and synced and not infrared)
+            self._still_real(frame, face, match, now, reliable and synced and not infrared)
             return
         sequence = self._sequences.get(track_id)
         if sequence is not None and (frame is sequence.image or np.array_equal(emb, sequence.emb)):
@@ -128,6 +130,9 @@ class Confirmer:
             if identity is None or reason:
                 self.refused[reason] += 1
                 self._sequences.pop(track_id, None)
+                if reason != 'sem_nome':  # visitante ainda sem nome: nunca seria confirmado
+                    self._refusals.write(frame, face, reason, match.sim, now,
+                                         live if reason == 'prova_de_vida' else None)
                 return
             if sequence is None or sequence.identity_id != identity.id:
                 sequence = self._sequences[track_id] = _Sequence(identity.id, now, now, frame, emb, frames=0)
@@ -149,7 +154,7 @@ class Confirmer:
         self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
         self._confirmed = {i: v for i, v in self._confirmed.items() if now - v.seen < REARM}
 
-    def _still_real(self, frame, face, identity: Identity, usable: bool) -> None:
+    def _still_real(self, frame, face, match: Match, now: float, usable: bool) -> None:
         """Já confirmada: se agora é uma foto ou tela dela, a confirmação cai na hora."""
         if not usable or face_side(face) < FACE_SIDE or too_close(frame, face):
             return  # a prova de vida não vale neste quadro
@@ -159,10 +164,12 @@ class Confirmer:
             if (text := error_text(f'pessoa confirmada {self.room}', e)) is not None:
                 log(text)
             return
-        if live is not None and live < MIN_LIVE:
+        identity = match.identity
+        if identity is not None and live is not None and live < MIN_LIVE:
             del self._confirmed[identity.id]
             self.refused['prova_de_vida'] += 1
             log(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
+            self._refusals.write(frame, face, 'prova_de_vida', match.sim, now, live)
 
     def _refusal(self, frame, face, match: Match, reliable: bool, synced: bool,
                  infrared: bool) -> tuple[str, float]:
