@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.35
+
+- **Medir ângulo do rosto** mostra o sinal do ângulo ao vivo, como nas amostras: "virado (+30°)" de um lado e
+  "virado (-30°)" do outro. Qual lado é o positivo depende da câmera, que pode estar com a imagem espelhada.
+
 ## 1.3.34
 
 - **Novo sensor "Amostras do ID escolhido"**: para a pessoa escolhida em **ID para editar**, mostra a câmera, a data, como

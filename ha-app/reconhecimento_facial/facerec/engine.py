@@ -27,7 +27,7 @@ from .log import error_text, log
 from .models import face_embedding
 from .passages import (
     BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, angle_label, angle_text, light_text,
-    short_name, summarize,
+    short_name, signed, summarize,
 )
 from .pace import DetectionPace
 from .photo_swap import PhotoSwap
@@ -529,7 +529,9 @@ class Engine:
                 log(text)
 
     def angles_now(self, now: float) -> list[str]:
-        """Ângulo de cada rosto na imagem agora ("Ana, de perfil (60°)"), de 5 em 5 graus.
+        """Ângulo de cada rosto na imagem agora ("Ana, de perfil (-60°)"), de 5 em 5 graus.
+
+        O sinal diz o lado, como nas amostras. Qual lado é depende da câmera (a imagem pode estar espelhada).
 
         Arredondado para não mudar (e ir para o histórico do HA) a cada tremida da medida. Cada pessoa
         aparece uma vez: a trilha perdida, com outra começada depois, é quase sempre o mesmo rosto.
@@ -541,8 +543,8 @@ class Engine:
             old = now - min(track.seen, track.angle_at) >= ANGLE_IN_VIEW or track.seen < newest
             if not angles or track.ignored or old:
                 continue
-            yaw = abs(angles[-1][1])
-            text = f'{angle_label(yaw)} ({5 * round(yaw / 5)}°)'
+            yaw = angles[-1][1]
+            text = f'{angle_label(yaw)} ({signed(5 * round(yaw / 5))}°)'
             if track.name and now - track.named_at < NAME_INHERITANCE:
                 named[track.name] = f'{short_name(track.name)}, {text}'
             else:

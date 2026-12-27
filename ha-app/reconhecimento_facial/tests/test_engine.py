@@ -105,13 +105,17 @@ class EngineTest(unittest.TestCase):
         self.engine.measure_angle = True
         self.quality.pose = (0.0, -62.0)
         self.step(FakeFace(100, 100), sample_of(self.ana))
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (60°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (-60°)'])
         self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (30°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (+30°)'])
         self.assertEqual(self.engine.angles_now(self.now + 5), [])  # saiu da imagem
+        self.quality.pose = (0.0, -1.0)
+        self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (0°)'])  # nunca '-0'
+        self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(500, 100), random_person(), seconds=20)
-        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (30°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (+30°)'])
 
     def test_angle_shows_each_person_once(self):
         self.engine.measure_angle = True
@@ -119,9 +123,9 @@ class EngineTest(unittest.TestCase):
         self.step(FakeFace(100, 100), sample_of(self.ana))
         self.step(FakeFace(500, 100), sample_of(self.ana), seconds=0.6)  # perdeu o rosto e recomeçou
         self.assertEqual(len(self.engine.tracker.tracks), 2)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (20°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (+20°)'])
         self.step(FakeFace(900, 100), random_person(), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, de frente (20°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, de frente (+20°)'])
 
     def test_angle_of_two_people_together(self):
         self.engine.measure_angle = True

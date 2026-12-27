@@ -167,6 +167,11 @@ def light_text(passage: dict) -> str:
             f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
 
 
+def signed(value: int) -> str:
+    """O número com o sinal: +30, -30 ou 0."""
+    return f'{value:+d}' if value else '0'
+
+
 def angle_label(yaw: float) -> str:
     """Posição do rosto pelo ângulo lateral em graus."""
     yaw = abs(yaw)
