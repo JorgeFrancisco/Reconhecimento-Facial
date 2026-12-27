@@ -188,6 +188,7 @@ class HomeAssistantApp:
     def sync_room(self, room: RoomRuntime) -> None:
         self.sync_video(room)
         room.engine.confirmer.turn(room.entities.confirm_on)
+        room.engine.measure_angle = room.entities.angle_on
         if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
             room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
         room.sync_detail()

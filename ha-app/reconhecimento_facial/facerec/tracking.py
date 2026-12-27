@@ -51,6 +51,7 @@ class Track:
     photo: bytes | None = None  # melhor rosto da pessoa nova nesta trilha
     photo_score: float = 0.0
     passage: PassageLog = field(default_factory=PassageLog)  # o que aconteceu nesta trilha (histórico)
+    angle_at: float = 0.0  # última medida do ângulo da cabeça (só registro)
     quality_at: float = 0.0  # última nota de qualidade do rosto (registro da luz no rosto)
     ignored: bool = False  # rosto sempre ruim e sem semelhança com ninguém (ex.: um bicho): fica de fora
     checked_at: float = 0.0  # última vez que o rosto ignorado foi reconhecido de novo, para conferir

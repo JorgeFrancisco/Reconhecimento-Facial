@@ -10,8 +10,11 @@ from __future__ import annotations
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from statistics import median
 
 MIN_FRAMES = 2  # trilha com um quadro só costuma ser detecção falsa (não vira passagem)
+
+FRONT_YAW, SIDE_YAW = 25, 50  # graus para o lado: até 25 de frente, até 50 virado, acima disso perfil
 
 # classificações de um quadro (o que o motor concluiu sobre o rosto)
 RECOGNIZED = 'reconhecido'
@@ -53,6 +56,7 @@ class PassageLog:
     face_contrast: float = 0.0
     by_face: str | None = None  # luz pelo rosto, comparando com a referência da pessoa (None: sem referência)
     qualities: list = field(default_factory=list)  # nota de qualidade (eDifFIQA), no máximo a cada 2 s
+    angles: list = field(default_factory=list)  # (vertical, lateral) da cabeça em graus, no máximo 2 por segundo
     lights: Counter = field(default_factory=Counter)  # luz do cômodo nos quadros analisados
 
     def add_light(self, bright: float, sides: float, contrast: float, room_light: str | None,
@@ -80,6 +84,24 @@ class PassageLog:
             'qualidade': round(sum(q) / len(q), 2) if q else None,
             'luz': self.lights.most_common(1)[0][0] if self.lights else None,
             'pelo_rosto': self.by_face,
+        }
+
+    def angle_summary(self) -> dict | None:
+        """Ângulo da cabeça durante a passagem, em graus em relação à câmera (None sem medida).
+
+        O lado não importa (30 para a esquerda ou para a direita dá 30); vertical positivo é olhando para baixo.
+        """
+        if not self.angles:
+            return None
+        yaws = [abs(yaw) for _pitch, yaw in self.angles]
+        front = sum(y <= FRONT_YAW for y in yaws)
+        profile = sum(y > SIDE_YAW for y in yaws)
+        return {
+            'lateral': round(median(yaws)),
+            'vertical': round(median(pitch for pitch, _yaw in self.angles)),
+            'ate_25': front,
+            'de_25_a_50': len(yaws) - front - profile,
+            'mais_de_50': profile,
         }
 
     def add(self, side: float, good: bool, scores: dict) -> None:
@@ -129,6 +151,7 @@ def summarize(log: PassageLog, room: str, start: float, end: float, min_samples:
         'melhor_nota_foto': round(log.photo_score) if log.photo_score else None,
         'cadastro_guiado': log.guided or None,
         'luz_rosto': log.light_summary(),
+        'angulo_rosto': log.angle_summary(),
     }
 
 
@@ -142,6 +165,15 @@ def light_text(passage: dict) -> str:
     by_face = f", pelo rosto: {light['pelo_rosto']}" if light['pelo_rosto'] else ''
     return (f" | rosto: brilho {light['brilho']}, lados {sides}, de frente {light['de_frente']}, "
             f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
+
+
+def angle_text(passage: dict) -> str:
+    """Ângulo da cabeça na passagem, para o log (fica fora do texto do sensor no HA)."""
+    angle = passage.get('angulo_rosto')
+    if not angle:
+        return ''
+    return (f" | ângulo: lateral {angle['lateral']}°, vertical {angle['vertical']}° (até {FRONT_YAW}°: {angle['ate_25']}, "
+            f"{FRONT_YAW} a {SIDE_YAW}°: {angle['de_25_a_50']}, mais de {SIDE_YAW}°: {angle['mais_de_50']})")
 
 
 def _why_unknown(log: PassageLog, min_samples: int) -> str:

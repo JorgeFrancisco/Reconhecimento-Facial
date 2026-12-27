@@ -25,7 +25,8 @@ from .guided import Guided
 from .log import error_text, log
 from .models import face_embedding
 from .passages import (
-    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, light_text, summarize,
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, angle_text, light_text,
+    summarize,
 )
 from .pace import DetectionPace
 from .photo_swap import PhotoSwap
@@ -49,6 +50,8 @@ MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
 MIN_ENROLL_CONFIDENCE = 0.8
 MAX_PASSAGES = 50  # passagens esperando a saída (MQTT) ler
+ANGLE_EVERY = 0.5  # s entre medidas do ângulo do mesmo rosto (só registro, para o log e o histórico)
+ANGLE_RETRY = 600.0  # s até medir o ângulo de novo depois de um erro (ex.: sem internet para baixar o modelo)
 QUALITY_EVERY = 2.0  # s entre notas de qualidade do mesmo rosto (registro da luz no rosto; ~15 ms cada)
 # Rosto ignorado: trilha com tantos quadros, nenhum bom e nunca parecida com ninguém (ex.: um bicho
 # deitado na poltrona). Deixa de ser reconhecida (só conferida de vez em quando), não mantém a
@@ -135,6 +138,8 @@ class Engine:
         self._last_frame = 0.0
         self.detail_watch = DetailWatch(time.time())
         self.follow_misses: Counter = Counter()  # por que o rosto não foi só acompanhado (log de minuto)
+        self.measure_angle = False  # interruptor "Medir ângulo do rosto": roda um modelo a mais, só para o registro
+        self._angle_retry_at = 0.0  # até lá o ângulo não é medido (deu erro)
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
@@ -474,7 +479,7 @@ class Engine:
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
-        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}')
+        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}')
 
     def _process_face(self, frame, face, now: float, exposure_stable: bool,
                       faces_in_frame: int, synced: bool) -> tuple[FaceView, Track]:
@@ -506,7 +511,20 @@ class Engine:
         if now - track.quality_at >= QUALITY_EVERY:
             track.quality_at = now
             p.qualities.append(self.quality.face_quality(frame, face))
+        self._record_angle(frame, face, track, now)
         return bright
+
+    def _record_angle(self, frame, face, track: Track, now: float) -> None:
+        """Ângulo da cabeça, a cada ANGLE_EVERY s. Só registro: um erro aqui não pode parar o reconhecimento."""
+        if not self.measure_angle or now - track.angle_at < ANGLE_EVERY or now < self._angle_retry_at:
+            return
+        track.angle_at = now
+        try:
+            track.passage.angles.append(self.quality.angles(frame, face))
+        except Exception as e:  # noqa: BLE001 - sem o ângulo, o resto da passagem continua valendo
+            self._angle_retry_at = now + ANGLE_RETRY
+            if (text := error_text('medir o ângulo do rosto', e)) is not None:
+                log(text)
 
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
         """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""

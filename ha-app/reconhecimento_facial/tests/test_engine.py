@@ -85,6 +85,38 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(view.title, 'Ana')
         self.assertTrue(view.known)
 
+    def test_passage_tells_the_angle_of_the_face(self):
+        self.engine.measure_angle = True
+        # só um registro: mede no máximo a cada 0,5 s, e o lado (esquerda ou direita) não importa
+        for yaw in (-10, -40, 40, 70, 80):
+            for _ in range(2):  # dois quadros em 0,5 s: uma medida
+                self.quality.pose = (12.0, float(yaw))
+                self.step(FakeFace(100, 100, frontal=False), random_person())
+        with mock.patch('facerec.engine.log') as log:
+            self.engine.pause()
+        passage = self.engine.take_passages()[0]
+        self.assertEqual(passage['angulo_rosto'], {
+            'lateral': 40, 'vertical': 12, 'ate_25': 1, 'de_25_a_50': 2, 'mais_de_50': 2})
+        self.assertIn('ângulo: lateral 40°, vertical 12° (até 25°: 1, 25 a 50°: 2, mais de 50°: 2)',
+                      log.call_args[0][0])
+        self.assertNotIn('ângulo', passage['texto'])
+
+    def test_angle_is_not_measured_with_the_switch_off(self):
+        with mock.patch.object(self.quality, 'angles') as angles:
+            for _ in range(4):
+                self.step(FakeFace(100, 100), sample_of(self.ana))
+        angles.assert_not_called()  # é o padrão: nem o modelo é carregado
+
+    def test_error_in_the_angle_does_not_stop_the_recognition(self):
+        self.engine.measure_angle = True
+        with mock.patch.object(self.quality, 'angles', side_effect=RuntimeError('sem modelo')) as angles:
+            for _ in range(8):
+                view = self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.assertEqual(view.title, 'Ana')
+        self.assertEqual(angles.call_count, 1)  # só tenta de novo depois de 10 min
+        self.engine.pause()
+        self.assertIsNone(self.engine.take_passages()[0]['angulo_rosto'])
+
     def test_last_recognition_is_kept_in_the_gallery(self):
         self.step(FakeFace(100, 100), sample_of(self.ana))
         ana = self.gallery.by_name('Ana')

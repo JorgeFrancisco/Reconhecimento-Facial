@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.24
+
+- Novo interruptor **Medir ângulo do rosto** em cada cômodo, desligado por padrão. Ligado, o log e os atributos
+  do sensor **Passagens** mostram quantas medidas foram de frente (até 25 graus), viradas (25 a 50) ou de perfil
+  (mais de 50). Serve para entender por que alguém não foi reconhecido.
+- Só números: nenhuma imagem é guardada, e o reconhecimento não muda. Desligado, o modelo do ângulo não roda
+  no reconhecimento.
+
 ## 1.3.23
 
 - Quem passa andando é mais reconhecido: na média dos últimos quadros, os nítidos agora pesam mais que os

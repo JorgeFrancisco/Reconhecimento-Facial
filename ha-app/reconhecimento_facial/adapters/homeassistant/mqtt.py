@@ -47,7 +47,7 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 # entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
-    '_confirmada', '_confianca', '_confirmar',
+    '_confirmada', '_confianca', '_confirmar', '_angulo',
 )
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
@@ -120,7 +120,7 @@ class Room:
 
     # interruptores guardados em /data: comando -> (atributo, nome no log)
     SAVED = {'ligado': ('enabled', 'Reconhecimento'), 'foto': ('photo_on', 'Foto do cadastro'),
-             'confirmar': ('confirm_on', 'Confirmar pessoas')}
+             'confirmar': ('confirm_on', 'Confirmar pessoas'), 'angulo': ('angle_on', 'Medir ângulo do rosto')}
 
     def __init__(self, link: Publisher, camera: CameraConfig) -> None:
         self.link, self.camera = link, camera
@@ -134,6 +134,7 @@ class Room:
         self.enabled = True  # interruptor "Reconhecimento" do cômodo (o Publisher carrega o salvo)
         self.photo_on = True  # interruptor "Foto do cadastro": foto na lista (o Publisher carrega o salvo)
         self.confirm_on = True  # interruptor "Confirmar pessoas" (o Publisher carrega o salvo)
+        self.angle_on = False  # interruptor "Medir ângulo do rosto" (começa desligado; o Publisher carrega o salvo)
         self.photos_pending = True  # republica a lista de quem está no cômodo
         # interruptor "Marcar rostos no vídeo" (começa desligado, como a malha): publica as caixas dos rostos
         self.marks_on = False
@@ -199,6 +200,11 @@ class Room:
             'name': f'Confirmar pessoas {c.of_room}', 'command_topic': f'{b}/confirmar/set',
             'state_topic': f'{b}/confirmar/estado', 'icon': 'mdi:account-check',
         })
+        announce(cli, 'switch', s, '_angulo', self.device, f'switch.medir_angulo_do_rosto_{s}', {
+            # só registro (log e atributos das Passagens); desligado, o modelo do ângulo não roda aqui
+            'name': f'Medir ângulo do rosto {c.of_room}', 'command_topic': f'{b}/angulo/set',
+            'state_topic': f'{b}/angulo/estado', 'icon': 'mdi:angle-acute',
+        })
         announce(cli, 'switch', s, '_marcar', self.device, f'switch.marcar_rostos_no_video_{s}', {
             'name': f'Marcar rostos no vídeo {c.of_room}', 'command_topic': f'{b}/marcar/set',
             'state_topic': f'{b}/marcar/estado', 'icon': 'mdi:selection',
@@ -215,6 +221,8 @@ class Room:
         cli.subscribe(f'{b}/ligado/set')
         cli.subscribe(f'{b}/foto/set')
         cli.subscribe(f'{b}/confirmar/set')
+        cli.subscribe(f'{b}/angulo/set')
+        cli.publish(f'{b}/angulo/estado', 'ON' if self.angle_on else 'OFF', retain=True)
         cli.publish(f'{b}/confirmar/estado', 'ON' if self.confirm_on else 'OFF', retain=True)
         cli.publish(f'{b}/malha/estado', 'ON' if self.mesh_on else 'OFF', retain=True)
         cli.publish(f'{b}/foto/estado', 'ON' if self.photo_on else 'OFF', retain=True)
@@ -310,11 +318,12 @@ class Publisher:
         service = mqtt_service()
         self.rooms = [Room(self, c) for c in cameras]
         # interruptor geral (desligado, nenhuma câmera é processada) e os de cada cômodo, salvos em /data
-        self.all_on, rooms_off, photos_off, confirm_off = storage.load_switches()
+        self.all_on, rooms_off, photos_off, confirm_off, angle_on = storage.load_switches()
         for room in self.rooms:
             room.enabled = room.slug not in rooms_off
             room.photo_on = room.slug not in photos_off
             room.confirm_on = room.slug not in confirm_off
+            room.angle_on = room.slug in angle_on
         self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro cômodo (compatibilidade)
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
@@ -376,7 +385,8 @@ class Publisher:
     def save_switches(self) -> None:
         storage.save_switches(self.all_on, {r.slug for r in self.rooms if not r.enabled},
                               {r.slug for r in self.rooms if not r.photo_on},
-                              {r.slug for r in self.rooms if not r.confirm_on})
+                              {r.slug for r in self.rooms if not r.confirm_on},
+                              {r.slug for r in self.rooms if r.angle_on})
 
     def room_active(self, room: Room) -> bool:
         """O cômodo é processado: interruptor geral e o do cômodo ligados."""

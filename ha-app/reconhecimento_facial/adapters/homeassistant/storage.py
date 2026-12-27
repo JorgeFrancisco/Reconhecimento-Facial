@@ -40,22 +40,25 @@ def _write_json(path: Path, content) -> None:
             log(text)
 
 
-def load_switches() -> tuple[bool, set[str], set[str], set[str]]:
-    """(geral ligado, cômodos desligados, sem a foto do cadastro na lista, sem confirmar pessoas), pelo slug.
+def load_switches() -> tuple[bool, set[str], set[str], set[str], set[str]]:
+    """(geral ligado, cômodos desligados, sem a foto do cadastro na lista, sem confirmar pessoas,
+    medindo o ângulo do rosto), pelo slug.
 
     Valem também depois de reiniciar o App.
     """
     try:
         raw = json.loads(SWITCHES.read_text(encoding='utf-8'))
         return (bool(raw.get('all_on', True)), {str(s) for s in raw.get('rooms_off', [])},
-                {str(s) for s in raw.get('photos_off', [])}, {str(s) for s in raw.get('confirm_off', [])})
+                {str(s) for s in raw.get('photos_off', [])}, {str(s) for s in raw.get('confirm_off', [])},
+                {str(s) for s in raw.get('angle_on', [])})
     except (OSError, ValueError, TypeError, AttributeError):
-        return True, set(), set(), set()
+        return True, set(), set(), set(), set()
 
 
-def save_switches(all_on: bool, rooms_off: set[str], photos_off: set[str], confirm_off: set[str]) -> None:
+def save_switches(all_on: bool, rooms_off: set[str], photos_off: set[str], confirm_off: set[str],
+                  angle_on: set[str]) -> None:
     _write_json(SWITCHES, {'all_on': all_on, 'rooms_off': sorted(rooms_off), 'photos_off': sorted(photos_off),
-                           'confirm_off': sorted(confirm_off)})
+                           'confirm_off': sorted(confirm_off), 'angle_on': sorted(angle_on)})
 
 
 def load_prefs() -> dict:

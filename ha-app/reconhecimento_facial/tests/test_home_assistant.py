@@ -97,6 +97,7 @@ class CommandsTest(base.AppTest):
     def test_switches_of_a_room(self):
         room = self.app.rooms[0].entities
         for command, attr in (('ligado', 'enabled'), ('foto', 'photo_on'), ('confirmar', 'confirm_on'),
+                              ('angulo', 'angle_on'),
                               ('marcar', 'marks_on'), ('malha', 'mesh_on')):
             for text in ('ON', 'OFF'):
                 with self.subTest(command=command, text=text):
@@ -104,8 +105,19 @@ class CommandsTest(base.AppTest):
                     self.assertEqual(getattr(room, attr), text == 'ON')
                     self.assertEqual(self.cli.publish.call_args.args[:2], (f'{room.base}/{command}/estado', text))
         self.assertFalse(room.on_message(self.cli, f'{room.base}/outro/set', 'ON'))
-        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}, {room.slug}))
+        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}, {room.slug}, set()))
         self.assertFalse(mqtt_module.Publisher([room.camera]).rooms[0].confirm_on)  # vale depois de reiniciar
+
+    def test_angle_switch_starts_off_and_reaches_only_its_room(self):
+        first, second = self.app.rooms[:2]
+        self.app.sync_room(first)
+        self.assertFalse(first.entities.angle_on or first.engine.measure_angle)
+        first.entities.on_message(self.cli, f'{first.entities.base}/angulo/set', 'ON')
+        for room in (first, second):
+            self.app.sync_room(room)
+        self.assertEqual((first.engine.measure_angle, second.engine.measure_angle), (True, False))
+        again = mqtt_module.Publisher([first.camera, second.camera])  # vale depois de reiniciar
+        self.assertEqual([r.angle_on for r in again.rooms], [True, False])
 
     def test_home_assistant_restart_sends_the_images_again(self):
         for room in self.app.rooms:
@@ -202,7 +214,7 @@ class ConfirmedTest(base.AppTest):
 
     def test_old_switches_file_starts_with_it_on(self):
         storage.SWITCHES.write_text('{"all_on": true, "rooms_off": [], "photos_off": ["sala"]}', encoding='utf-8')
-        self.assertEqual(storage.load_switches(), (True, set(), {'sala'}, set()))
+        self.assertEqual(storage.load_switches(), (True, set(), {'sala'}, set(), set()))
 
     def test_deleted_person_disappears(self):
         self.confirm(self.ana, 0.8)
@@ -380,7 +392,7 @@ class StartTest(base.TempDataTest):
         self.assertTrue(any('ignorado' in line for line in self.logged))
 
     def test_broken_files_go_back_to_the_defaults(self):
-        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set(), set())),
+        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set(), set(), set())),
                                     (storage.PREFS, storage.load_prefs, {}), (storage.LIGHT, storage.load_light_days, {})):
             for content in (None, '{estragado', '[]', b'\xff\xfe'):
                 with self.subTest(path=path.name, content=content):
