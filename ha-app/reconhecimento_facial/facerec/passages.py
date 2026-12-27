@@ -19,6 +19,7 @@ BAD_FACE = 'rosto pequeno, borrado ou de lado'
 UNCERTAIN = 'incerto'
 LOOKALIKE = 'parecido'
 GOOD_UNKNOWN = 'desconhecido com rosto bom'
+NOT_LIVE = 'foto ou tela, ou rosto perto demais da câmera'
 
 
 def short_name(name: str) -> str:
@@ -146,8 +147,8 @@ def light_text(passage: dict) -> str:
 def _why_unknown(log: PassageLog, min_samples: int) -> str:
     """Motivo mais frequente entre os quadros (o que impediu o reconhecimento)."""
     reason, _count = log.outcomes.most_common(1)[0]
-    if reason == BAD_FACE:
-        return f'{BAD_FACE} em {log.outcomes[BAD_FACE]} de {log.frames} quadros'
+    if reason in (BAD_FACE, NOT_LIVE):
+        return f'{reason} em {log.outcomes[reason]} de {log.frames} quadros'
     if reason == LOOKALIKE:
         name = short_name(log.lookalike.most_common(1)[0][0])
         return f'parecido com {name}, sem semelhança suficiente para dar o nome'

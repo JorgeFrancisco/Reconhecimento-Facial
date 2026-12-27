@@ -124,6 +124,12 @@ class ConfirmTest(unittest.TestCase):
         self.quality.alive = 0.0
         self.refused('prova_de_vida')
 
+    def test_phone_against_the_camera(self):
+        self.refused('perto_demais', face=FakeFace(100, 100, 480 / 1.7))  # daí para perto, a tela já enganou
+
+    def test_normal_distance_is_not_too_close(self):
+        self.assertTrue(self.play(5, self.ana, face=FakeFace(100, 100, 480 / 2)))
+
     def test_model_still_loading(self):
         self.quality.alive = None
         self.refused('sem_prova_de_vida')

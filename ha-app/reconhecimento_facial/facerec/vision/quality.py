@@ -20,6 +20,7 @@ if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na prim
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
 MIN_LIVE = 0.8  # probabilidade (MiniFASNet) a partir da qual é rosto de verdade, não foto ou tela
+MIN_SURROUNDINGS = 1.8  # imagem / rosto: com menos que isso, a borda do celular fica de fora e a tela passa por rosto
 LIVE_RETRY = 600.0  # s até tentar carregar a prova de vida de novo, se falhou (ex.: sem internet para baixar)
 COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta como coberto (máscara, mão na boca)
 
@@ -27,6 +28,17 @@ COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta co
 def face_side(face) -> float:
     x1, y1, x2, y2 = face.bbox[:4]
     return float(max(x2 - x1, y2 - y1))
+
+
+def too_close(frame: np.ndarray, face) -> bool:
+    """O rosto enche a imagem: a prova de vida não vê o que há em volta dele e não vale.
+
+    Medido com foto e vídeo no celular, na webcam (27/12/2026): com a imagem até 1,7 vez o rosto, a tela às
+    vezes passou por rosto de verdade; acima disso, nunca. O rosto real, na distância normal, fica de 2 para cima.
+    """
+    x1, y1, x2, y2 = face.bbox[:4]
+    height, width = frame.shape[:2]
+    return bool(height < MIN_SURROUNDINGS * (y2 - y1) or width < MIN_SURROUNDINGS * (x2 - x1))
 
 
 def is_frontal(face) -> bool:

@@ -6,7 +6,7 @@ trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhan
 rosto de verdade. Cada confirmação sai uma vez por visita.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. Desligado por padrão (`confirm_people`).
-A prova de vida barrou uma foto no celular (27/12/2026), mas vídeo, papel e pouca luz não foram testados.
+A prova de vida barrou uma foto no celular e um vídeo no celular (27/12/2026), mas papel e pouca luz não foram testados.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import numpy as np
 from .config import Settings
 from .gallery import Gallery, Identity, Match
 from .log import error_text, log
-from .vision.quality import MIN_LIVE, QualityModels, face_side
+from .vision.quality import MIN_LIVE, QualityModels, face_side, too_close
 
 FRAMES = 5  # quadros aprovados seguidos
 MIN_TIME = 1.0  # s entre o primeiro e o último deles
@@ -134,6 +134,8 @@ class Confirmer:
             return 'rosto_pequeno', 0.0
         if not reliable:
             return 'rosto_ruim', 0.0
+        if too_close(frame, face):
+            return 'perto_demais', 0.0
         pitch, yaw = self.quality.angles(frame, face)
         if abs(yaw) > MAX_YAW or abs(pitch) > MAX_PITCH:
             return 'ângulo', 0.0

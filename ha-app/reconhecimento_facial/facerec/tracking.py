@@ -35,6 +35,8 @@ class Track:
     named_at: float = 0.0
     embs: list = field(default_factory=list)  # últimos quadros (média do reconhecimento)
     good_embs: list = field(default_factory=list)  # últimos quadros bons (média do aprendizado)
+    # por que o último rosto bom não vale como amostra ('' se vale): foto ou tela, perto demais...
+    not_live: str = ''
     good_brights: list = field(default_factory=list)  # brilho do rosto nesses quadros bons
     samples: list = field(default_factory=list)  # amostras de pessoa nova (desconhecida)
     sample_qualities: list = field(default_factory=list)  # qualidade (eDifFIQA) de cada amostra, na mesma ordem
@@ -64,6 +66,10 @@ class Track:
             self.good_embs = (self.good_embs + [emb])[-FRAMES_AVERAGE:]
             if brightness is not None:
                 self.good_brights = (self.good_brights + [brightness])[-FRAMES_AVERAGE:]
+
+    def forget_good(self) -> None:
+        """Foto ou tela nesta trilha: a média do aprendizado recomeça do zero."""
+        self.good_embs, self.good_brights = [], []
 
     def mean_embedding(self) -> np.ndarray | None:
         return normalize(np.mean(self.embs, axis=0)) if self.embs else None

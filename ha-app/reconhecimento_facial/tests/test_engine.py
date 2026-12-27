@@ -139,6 +139,86 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), emb)
         self.assertEqual(len(ana.prototypes), before + 1)
 
+    def test_frames_of_a_photo_never_enter_the_sample_of_the_real_face(self):
+        ana = self.gallery.by_name('Ana')
+        first = ana.prototypes[0]
+        photo, real = self.learnable(), self.learnable()
+        self.quality.alive = 0.0
+        for _ in range(20):
+            self.step(FakeFace(100, 100), photo)
+        track = self.engine.tracker.tracks[0]
+        self.assertEqual(track.good_embs, [])
+        self.quality.alive = 0.95
+        for _ in range(3):  # a mesma trilha: a pessoa entra no lugar da foto
+            self.step(FakeFace(100, 100), real)
+        self.assertEqual(len(track.good_embs), 3)
+        before = len(ana.prototypes)
+        for _ in range(80):
+            self.step(FakeFace(100, 100), real)
+        self.assertEqual(len(ana.prototypes), before + 1)
+        self.assertGreater(float(ana.prototypes[-1] @ real), 0.999)
+        self.assertGreater(float(ana.prototypes[0] @ first), 0.999)
+
+    def test_face_filling_the_image_is_recognized_but_not_learned(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before = len(ana.prototypes)
+        for _ in range(80):  # 330 px em 480 de altura: não sobra espaço em volta
+            self.assertEqual(self.step(FakeFace(100, 100, 330), emb).title, 'Ana')
+        self.assertEqual(len(ana.prototypes), before)
+        self.assertIn('perto_demais', self.engine.stats['learn_refused'])
+
+    def test_photo_does_not_open_the_offer(self):
+        for alive, side in ((0.0, 120), (0.95, 330)):
+            self.quality.alive, stranger = alive, random_person()
+            for _ in range(40):
+                view = self.step(FakeFace(100, 100, side), stranger)
+                self.hub.tick()
+            self.assertEqual((view.title, view.new_person), ('Desconhecido', False))
+            self.assertIsNone(self.hub.enrollment.candidate)
+            self.now += 10
+        self.detector.faces = []
+        self.engine.process(FRAME, self.now)
+        self.assertIn('foto ou tela', self.engine.passages[-1]['motivo'])
+
+    def test_photo_of_a_visitor_does_not_reopen_the_offer(self):
+        visitor = random_person()
+        self.gallery.enroll([sample_of(visitor) for _ in range(8)])
+        self.quality.alive = 0.0
+        for _ in range(10):
+            self.assertTrue(self.step(FakeFace(100, 100), sample_of(visitor)).known)
+        self.assertIsNone(self.hub.enrollment.candidate)
+        self.quality.alive = 0.95
+        self.step(FakeFace(100, 100), sample_of(visitor))
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+
+    def test_one_bad_reading_does_not_undo_the_offer(self):
+        stranger = random_person()
+        self.stranger_offer(stranger)
+        candidate = self.hub.enrollment.candidate
+        before = len(candidate.samples)
+        self.quality.alive = 0.0
+        self.step(FakeFace(100, 100), stranger)
+        self.assertEqual(len(candidate.samples), before)
+        self.quality.alive = 0.95
+        self.step(FakeFace(100, 100), stranger)
+        self.assertIs(self.hub.enrollment.candidate, candidate)
+        self.assertEqual(len(candidate.samples), before + 1)
+
+    def test_without_the_liveness_model_the_offer_still_works(self):
+        self.quality.alive = None
+        self.stranger_offer(random_person())
+        self.assertTrue(self.hub.enrollment.active)
+
+    def test_failing_liveness_does_not_stop_the_presence(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before = len(ana.prototypes)
+        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('modelo')), \
+                mock.patch('facerec.engine.log') as logged:
+            for _ in range(20):
+                self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
+        self.assertEqual(sum('prova de vida' in str(c) for c in logged.call_args_list), 1)
+        self.assertEqual(len(ana.prototypes), before)
+
     def test_infrared_learns_without_the_liveness_check(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()
         before, self.quality.alive = len(ana.all_prototypes), 0.0

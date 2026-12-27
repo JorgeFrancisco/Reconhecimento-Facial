@@ -6,6 +6,7 @@ em qualquer cômodo, e o cômodo onde ela está é o que mostra "Desconhecido".
 - Só uma pessoa nova por vez; outra pessoa nova tem prioridade (o cadastro passa para ela).
 - A oferta não tem prazo: fica até aparecer outra pessoa (conhecida ou não) depois que a
   pessoa nova saiu de vista. Assim dá para cadastrar mesmo quem passou sem ninguém ver.
+- Foto, tela ou rosto perto demais para a prova de vida não vira amostra nem oferta (Engine._check_live).
 - Quem já estava no cômodo junto com a pessoa nova não encerra a oferta.
 - Sem nome até o fim da oferta, ela fica guardada como "Visitante" (se tiver amostras com
   qualidade e alguma foto, mesmo ruim) e a oferta reaparece quando ela voltar. O nome também

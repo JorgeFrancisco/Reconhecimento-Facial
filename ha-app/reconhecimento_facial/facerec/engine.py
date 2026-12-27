@@ -22,8 +22,10 @@ from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .guided import Guided
-from .log import log
-from .passages import BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, RECOGNIZED, UNCERTAIN, light_text, summarize
+from .log import error_text, log
+from .passages import (
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, light_text, summarize,
+)
 from .pace import DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
@@ -32,7 +34,7 @@ from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
-from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal
+from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, too_close
 
 __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
 
@@ -40,6 +42,7 @@ SINGLE_PERSON_EXTRA = 0.08  # com uma pessoa só na galeria, exige mais semelhan
 LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não vira pessoa nova
 # s que um rosto acompanhado mantém o nome reconhecido em quadros ruins, ou sem o rosto ser achado no principal
 NAME_INHERITANCE = 10.0
+NO_LIVENESS = 'sem_prova_de_vida (o modelo não carregou ou falhou)'
 LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
 MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
@@ -539,7 +542,9 @@ class Engine:
         track = self.tracker.assign(face, emb, reliable, now)
         bright = self._record_face_light(frame, face, track, now)
         track.confirmed_at = 0.0  # volta a valer só se este quadro reconhecer a pessoa com certeza
-        track.add_embedding(emb, reliable, bright)
+        if reliable:
+            self._check_live(frame, face, track)
+        track.add_embedding(emb, reliable and not track.not_live, bright)
         # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim
         mean = track.mean_embedding() if len(track.embs) >= 3 else None
         m = self.gallery.evaluate(emb if mean is None else mean)
@@ -567,6 +572,32 @@ class Engine:
             return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id,
                             outcome=UNCERTAIN), *result
         return self._unknown_face(frame, face, emb, track, m, exposure_stable, reliable), *result
+
+    def _check_live(self, frame, face, track: Track) -> None:
+        """Prova de vida do rosto bom: só o de verdade entra na média do aprendizado e na oferta de cadastro.
+
+        Cada quadro é conferido: a amostra é a média de vários, e quem mostrasse uma foto e entrasse na
+        imagem em seguida deixaria quadros da foto nela.
+        """
+        track.not_live = ''
+        if self.room_light.infrared:  # o modelo foi treinado com imagem colorida
+            return
+        if too_close(frame, face):
+            track.not_live = 'perto_demais (sem espaço em volta do rosto para a prova de vida)'
+            return
+        try:
+            live = self.quality.live(frame, face)
+        except Exception as e:  # noqa: BLE001 - sem a prova de vida não aprende, mas a presença segue
+            live = None
+            if (text := error_text(f'prova de vida em {self.camera.room}', e)) is not None:
+                log(text)
+        if live is None:
+            track.not_live = NO_LIVENESS
+        elif live < MIN_LIVE:
+            track.not_live = f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
+            track.forget_good()
+            if not self.enrollment.belongs_to_candidate(track):
+                track.clear_samples()
 
     def _is_known(self, m: Match) -> bool:
         """A comparação com a galeria basta para dar o nome."""
@@ -598,6 +629,9 @@ class Engine:
                             outcome=LOOKALIKE)
         if not reliable:
             return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE)
+        if track.not_live and track.not_live != NO_LIVENESS:  # sem o modelo, a oferta segue: quem cadastra confere
+            return FaceView(face, 'Desconhecido', track.not_live.split(' ')[0].replace('_', ' '), max(m.sim, 0.0),
+                            False, track.id, outcome=NOT_LIVE)
         # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
         # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
         track.add_sample(emb, self.quality.face_quality(frame, face))  # ~15 ms, só de rosto desconhecido
@@ -624,7 +658,8 @@ class Engine:
         if reliable and track.good_brights and not self.room_light.infrared:
             self.gallery.note_face_light(identity, self.camera.slug, track.good_brights[-1])  # referência
         if not self.gallery.has_name(identity):
-            self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
+            if track.not_live in ('', NO_LIVENESS):  # a foto de um visitante não reabre a oferta dele
+                self.enrollment.visitor_seen(identity, track, emb, now, self.presence, self.night)
         else:
             self.enrollment.known_person_seen(track, m.name, identity, self.presence, now)
 
@@ -657,6 +692,8 @@ class Engine:
         """Tenta aprender; devolve o motivo da recusa (a primeira palavra agrupa no log) ou None."""
         if not reliable:
             return 'rosto_ruim (pequeno, de lado ou pouco nítido)'
+        if track.not_live:
+            return track.not_live
         mean = track.mean_good_embedding()
         if mean is None or len(track.good_embs) < 4:
             return f'poucos_quadros_bons ({len(track.good_embs)} de 4)'
@@ -668,12 +705,6 @@ class Engine:
             return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
         if sim >= NEAR_DUPLICATE:
             return f'quase_igual ({sim:.2f}, já tem amostra assim)'
-        if not self.room_light.infrared:  # o modelo foi treinado com imagem colorida
-            live = self.quality.live(frame, face)
-            if live is None:
-                return 'sem_prova_de_vida (o modelo ainda não carregou)'
-            if live < MIN_LIVE:
-                return f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"

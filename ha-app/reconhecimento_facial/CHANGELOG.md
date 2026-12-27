@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.18
+
+- Celular quase colado na câmera não passa mais por rosto de verdade. A prova de vida precisa ver o que há em
+  volta do rosto; quando ele enche a imagem, o App agora recusa com `perto_demais`. Basta se afastar um pouco.
+- A prova de vida vale para cada quadro da amostra, e não só para o último. Antes, quem mostrasse uma foto e
+  entrasse na imagem logo depois podia deixar quadros da foto na amostra. Se aparecer foto ou tela, a
+  contagem recomeça.
+- Foto ou tela não abre mais a oferta de cadastro de pessoa nova, e a de um visitante não reabre a dele. Sem
+  o modelo da prova de vida (sem internet na primeira vez), a oferta continua como antes.
+- O sensor **Quem está** e o **Juntar amostras** não mudam, e nada disso vale no infravermelho.
+
 ## 1.3.17
 
 - Foto ou tela não vira mais amostra. O App reconhecia a pessoa numa foto mostrada à câmera e podia guardar
