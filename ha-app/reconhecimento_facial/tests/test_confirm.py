@@ -29,13 +29,10 @@ class StrictQuality(FakeQuality):
 
     def __init__(self) -> None:
         super().__init__()
-        self.pose, self.alive, self.child = (0.0, 0.0), 0.95, False
+        self.pose, self.child = (0.0, 0.0), False
 
     def angles(self, _frame, _face):
         return self.pose
-
-    def live(self, _frame, _face):
-        return self.alive
 
     def is_child(self, _frame, _face):
         return self.child
@@ -126,6 +123,10 @@ class ConfirmTest(unittest.TestCase):
     def test_photo_or_screen(self):
         self.quality.alive = 0.0
         self.refused('prova_de_vida')
+
+    def test_model_still_loading(self):
+        self.quality.alive = None
+        self.refused('sem_prova_de_vida')
 
     def test_infrared(self):
         with mock.patch('facerec.room_light.RoomLight.infrared', new_callable=mock.PropertyMock, return_value=True):

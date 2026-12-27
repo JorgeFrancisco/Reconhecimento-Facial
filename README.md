@@ -25,7 +25,7 @@ HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478
 
 ## Limite de segurança
 
-**O projeto não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera
+**A presença não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera
 pode ser reconhecida como a pessoa. Por isso, **não use o reconhecimento sozinho para abrir fechadura ou
 portão, nem para desarmar alarme**: exija também algo que uma foto não tenha, como senha, chave ou
 confirmação no celular. Ele serve para presença e conforto (luz, avisos, música), em que um engano não

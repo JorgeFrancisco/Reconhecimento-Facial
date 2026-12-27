@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -124,6 +125,27 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), emb)
         self.assertEqual(self.quality.learn_checks, 2)
         self.assertEqual(len(ana.prototypes), before + 1)
+
+    def test_photo_or_screen_is_recognized_but_never_learned(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before = len(ana.prototypes)
+        for self.quality.alive, reason in ((0.0, 'foto_ou_tela'), (None, 'sem_prova_de_vida')):
+            for _ in range(80):
+                self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
+            self.assertIn(reason, self.engine.stats['learn_refused'])
+        self.assertEqual(len(ana.prototypes), before)
+        self.quality.alive = 0.95  # o rosto de verdade volta a ser aprendido
+        for _ in range(80):
+            self.step(FakeFace(100, 100), emb)
+        self.assertEqual(len(ana.prototypes), before + 1)
+
+    def test_infrared_learns_without_the_liveness_check(self):
+        ana, emb = self.gallery.by_name('Ana'), self.learnable()
+        before, self.quality.alive = len(ana.all_prototypes), 0.0
+        with mock.patch('facerec.room_light.RoomLight.infrared', new_callable=mock.PropertyMock, return_value=True):
+            for _ in range(8):
+                self.step(FakeFace(100, 100), emb)
+        self.assertEqual(len(ana.all_prototypes), before + 1)
 
     def test_side_face_is_never_learned(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()

@@ -32,7 +32,7 @@ from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
-from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal
+from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal
 
 __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
 
@@ -642,7 +642,8 @@ class Engine:
         """Aprende com a média dos quadros BONS da trilha, só se o rosto atual passar no filtro.
 
         Reconhecer não basta para aprender: rosto pequeno, de lado, borrado, coberto ou com
-        óculos escuros não entra na galeria (evita que uma amostra ruim fique lá para sempre).
+        óculos escuros não entra na galeria (evita que uma amostra ruim fique lá para sempre). Foto ou
+        tela também não: elas são reconhecidas, e aprendidas iriam mudando o cadastro.
         """
         reason = self._learn_refusal(frame, face, track, identity, reliable)
         if reason is None:
@@ -667,6 +668,12 @@ class Engine:
             return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
         if sim >= NEAR_DUPLICATE:
             return f'quase_igual ({sim:.2f}, já tem amostra assim)'
+        if not self.room_light.infrared:  # o modelo foi treinado com imagem colorida
+            live = self.quality.live(frame, face)
+            if live is None:
+                return 'sem_prova_de_vida (o modelo ainda não carregou)'
+            if live < MIN_LIVE:
+                return f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"

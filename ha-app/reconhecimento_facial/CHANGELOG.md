@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.17
+
+- Foto ou tela não vira mais amostra. O App reconhecia a pessoa numa foto mostrada à câmera e podia guardar
+  essa imagem no cadastro dela, como se fosse o rosto de verdade. Agora o aprendizado automático exige
+  prova de vida (modelo MiniFASNet, baixado na primeira vez). O resumo de minuto mostra as recusas como
+  `foto_ou_tela`.
+- O sensor **Quem está** não muda: ele ainda mostra o nome de quem aparece numa foto. Continue sem usar o
+  reconhecimento sozinho para abrir fechadura ou portão.
+- Não vale para imagem em infravermelho, nem para o **Juntar amostras** e o cadastro de pessoa nova, que são
+  comandados por você.
+
 ## 1.3.16
 
 - Nome herdado passa a ter prazo. Com dois streams, quem ocupasse o lugar de uma pessoa reconhecida ficava

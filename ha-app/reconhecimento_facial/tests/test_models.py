@@ -75,6 +75,8 @@ class QualityTest(PatchedTest):
         """Ângulo, prova de vida e criança, usados só pela pessoa confirmada."""
         self.assertEqual(self.models.angles(self.good, self.face), (-5.0, 0.0))
         spoofer = mock.patch('uniface.spoofing.MiniFASNet').start()
+        self.assertIsNone(self.models.live(self.good, self.face))  # carrega numa thread
+        self.models._spoofer_loading.join(5)
         for real, expected in ((True, 0.9), (False, 0.0)):  # 90% de certeza de ser falso não é rosto de verdade
             spoofer.return_value.predict.return_value = types.SimpleNamespace(is_real=real, confidence=0.9)
             self.assertEqual(self.models.live(self.good, self.face), expected)
@@ -83,6 +85,15 @@ class QualityTest(PatchedTest):
             age.return_value.predict.return_value = types.SimpleNamespace(age_group=group)
             self.assertEqual(self.models.is_child(self.good, self.face), child)
         self.assertEqual((spoofer.call_count, age.call_count), (1, 1))  # carregados uma vez só
+
+    def test_liveness_that_does_not_load_is_tried_again_later(self):
+        spoofer = mock.patch('uniface.spoofing.MiniFASNet', side_effect=RuntimeError('sem internet')).start()
+        with redirect_stdout(io.StringIO()) as out, mock.patch.object(quality.time, 'monotonic') as clock:
+            for clock.return_value, tries in ((1000.0, 1), (1100.0, 1), (1000.0 + quality.LIVE_RETRY, 2)):
+                self.assertIsNone(self.models.live(self.good, self.face))
+                self.models._spoofer_loading.join(5)
+                self.assertEqual(spoofer.call_count, tries)
+        self.assertIn('carregar a prova de vida', out.getvalue())
 
     def test_each_defect_of_the_image_lowers_the_score(self):
         good = quality.face_score(self.good, self.face)

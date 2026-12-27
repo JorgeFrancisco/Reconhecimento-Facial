@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 
 from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
+from ..log import error_text, log
 from ..render import TILE, square_crop, to_jpeg
 
 if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na primeira vez
@@ -16,6 +19,8 @@ if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na prim
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
+MIN_LIVE = 0.8  # probabilidade (MiniFASNet) a partir da qual é rosto de verdade, não foto ou tela
+LIVE_RETRY = 600.0  # s até tentar carregar a prova de vida de novo, se falhou (ex.: sem internet para baixar)
 COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta como coberto (máscara, mão na boca)
 
 
@@ -111,6 +116,8 @@ class QualityModels:
         self._quality: EDifFIQA | None = None
         self._attributes: FaceAttribNet | None = None
         self._spoofer: MiniFASNet | None = None
+        self._spoofer_loading: threading.Thread | None = None
+        self._spoofer_retry_at = 0.0
         self._age: FairFace | None = None
 
     @property
@@ -143,12 +150,27 @@ class QualityModels:
         _, pitch, yaw = gaze_factor(self.head_pose, frame, face)
         return pitch, yaw
 
-    def live(self, frame: np.ndarray, face) -> float:
-        """Probabilidade de ser um rosto de verdade, não foto ou tela (MiniFASNet)."""
-        if self._spoofer is None:
+    def _load_spoofer(self) -> None:
+        try:
             from uniface.spoofing import MiniFASNet
 
             self._spoofer = MiniFASNet()
+        except Exception as e:  # noqa: BLE001 - sem o modelo, nada é aprendido, mas o reconhecimento segue
+            if (text := error_text('carregar a prova de vida', e)) is not None:
+                log(text)
+
+    def live(self, frame: np.ndarray, face) -> float | None:
+        """Probabilidade de ser um rosto de verdade, não foto ou tela (MiniFASNet). None: ainda sem o modelo.
+
+        Ele carrega numa thread: na primeira vez é baixado, e uma internet lenta pararia as câmeras.
+        """
+        if self._spoofer is None:
+            now = time.monotonic()
+            if self._spoofer_loading is None or (not self._spoofer_loading.is_alive() and now >= self._spoofer_retry_at):
+                self._spoofer_retry_at = now + LIVE_RETRY
+                self._spoofer_loading = threading.Thread(target=self._load_spoofer, daemon=True)
+                self._spoofer_loading.start()
+            return None
         result = self._spoofer.predict(frame, face.bbox)
         return float(result.confidence) if result.is_real else 0.0
 

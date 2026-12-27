@@ -15,7 +15,7 @@ renomeado e fica guardado ao lado.
 
 ## Limite de segurança
 
-**O App não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera pode
+**O sensor de presença não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera pode
 ser reconhecida como a pessoa, e o sensor **Quem está** mostra o nome dela normalmente.
 
 **Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
@@ -213,11 +213,12 @@ Quando reconhece alguém com segurança, o App guarda de tempos em tempos (no m�
 15 s) uma amostra nova da pessoa, para melhorar com o ângulo e a luz da câmera. Só aprende
 com rosto **bom**: grande, de frente, nítido (qualidade eDifFIQA de 0,35 ou mais, opção
 **Qualidade mínima para aprender**), sem
-máscara ou mão cobrindo e sem óculos escuros. Também precisa estar parecido o bastante com o
+máscara ou mão cobrindo e sem óculos escuros. Foto ou tela diante da câmera também não é aprendida
+(prova de vida; não vale no infravermelho). Também precisa estar parecido o bastante com o
 cadastro (opção **Limiar para aprender**, 0,6) e não ser quase igual a uma amostra que já
 existe (0,85 ou mais). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
 com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
-`quase_igual`), e cada passagem diz o que houve em cada tentativa.
+`quase_igual`, `foto_ou_tela`), e cada passagem diz o que houve em cada tentativa.
 
 ## Duas pessoas se cruzando
 

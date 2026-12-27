@@ -6,7 +6,7 @@ trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhan
 rosto de verdade. Cada confirmação sai uma vez por visita.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. Desligado por padrão (`confirm_people`).
-A prova de vida ainda não foi testada com fotos e telas nas câmeras de verdade.
+A prova de vida barrou uma foto no celular (27/12/2026), mas vídeo, papel e pouca luz não foram testados.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import numpy as np
 from .config import Settings
 from .gallery import Gallery, Identity, Match
 from .log import error_text, log
-from .vision.quality import QualityModels, face_side
+from .vision.quality import MIN_LIVE, QualityModels, face_side
 
 FRAMES = 5  # quadros aprovados seguidos
 MIN_TIME = 1.0  # s entre o primeiro e o último deles
@@ -27,7 +27,6 @@ MAX_GAP = 1.0  # s sem quadro aprovado até a sequência recomeçar
 REARM = 10.0  # s fora de vista até a mesma pessoa poder ser confirmada de novo
 FACE_SIDE = 60  # px: menor que isso, ângulo, idade e prova de vida não são confiáveis
 MAX_YAW, MAX_PITCH = 20.0, 25.0  # graus em relação à câmera
-MIN_LIVE = 0.8  # probabilidade de rosto de verdade
 MAX_WAITING = 20  # confirmações esperando a saída ler
 
 
@@ -141,6 +140,8 @@ class Confirmer:
         if not self.quality.learn_check(frame, face, s.learn_min_quality)[0]:
             return 'qualidade', 0.0
         live = self.quality.live(frame, face)
+        if live is None:
+            return 'sem_prova_de_vida', 0.0
         return ('' if live >= MIN_LIVE else 'prova_de_vida'), live
 
     def _confirm(self, sequence: _Sequence, identity: Identity, now: float, child: bool) -> None:
