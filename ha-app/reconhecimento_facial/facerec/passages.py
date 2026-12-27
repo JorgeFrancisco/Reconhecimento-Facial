@@ -89,16 +89,23 @@ class PassageLog:
     def angle_summary(self) -> dict | None:
         """Ângulo da cabeça durante a passagem, em graus em relação à câmera (None sem medida).
 
-        O lado não importa (30 para a esquerda ou para a direita dá 30); vertical positivo é olhando para baixo.
+        O lateral é o ângulo típico com o sinal do lado em que o rosto ficou mais tempo: na mediana dos valores com
+        sinal, quem vira para os dois lados daria perto de 0. Vertical positivo é olhando para baixo.
         """
         if not self.angles:
             return None
-        yaws = [abs(yaw) for _pitch, yaw in self.angles]
+        sides, pitches = [yaw for _pitch, yaw in self.angles], [pitch for pitch, _yaw in self.angles]
+        yaws = [abs(yaw) for yaw in sides]
+        negative = sum(yaw < 0 for yaw in sides) > len(sides) / 2
         front = sum(y <= FRONT_YAW for y in yaws)
         profile = sum(y > SIDE_YAW for y in yaws)
         return {
-            'lateral': round(median(yaws)),
-            'vertical': round(median(pitch for pitch, _yaw in self.angles)),
+            'lateral': round(median(yaws)) * (-1 if negative else 1),
+            'lateral_min': round(min(sides)),
+            'lateral_max': round(max(sides)),
+            'vertical': round(median(pitches)),
+            'vertical_min': round(min(pitches)),
+            'vertical_max': round(max(pitches)),
             'ate_25': front,
             'de_25_a_50': len(yaws) - front - profile,
             'mais_de_50': profile,
@@ -183,8 +190,8 @@ def angle_text(passage: dict) -> str:
     angle = passage.get('angulo_rosto')
     if not angle:
         return ''
-    return (f" | ângulo: lateral {angle['lateral']}°, vertical {angle['vertical']}° (até {FRONT_YAW}°: {angle['ate_25']}, "
-            f"{FRONT_YAW} a {SIDE_YAW}°: {angle['de_25_a_50']}, mais de {SIDE_YAW}°: {angle['mais_de_50']})")
+    return (f" | ângulo: lateral {signed(angle['lateral'])}°, vertical {signed(angle['vertical'])}° "
+            f"(até {FRONT_YAW}°: {angle['ate_25']}, {FRONT_YAW} a {SIDE_YAW}°: {angle['de_25_a_50']}, mais de {SIDE_YAW}°: {angle['mais_de_50']})")
 
 
 def _why_unknown(log: PassageLog, min_samples: int) -> str:

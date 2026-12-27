@@ -87,17 +87,18 @@ class EngineTest(unittest.TestCase):
 
     def test_passage_tells_the_angle_of_the_face(self):
         self.engine.measure_angle = True
-        # só um registro: mede no máximo a cada 0,5 s, e o lado (esquerda ou direita) não importa
-        for yaw in (-10, -40, 40, 70, 80):
+        # só um registro: mede no máximo a cada 0,5 s; o sinal é o do lado em que ficou mais tempo
+        for pitch, yaw in ((12, -10), (12, -40), (-5, 40), (12, -70), (20, 80)):
             for _ in range(2):  # dois quadros em 0,5 s: uma medida
-                self.quality.pose = (12.0, float(yaw))
+                self.quality.pose = (float(pitch), float(yaw))
                 self.step(FakeFace(100, 100, frontal=False), random_person())
         with mock.patch('facerec.engine.log') as log:
             self.engine.pause()
         passage = self.engine.take_passages()[0]
         self.assertEqual(passage['angulo_rosto'], {
-            'lateral': 40, 'vertical': 12, 'ate_25': 1, 'de_25_a_50': 2, 'mais_de_50': 2})
-        self.assertIn('ângulo: lateral 40°, vertical 12° (até 25°: 1, 25 a 50°: 2, mais de 50°: 2)',
+            'lateral': -40, 'lateral_min': -70, 'lateral_max': 80, 'vertical': 12, 'vertical_min': -5, 'vertical_max': 20,
+            'ate_25': 1, 'de_25_a_50': 2, 'mais_de_50': 2})
+        self.assertIn('ângulo: lateral -40°, vertical +12° (até 25°: 1, 25 a 50°: 2, mais de 50°: 2)',
                       log.call_args[0][0])
         self.assertNotIn('ângulo', passage['texto'])
 
@@ -105,17 +106,17 @@ class EngineTest(unittest.TestCase):
         self.engine.measure_angle = True
         self.quality.pose = (0.0, -62.0)
         self.step(FakeFace(100, 100), sample_of(self.ana))
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (-60°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (lateral -60°, vertical 0°)'])
         self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (+30°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (lateral +30°, vertical 0°)'])
         self.assertEqual(self.engine.angles_now(self.now + 5), [])  # saiu da imagem
-        self.quality.pose = (0.0, -1.0)
+        self.quality.pose = (-16.0, -1.0)
         self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (0°)'])  # nunca '-0'
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (lateral 0°, vertical -15°)'])  # nunca '-0'
         self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(500, 100), random_person(), seconds=20)
-        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (+30°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (lateral +30°, vertical 0°)'])
 
     def test_angle_shows_each_person_once(self):
         self.engine.measure_angle = True
@@ -123,9 +124,9 @@ class EngineTest(unittest.TestCase):
         self.step(FakeFace(100, 100), sample_of(self.ana))
         self.step(FakeFace(500, 100), sample_of(self.ana), seconds=0.6)  # perdeu o rosto e recomeçou
         self.assertEqual(len(self.engine.tracker.tracks), 2)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (+20°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (lateral +20°, vertical 0°)'])
         self.step(FakeFace(900, 100), random_person(), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, de frente (+20°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, de frente (lateral +20°, vertical 0°)'])
 
     def test_angle_of_two_people_together(self):
         self.engine.measure_angle = True

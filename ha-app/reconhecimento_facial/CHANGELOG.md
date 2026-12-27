@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.36
+
+- **Medir ângulo do rosto** mostra ao vivo também o ângulo vertical: "virado (lateral +30°, vertical -15°)". Positivo é
+  olhando para baixo e negativo, para cima, sempre em relação à câmera.
+- O resumo da **última passagem** também ganha sinal: o ângulo típico, com o sinal do lado em que o rosto ficou mais tempo,
+  e o menor e o maior de cada um (`lateral_min`, `lateral_max`, `vertical_min` e `vertical_max`).
+
 ## 1.3.35
 
 - **Medir ângulo do rosto** mostra o sinal do ângulo ao vivo, como nas amostras: "virado (+30°)" de um lado e
