@@ -113,6 +113,24 @@ class EngineTest(unittest.TestCase):
         self.step(FakeFace(500, 100), random_person(), seconds=20)
         self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (30°)'])
 
+    def test_angle_shows_each_person_once(self):
+        self.engine.measure_angle = True
+        self.quality.pose = (0.0, 20.0)
+        self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.step(FakeFace(500, 100), sample_of(self.ana), seconds=0.6)  # perdeu o rosto e recomeçou
+        self.assertEqual(len(self.engine.tracker.tracks), 2)
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (20°)'])
+        self.step(FakeFace(900, 100), random_person(), seconds=0.6)
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, de frente (20°)'])
+
+    def test_angle_of_two_people_together(self):
+        self.engine.measure_angle = True
+        self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.step(FakeFace(500, 100), random_person())
+        for track in self.engine.tracker.tracks:
+            track.seen = track.created = track.angle_at = self.now
+        self.assertEqual(len(self.engine.angles_now(self.now)), 2)
+
     def test_angle_is_not_measured_with_the_switch_off(self):
         with mock.patch.object(self.quality, 'angles') as angles:
             for _ in range(4):

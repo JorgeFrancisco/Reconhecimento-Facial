@@ -530,17 +530,23 @@ class Engine:
     def angles_now(self, now: float) -> list[str]:
         """Ângulo de cada rosto na imagem agora ("Ana, de perfil (60°)"), de 5 em 5 graus.
 
-        Arredondado para não mudar (e ir para o histórico do HA) a cada tremida da medida.
+        Arredondado para não mudar (e ir para o histórico do HA) a cada tremida da medida. Cada pessoa
+        aparece uma vez: a trilha perdida, com outra começada depois, é quase sempre o mesmo rosto.
         """
-        texts = []
-        for track in self.tracker.tracks:
+        newest = max((t.created for t in self.tracker.tracks), default=0.0)
+        named, unnamed = {}, []
+        for track in sorted(self.tracker.tracks, key=lambda t: t.seen):  # do mesmo nome, vale o visto por último
             angles = track.passage.angles
-            if not angles or track.ignored or now - min(track.seen, track.angle_at) >= ANGLE_IN_VIEW:
+            old = now - min(track.seen, track.angle_at) >= ANGLE_IN_VIEW or track.seen < newest
+            if not angles or track.ignored or old:
                 continue
-            known = track.name if now - track.named_at < NAME_INHERITANCE else None
             yaw = abs(angles[-1][1])
-            texts.append(f'{short_name(known or "Desconhecido")}, {angle_label(yaw)} ({5 * round(yaw / 5)}°)')
-        return sorted(texts)
+            text = f'{angle_label(yaw)} ({5 * round(yaw / 5)}°)'
+            if track.name and now - track.named_at < NAME_INHERITANCE:
+                named[track.name] = f'{short_name(track.name)}, {text}'
+            else:
+                unnamed.append(f'Desconhecido, {text}')
+        return sorted([*named.values(), *unnamed])
 
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
         """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""

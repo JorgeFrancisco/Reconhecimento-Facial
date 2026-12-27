@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.27
+
+- **Ângulo do rosto agora**: a mesma pessoa não aparece mais duas vezes quando o App perde o rosto por um instante
+  e recomeça a acompanhar.
+
 ## 1.3.26
 
 - A lista de quem está no cômodo tem o mesmo tamanho com o cômodo vazio e com uma pessoa: antes, sem a foto e sem
