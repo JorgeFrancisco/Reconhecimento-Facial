@@ -5,7 +5,8 @@
 - Arquivo ilegível nunca é apagado nem sobrescrito: é renomeado e guardado ao lado.
 - Amostra ou pessoa inválida sai sozinha, sem levar as outras; o arquivo original é guardado ao lado.
 - O arquivo diz qual modelo gerou as amostras: as de outro modelo não se comparam, e o App não abre com elas.
-- Galerias de formato antigo são convertidas sozinhas para o formato atual.
+- Galerias de formato antigo são convertidas sozinhas para o formato atual. A do formato 3 fica guardada ao lado:
+  as versões do App até a 1.3.32 não abrem o formato 4.
 """
 
 from __future__ import annotations
@@ -20,7 +21,9 @@ from pathlib import Path
 from ..log import error_text, log
 from .clean import clean_item, sample_size
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4  # 4: cada amostra é um registro com os números e de onde ela veio (ver sample.py)
+PLAIN_SAMPLES = 3  # cada amostra era só a lista de números
+OLD_COPY_KEEP = 30 * 86400  # s que a galeria do formato 3 fica guardada
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,7 @@ class _Parsed:
     changed: bool  # convertida, ou ainda sem o modelo: precisa gravar
     problems: list[str] = field(default_factory=list)
     lost: set[str] = field(default_factory=set)  # IDs que ficaram sem nenhuma amostra
+    plain: bool = False  # estava no formato 3
 
 
 def _validate(items, model: EmbeddingModel | None, changed: bool) -> _Parsed:
@@ -117,14 +121,17 @@ def parse_gallery(text: str, accept_v1: bool = False, model: EmbeddingModel | No
     try:
         if isinstance(content, dict) and 'version' in content:
             version = content['version']
-            if version == SCHEMA_VERSION:
+            if version in (SCHEMA_VERSION, PLAIN_SAMPLES) and not isinstance(version, bool):
                 made_with = content.get('model')
                 if model is not None and isinstance(made_with, str) and made_with != model.name:
                     raise OtherModelError(
                         f'galeria feita com outro modelo de reconhecimento ({made_with}; o deste App é {model.name}). '
                         f'As amostras não se comparam: volte à versão anterior do App ou cadastre as pessoas de novo'
                     )
-                return _validate(content.get('items'), model, model is not None and made_with != model.name)
+                plain = version == PLAIN_SAMPLES
+                found = _validate(content.get('items'), model, plain or model is not None and made_with != model.name)
+                found.plain = plain
+                return found
             if isinstance(version, int) and version > SCHEMA_VERSION:
                 raise NewerGalleryError(
                     f'galeria no formato {version}, mais novo que o deste App ({SCHEMA_VERSION}). Atualize o App'
@@ -147,6 +154,8 @@ class GalleryStore:
         self.model = model  # None: não confere nem grava o modelo
         self.backup = path.with_name(path.name + '.bak')
         self.tmp = path.with_name(path.name + '.tmp')
+        self.old_copy = path.with_name(f'{path.name}.formato{PLAIN_SAMPLES}')  # para voltar a uma versão antiga do App
+        self._to_keep: Path | None = None  # galeria do formato 3 a guardar antes da primeira gravação
         self.legacy_path = legacy_path  # galeria com o nome antigo (ex.: galeria.json)
         self.initial_paths = initial_paths  # galeria para semear uma instalação nova
 
@@ -160,6 +169,8 @@ class GalleryStore:
             except _Unreadable as e:
                 self._set_aside(path, e.reason, name)
                 continue
+            if found.plain:
+                self._to_keep = path
             if found.problems:
                 self._keep_original(path, name, found.problems)
             if path == self.backup:
@@ -201,6 +212,7 @@ class GalleryStore:
 
     def save(self, items: list[dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._keep_old_format()
         model = {'model': self.model.name} if self.model is not None else {}
         data = json.dumps({'version': SCHEMA_VERSION, **model, 'items': items})
         with open(self.tmp, 'w', encoding='utf-8') as f:
@@ -210,6 +222,47 @@ class GalleryStore:
         if self.path.exists():
             os.replace(self.path, self.backup)  # a versão anterior vira a cópia de segurança
         os.replace(self.tmp, self.path)  # se cair entre as duas trocas, load() usa a cópia
+
+    def _keep_old_format(self) -> None:
+        """Guarda a galeria do formato 3 antes de gravar no atual. Sem espaço, o erro sobe e nada é gravado."""
+        source, copying = self._to_keep, self.old_copy.with_name(self.old_copy.name + '.tmp')
+        if source is None:
+            return
+        if source.exists():  # se não existe, _keep_original já a guardou com outro nome
+            try:
+                with open(source, 'rb') as old, open(copying, 'wb') as new:
+                    shutil.copyfileobj(old, new)
+                    new.flush()
+                    os.fsync(new.fileno())
+            except OSError:
+                copying.unlink(missing_ok=True)
+                raise
+            os.replace(copying, self.old_copy)
+            log(f'Galeria convertida para o formato {SCHEMA_VERSION}, com as mesmas amostras. A anterior ficou em '
+                f'{self.old_copy.name} por {OLD_COPY_KEEP // 86400} dias')
+        self._to_keep = None
+
+    def remove_old_copy(self) -> None:
+        """Apaga a cópia do formato 3 vencida, com a galeria atual em uso."""
+        if self.old_copy.exists() and self.path.exists() and time.time() - self.old_copy.stat().st_mtime > OLD_COPY_KEEP:
+            self.old_copy.unlink()
+            log(f'Galeria do formato antigo apagada ({self.old_copy.name})')
+
+    def forget(self, identity_id: str) -> None:
+        """O ID foi apagado: as amostras dele também saem da cópia do formato 3."""
+        if not self.old_copy.exists():
+            return
+        kept_since = self.old_copy.stat()
+        tmp = self.old_copy.with_name(self.old_copy.name + '.tmp')
+        try:
+            content = json.loads(self.old_copy.read_text(encoding='utf-8'))
+            content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
+            tmp.write_text(json.dumps(content), encoding='utf-8')
+            os.utime(tmp, ns=(kept_since.st_atime_ns, kept_since.st_mtime_ns))  # o prazo continua o mesmo
+            os.replace(tmp, self.old_copy)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.old_copy.unlink(missing_ok=True)  # na dúvida, não fica cópia de quem foi apagado
+            tmp.unlink(missing_ok=True)
 
     def _recover(self, lost: set[str]) -> list[dict]:
         """Pessoas que ficaram sem amostra nenhuma, como estavam na cópia de segurança."""

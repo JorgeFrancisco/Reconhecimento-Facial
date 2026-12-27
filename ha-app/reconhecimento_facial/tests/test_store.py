@@ -8,7 +8,7 @@ from pathlib import Path
 from facerec.gallery import GalleryStore, NewerGalleryError
 from facerec.gallery.store import SCHEMA_VERSION
 
-ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [[1.0, 0.0]], 'recognitions': 3, 'created_at': 1.0,
+ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [{'v': [1.0, 0.0]}], 'recognitions': 3, 'created_at': 1.0,
         'photo_score': 200.0, 'photo_score_version': 5}
 
 
@@ -91,7 +91,7 @@ class StoreTest(unittest.TestCase):
                            encoding='utf-8')
         items, dirty = GalleryStore(self.path, initial_paths=(initial,)).load()
         self.assertEqual(items[0]['name'], 'Ana')
-        self.assertEqual(items[0]['prototypes'], [[1.0, 0.0]])
+        self.assertEqual(items[0]['prototypes'], [{'v': [1.0, 0.0]}])
         self.assertTrue(dirty)
 
 

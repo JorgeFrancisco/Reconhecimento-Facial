@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from .sample import INFO_FIELDS
+
 NORM_RANGE = (0.5, 2.0)  # fora disso a amostra está estragada; as gravadas pelo App têm norma 1
 UNIT_TOLERANCE = 0.001  # diferença de norma do arredondamento (5 casas): a amostra fica como está
 VALID_ID = re.compile(r'[\w-]+')  # o ID vira nome de arquivo (a foto)
@@ -49,11 +51,36 @@ def clean_sample(sample, size: int) -> list | None:
     return sample if abs(norm - 1) <= UNIT_TOLERANCE else (vector / norm).tolist()
 
 
+def clean_entry(entry, size: int) -> tuple[dict | None, bool]:
+    """(o registro da amostra no formato atual, ou None se ela não serve; se todos os dados dela serviam).
+
+    Dado inválido sai sozinho: saber de onde a amostra veio não vale perder a amostra.
+    """
+    raw = entry if isinstance(entry, dict) else {'v': entry}  # formato 3: só os números
+    vector = clean_sample(raw.get('v'), size)
+    if vector is None:
+        return None, True
+    given = {k: raw[k] for k in INFO_FIELDS if raw.get(k) is not None}
+    info = {k: v for k, v in given.items() if (isinstance(v, str) if k in ('room', 'how') else _number(v))}
+    return {'v': vector, **info}, len(info) == len(given)
+
+
 def sample_size(items: list) -> int:
     """Tamanho da maioria das amostras (para quem não sabe qual é o modelo)."""
-    sizes = Counter(len(s) for d in items if isinstance(d, dict) for key in ('prototypes', 'night_prototypes')
-                    if isinstance(d.get(key), list) for s in d[key] if isinstance(s, list))
+    samples = (s.get('v') if isinstance(s, dict) else s for d in items if isinstance(d, dict)
+               for key in ('prototypes', 'night_prototypes') if isinstance(d.get(key), list) for s in d[key])
+    sizes = Counter(len(s) for s in samples if isinstance(s, list))
     return sizes.most_common(1)[0][0] if sizes else 0
+
+
+def _clean_samples(samples, size: int) -> tuple[list[dict], list[str]]:
+    """(as amostras que servem, os problemas achados)."""
+    entries = [clean_entry(s, size) for s in samples] if isinstance(samples, list) else [(None, True)]
+    good = [entry for entry, _ in entries if entry is not None]
+    problems = [] if all(whole for _, whole in entries) else ['origem de amostra inválida']
+    if bad := len(entries) - len(good):
+        problems.append(f'{bad} {"amostras inválidas" if bad > 1 else "amostra inválida"}')
+    return good, problems
 
 
 def clean_item(item, size: int) -> tuple[dict | None, list[str]]:
@@ -62,13 +89,10 @@ def clean_item(item, size: int) -> tuple[dict | None, list[str]]:
         return None, ['registro sem ID válido']
     fixed, problems = dict(item), []
     for key in ('prototypes', 'night_prototypes'):
-        samples = item.get(key) or []
-        cleaned = [clean_sample(s, size) for s in samples] if isinstance(samples, list) else [None]
-        bad = cleaned.count(None)
-        if bad:
-            problems.append(f'{bad} {"amostras inválidas" if bad > 1 else "amostra inválida"}')
+        cleaned, found = _clean_samples(item.get(key) or [], size)
+        problems += found
         if key in item:
-            fixed[key] = [s for s in cleaned if s is not None]
+            fixed[key] = cleaned
     for key, (fits, default) in FIELDS.items():
         if key in item and not fits(item[key]):
             fixed[key] = default

@@ -8,7 +8,8 @@ import shutil
 import time
 from pathlib import Path
 
-from facerec.gallery.clean import clean_sample
+from facerec.gallery.clean import clean_entry
+from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
 
 DATA = Path('/data')
@@ -154,9 +155,9 @@ def _restore_item(gallery, item: dict) -> None:
         log(f'{item.get("id")}: não existe mais na galeria, amostras não juntadas')
         return
     size = len(identity.all_prototypes[0])
-    if any(len(s) != size for s in samples + night):  # misturadas, quebrariam toda comparação com a galeria
+    if any(len(s['v'] if isinstance(s, dict) else s) != size for s in samples + night):  # misturadas, quebrariam toda comparação com a galeria
         raise ValueError(f'amostras de outro modelo (o deste App tem {size} números)')
-    samples, night = ([c for s in group if (c := clean_sample(s, size)) is not None] for group in (samples, night))
+    samples, night = ([unpack(c) for s in group if (c := clean_entry(s, size)[0]) is not None] for group in (samples, night))
     kept = gallery.restore_samples(identity, samples, night)
     log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
         f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')

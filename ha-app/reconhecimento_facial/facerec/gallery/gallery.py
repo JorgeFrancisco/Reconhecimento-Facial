@@ -11,6 +11,7 @@ import numpy as np
 from ..config import clean_name
 from ..log import error_text, log
 from .photos import PhotoStore
+from .sample import ENROLLED, GUIDED, LEARNED, VISITOR, came_by, info_of, merge_info, pack, unpack, with_info
 from .store import GalleryStore
 from .suspects import Strong, fingerprint, screen_entry
 from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample, SuspendedStore
@@ -104,8 +105,8 @@ class Identity:
         weight = OLD_PHOTO_SCORE_WEIGHT.get(d.get('photo_score_version'), 0.0)
         return cls(
             id=d['id'],
-            prototypes=[np.asarray(p, np.float32) for p in d.get('prototypes') or []],
-            night_prototypes=[np.asarray(p, np.float32) for p in d.get('night_prototypes') or []],
+            prototypes=[unpack(p) for p in d.get('prototypes') or []],
+            night_prototypes=[unpack(p) for p in d.get('night_prototypes') or []],
             name=clean_name(d.get('name')) or None,  # nome gravado com quebra de linha (versões antigas)
             recognitions=d.get('recognitions', 1),
             created_at=d.get('created_at', time.time()),
@@ -121,8 +122,8 @@ class Identity:
         return {
             'id': self.id,
             'name': self.name,
-            'prototypes': [p.round(5).tolist() for p in self.prototypes],
-            'night_prototypes': [p.round(5).tolist() for p in self.night_prototypes],
+            'prototypes': [pack(p) for p in self.prototypes],
+            'night_prototypes': [pack(p) for p in self.night_prototypes],
             'recognitions': self.recognitions,
             'created_at': self.created_at,
             'photo_score': float(self.photo_score),  # float do Python (float32 não vai para JSON)
@@ -270,14 +271,14 @@ class Gallery:
         """Guarda amostra nova só quando o reconhecimento é bem seguro (evita misturar pessoas)."""
         if not learn_threshold <= sim < NEAR_DUPLICATE or self.belongs_to_other(identity, emb):
             return False
-        self._add(identity, [emb], night)
+        self._add(identity, [came_by(emb, LEARNED)], night)
         self._dirty = True
         return True
 
     @staticmethod
     def select_prototypes(embs: list[np.ndarray], maximum: int = VARIED_PER_CAPTURE) -> list[np.ndarray]:
         """Média + amostras variadas (ângulos diferentes), sem repetir as quase iguais."""
-        chosen = [normalize(np.mean(embs, axis=0))]
+        chosen: list[np.ndarray] = [with_info(normalize(np.mean(embs, axis=0)), merge_info(embs))]
         for e in embs:
             if len(chosen) >= maximum:
                 break
@@ -306,6 +307,7 @@ class Gallery:
             self._photo_done(self.photos.delete, identity.id)
             self.identities.remove(identity)
             self.quarantine.forget(identity.id)
+            self.store.forget(identity.id)
             self._dirty = True
             log(f'ID apagado: {identity.id} ({self.display_name(identity)})')
         self.save(force=True)
@@ -313,7 +315,7 @@ class Gallery:
     def name_visitor(self, identity: Identity, name: str, embs: list[np.ndarray], night: bool = False) -> Identity:
         """Dá nome a um visitante; se o nome já existe, junta o visitante a essa pessoa."""
         self.blocked = []
-        new = self.select_prototypes(embs) if embs else []
+        new: list[np.ndarray] = [came_by(e, ENROLLED) for e in self.select_prototypes(embs)] if embs else []
         existing = self.by_name(name, exclude=identity)
         if existing is None:
             identity.name = name
@@ -338,7 +340,7 @@ class Gallery:
     def enroll(self, embs: list[np.ndarray], name: str | None = None, night: bool = False) -> Identity:
         """Cadastra uma pessoa nova; se o nome já existe, as amostras vão para essa pessoa."""
         self.blocked = []
-        prototypes = self.select_prototypes(embs)
+        prototypes: list[np.ndarray] = [came_by(e, ENROLLED if name else VISITOR) for e in self.select_prototypes(embs)]
         identity = self.by_name(name)
         if identity is not None:
             before = identity.all_prototypes
@@ -356,7 +358,7 @@ class Gallery:
 
         Devolve quantas entraram.
         """
-        new = [e for e in self.select_prototypes(embs)
+        new: list[np.ndarray] = [came_by(e, GUIDED) for e in self.select_prototypes(embs)
                if not identity.all_prototypes or self.similarity(identity, e) < NEAR_DUPLICATE]
         before = identity.all_prototypes
         new = self._admit(identity, [(new, night)])
@@ -374,8 +376,8 @@ class Gallery:
         passam para o conjunto de pouca luz (ex.: cadastro guiado no escuro antes de existirem os
         dois conjuntos); as demais ficam, se couberem.
         """
-        restored = [normalize(np.asarray(e, np.float32)) for e in embs]
-        restored_night = [normalize(np.asarray(e, np.float32)) for e in night_embs or []]
+        restored, restored_night = ([with_info(normalize(np.asarray(e, np.float32)), info_of(e)) for e in group]
+                                    for group in (embs, night_embs or []))
         old = np.stack(restored) if restored else None
         keep: list[np.ndarray] = []
         to_night: list[np.ndarray] = []
@@ -453,7 +455,8 @@ class Gallery:
         other = self.by_name(verdict.resembles)
         return SuspendedSample(fingerprint(emb), identity.id, self.display_name(identity), origin, night, index, batch, now,
                                verdict.resembles, other.id if other else None, list(verdict.evidence),
-                               dict(verdict.measures), [float(v) for v in emb])
+                               dict(verdict.measures), [float(v) for v in emb],
+                               info.to_dict() if (info := info_of(emb)) is not None else None)
 
     def _hold(self, records: list[SuspendedSample]) -> bool:
         """Guarda as suspensas no disco ANTES de elas saírem da galeria. Devolve se gravou."""

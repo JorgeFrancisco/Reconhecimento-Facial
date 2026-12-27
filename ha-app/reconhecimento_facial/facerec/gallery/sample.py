@@ -1,0 +1,90 @@
+"""Uma amostra da galeria: os números do rosto e, junto deles, de onde ela veio.
+
+A amostra continua sendo um vetor do NumPy, e as contas não mudam. Os dados andam presos nela: quem move,
+suspende, restaura ou apaga a amostra leva os dados junto, sem nada para sincronizar. O resultado de uma
+conta (média, recorte, pilha de amostras) sai sem dados: quem cria uma amostra nova diz de onde ela veio.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, fields, replace
+from typing import Any
+
+import numpy as np
+
+# como a amostra entrou na galeria
+ENROLLED, VISITOR, GUIDED, LEARNED = 'cadastro', 'visitante', 'juntar amostras', 'aprendizado'
+UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
+
+
+@dataclass(frozen=True)
+class SampleInfo:
+    """None: não foi medido, ou a amostra é de antes da 1.3.33."""
+
+    room: str | None = None  # câmera (cômodo) que viu o rosto
+    at: float | None = None  # quando
+    how: str | None = None
+    frames: int | None = None  # quadros da média (1: um quadro só)
+    size: float | None = None  # lado do rosto, em px
+    yaw: float | None = None  # ângulo lateral da cabeça, em graus
+    pitch: float | None = None  # ângulo vertical
+    bright: float | None = None  # brilho do rosto, de 0 a 255
+    quality: float | None = None  # nota de qualidade (eDifFIQA)
+
+    def to_dict(self) -> dict:
+        return {k: v for k in INFO_FIELDS if (v := getattr(self, k)) is not None}
+
+
+INFO_FIELDS = tuple(f.name for f in fields(SampleInfo))
+MEASURES = ('size', 'yaw', 'pitch', 'bright', 'quality')
+
+
+class Sample(np.ndarray):
+    info: SampleInfo | None = None  # na classe: as contas criam vetores sem dados, e sem custo
+
+
+def with_info(vector: np.ndarray, info: SampleInfo | None) -> Sample:
+    """A mesma amostra (os mesmos números, sem copiar), com estes dados."""
+    sample = np.asarray(vector).view(Sample)
+    sample.info = info
+    return sample
+
+
+def info_of(vector) -> SampleInfo | None:
+    return getattr(vector, 'info', None)
+
+
+def came_by(vector: np.ndarray, how: str) -> Sample:
+    return with_info(vector, replace(info_of(vector) or SampleInfo(), how=how))
+
+
+def merge_info(vectors: list) -> SampleInfo | None:
+    """Dados da média de vários quadros: o cômodo da maioria, a hora do último e o valor do meio das medidas."""
+    infos = [i for i in map(info_of, vectors) if i is not None]
+    if not infos:
+        return None
+    measures: dict[str, Any] = {}
+    for name in MEASURES:
+        values = [v for i in infos if (v := getattr(i, name)) is not None]
+        measures[name] = round(float(np.median(values)), 2) if values else None
+    rooms = Counter(i.room for i in infos if i.room)
+    return SampleInfo(rooms.most_common(1)[0][0] if rooms else None,
+                      max((i.at for i in infos if i.at is not None), default=None), None, len(vectors), **measures)
+
+
+def pack(sample: np.ndarray) -> dict:
+    """Como vai para o arquivo: {'v': [números], 'room': ..., ...}."""
+    info = info_of(sample)
+    return {'v': np.asarray(sample).round(5).tolist(), **(info.to_dict() if info is not None else {})}
+
+
+def unpack(raw) -> Sample:
+    """Do arquivo: o registro atual ou só a lista de números (formato 3)."""
+    values, found = (raw['v'], {k: raw[k] for k in INFO_FIELDS if k in raw}) if isinstance(raw, dict) else (raw, {})
+    return with_info(np.asarray(values, np.float32), SampleInfo(**found) if found else None)
+
+
+def rooms_text(samples: list) -> dict[str, int]:
+    """Quantas amostras vieram de cada cômodo, para o painel."""
+    return dict(Counter((i.room if (i := info_of(s)) else None) or UNKNOWN_ROOM for s in samples).most_common())

@@ -30,6 +30,7 @@ from facerec.confirm import Confirmation  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
+from facerec.gallery.sample import rooms_text  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
@@ -68,6 +69,7 @@ def open_gallery(settings: Settings) -> Gallery:
         log(f'App parado: {e}. Nada foi alterado na galeria')
         raise SystemExit(1) from None
     storage.remove_migrated_gallery()
+    gallery.store.remove_old_copy()
     gallery.apply_fixed_names()
     if settings.delete_ids:
         gallery.delete(settings.delete_ids)
@@ -507,6 +509,7 @@ class HomeAssistantApp:
                 'amostras': len(i.all_prototypes),
                 'amostras_luz_normal': len(i.prototypes),
                 'amostras_pouca_luz': len(i.night_prototypes),
+                'amostras_por_comodo': rooms_text(i.all_prototypes),
                 'reconhecimentos': i.recognitions,
                 'foto': photos[i.id] is not None,
                 'nota_foto': round(i.photo_score) if photos[i.id] else None,

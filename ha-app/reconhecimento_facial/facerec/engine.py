@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -21,6 +21,7 @@ from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
+from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import Guided
 from .log import error_text, log
 from .models import face_embedding
@@ -582,6 +583,8 @@ class Engine:
         reliable = self._reliable(face)
         track = self.tracker.assign(face, emb, reliable, now)
         bright = self._record_face_light(frame, face, track, now)
+        emb = with_info(emb, SampleInfo(self.camera.room, round(now, 1), frames=1, size=round(face_side(face)),
+                                        bright=round(bright, 1)))
         track.confirmed_at = 0.0  # volta a valer só se este quadro reconhecer a pessoa com certeza
         if reliable:
             self._check_live(frame, face, track)
@@ -594,7 +597,7 @@ class Engine:
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
         capture = self.guided.capture
         if capture is not None and self.guided.offer(
-            track, emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
+            track, self._measured(emb, frame, face, now) if reliable and self._guided_here() else emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
             self.room_light.sample_night(capture.identity, bright)[0], now,
         ):
             track.clear_samples()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
@@ -612,7 +615,26 @@ class Engine:
             self.stats['uncertain'] += 1
             return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id,
                             outcome=UNCERTAIN), *result
-        return self._unknown_face(frame, face, emb, track, m, exposure_stable, reliable), *result
+        return self._unknown_face(frame, face, emb, track, m, now, exposure_stable, reliable), *result
+
+    def _measured(self, emb, frame, face, now: float, quality: float | None = None):
+        """A amostra que pode ir para a galeria, com o ângulo e a qualidade deste quadro junto.
+
+        Só registro, para depois saber quais amostras são fracas: um erro aqui não impede a amostra de entrar.
+        """
+        info = info_of(emb) or SampleInfo()
+        try:
+            if quality is None:
+                quality = self.quality.face_quality(frame, face)
+            info = replace(info, quality=round(quality, 2))
+            if now >= self._angle_retry_at:
+                pitch, yaw = self.quality.angles(frame, face)
+                info = replace(info, yaw=round(float(yaw), 1), pitch=round(float(pitch), 1))
+        except Exception as e:  # noqa: BLE001 - a amostra entra sem essas medidas
+            self._angle_retry_at = now + ANGLE_RETRY
+            if (text := error_text('medir a amostra', e)) is not None:
+                log(text)
+        return with_info(emb, info)
 
     def _check_live(self, frame, face, track: Track) -> None:
         """Prova de vida do rosto bom: só o de verdade entra na média do aprendizado e na oferta de cadastro.
@@ -660,7 +682,7 @@ class Engine:
         return FaceView(face, name.split(' (')[0], 'acompanhado', m.sim, True, track.id,
                         identity.id if identity else None)
 
-    def _unknown_face(self, frame, face, emb, track: Track, m: Match, exposure_stable: bool,
+    def _unknown_face(self, frame, face, emb, track: Track, m: Match, now: float, exposure_stable: bool,
                       reliable: bool) -> FaceView:
         """Ninguém da galeria com certeza: parecido com alguém, pessoa nova (rosto bom) ou rosto ruim."""
         similar = m.name.split(' (')[0] if m.name and m.sim >= self.settings.threshold - LOOKALIKE_SLACK else ''
@@ -675,7 +697,8 @@ class Engine:
                             False, track.id, outcome=NOT_LIVE)
         # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
         # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
-        track.add_sample(emb, self.quality.face_quality(frame, face))  # ~15 ms, só de rosto desconhecido
+        quality = self.quality.face_quality(frame, face)  # ~15 ms, só de rosto desconhecido
+        track.add_sample(self._measured(emb, frame, face, now, quality), quality)
         score = self.quality.photo_score(frame, face, track.photo_score / PHOTO_IMPROVEMENT)[0] if exposure_stable else 0.0
         if score > track.photo_score:
             track.photo, track.photo_score = face_crop_jpeg(frame, face), score
@@ -708,20 +731,20 @@ class Engine:
             # de tempos em tempos: conta o reconhecimento e, se o rosto for bom, aprende
             track.learned_at = now
             self.gallery.count_recognition(identity)
-            self._learn(frame, face, track, identity, reliable)
+            self._learn(frame, face, track, identity, reliable, now)
 
         if exposure_stable:
             self._try_photo(identity, frame, face, m.name)
         return FaceView(face, m.name.split(' (')[0], identity.id, m.sim, True, track.id, identity.id)
 
-    def _learn(self, frame, face, track: Track, identity, reliable: bool) -> None:
+    def _learn(self, frame, face, track: Track, identity, reliable: bool, now: float) -> None:
         """Aprende com a média dos quadros BONS da trilha, só se o rosto atual passar no filtro.
 
         Reconhecer não basta para aprender: rosto pequeno, de lado, borrado, coberto ou com
         óculos escuros não entra na galeria (evita que uma amostra ruim fique lá para sempre). Foto ou
         tela também não: elas são reconhecidas, e aprendidas iriam mudando o cadastro.
         """
-        reason = self._learn_refusal(frame, face, track, identity, reliable)
+        reason = self._learn_refusal(frame, face, track, identity, reliable, now)
         if reason is None:
             self.stats['learned'] += 1
             track.passage.learn.append(f'aprendeu ({self._learn_note})')
@@ -729,7 +752,7 @@ class Engine:
             self.stats['learn_refused'][reason.split(' ')[0]] += 1
             track.passage.learn.append(f'não aprendeu: {reason}')
 
-    def _learn_refusal(self, frame, face, track: Track, identity, reliable: bool) -> str | None:
+    def _learn_refusal(self, frame, face, track: Track, identity, reliable: bool, now: float) -> str | None:
         """Tenta aprender; devolve o motivo da recusa (a primeira palavra agrupa no log) ou None."""
         if not reliable:
             return 'rosto_ruim (pequeno, de lado ou pouco nítido)'
@@ -749,6 +772,7 @@ class Engine:
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
+        mean = self._measured(with_info(mean, merge_info(track.good_embs)), frame, face, now)
         if not self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night):
             return 'outra_pessoa (parece mais outra pessoa cadastrada)'
         return None

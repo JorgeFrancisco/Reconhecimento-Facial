@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.33
+
+- **Cada amostra nova guarda de onde veio**: câmera, data, como entrou (cadastro, Juntar amostras ou aprendizado),
+  tamanho do rosto, ângulo, brilho e qualidade. Serve para saber quais amostras são fracas. Os dados ficam dentro da
+  própria amostra e vão junto quando ela é suspensa, restaurada ou passa para outra pessoa.
+- **Pessoas cadastradas** mostra, em `amostras_por_comodo`, quantas amostras vieram de cada câmera. As de antes desta
+  versão aparecem como "origem desconhecida".
+- O formato da galeria mudou, e a atual é convertida sozinha, com as mesmas amostras. A antiga fica guardada por 30 dias
+  em `/data/gallery.json.formato3`. **As versões até a 1.3.32 não abrem o formato novo**: para voltar, restaure um backup
+  do App feito antes desta atualização.
+
 ## 1.3.32
 
 - **Confirmar pessoas**: cada recusa agora sai no log com a semelhança, a prova de vida, o tamanho e a posição do rosto,

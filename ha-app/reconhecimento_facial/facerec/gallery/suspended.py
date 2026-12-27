@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from ..log import error_text, log
+from .sample import SampleInfo, with_info
 
 FROM_GALLERY, FROM_ENTRY = 'galeria', 'entrada'  # estava valendo; ou foi barrada antes de entrar
 
@@ -34,10 +35,11 @@ class SuspendedSample:
     evidence: list[str]
     measures: dict[str, float]
     sample: list[float] = field(repr=False)  # os números exatos, sem arredondar
+    info: dict | None = None  # de onde a amostra veio (ver sample.SampleInfo); não existia antes da 1.3.33
 
     @property
     def vector(self) -> np.ndarray:
-        return np.asarray(self.sample, np.float32)
+        return with_info(np.asarray(self.sample, np.float32), SampleInfo(**self.info) if self.info else None)
 
     @property
     def place(self) -> tuple[str, bool, str, str]:
@@ -85,7 +87,8 @@ class SuspendedStore:
     def save(self) -> bool:
         """Grava de uma vez, com a versão anterior ao lado. Devolve se gravou."""
         tmp = self.path.with_name(self.path.name + '.tmp')
-        data = json.dumps({'version': 1, 'suspended': [asdict(s) for s in self.samples], 'released': self.released,
+        suspended = [{k: v for k, v in asdict(s).items() if k != 'info' or v} for s in self.samples]
+        data = json.dumps({'version': 1, 'suspended': suspended, 'released': self.released,
                            'different': self.different})
         try:
             with open(tmp, 'w', encoding='utf-8') as f:
