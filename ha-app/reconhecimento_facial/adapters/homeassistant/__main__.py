@@ -302,6 +302,10 @@ class HomeAssistantApp:
                      pub.edit_status)
         self._button('restore_requested', 'Restaurar amostra suspensa', lambda: hub.restore_suspended(pub.restore_choice),
                      pub.restore_status)
+        self._button('different_requested', 'São pessoas diferentes', lambda: hub.set_different(pub.pair_choice, True),
+                     pub.pair_status)
+        self._button('undo_different_requested', 'Desfazer pessoas diferentes',
+                     lambda: hub.set_different(pub.pair_choice, False), pub.pair_status)
         self._button('photo_reset_requested', 'Trocar foto do ID', self._swap_photo, pub.photo_status)
         self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
         self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
@@ -476,6 +480,7 @@ class HomeAssistantApp:
         if suspects.version != self.last_suspects:  # retido no broker: só publica quando muda
             self.pub.suspects(suspects.count, suspects.report())
             self.pub.suspended(list(suspects.suspended_options()), suspects.suspended_report())
+            self.pub.pairs(list(suspects.pair_options()), suspects.pairs_report())
             self.last_suspects = suspects.version
 
     def publish_gallery(self) -> None:

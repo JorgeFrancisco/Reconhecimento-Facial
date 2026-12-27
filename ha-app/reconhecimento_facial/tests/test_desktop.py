@@ -225,6 +225,18 @@ class MainTest(DesktopTest):
         self.assertEqual([i.to_dict() for i in self.saved_gallery().identities], before)
         self.assertEqual(FakeCamera.opened, [])
 
+    def test_different_people_from_the_command_line(self):
+        ident = self.enroll()
+        with self.assertRaises(SystemExit):
+            self.main('--different', ident, ident)
+        gallery = self.saved_gallery()
+        other = gallery.enroll([random_person() for _ in range(3)], 'Bia')
+        gallery.save(force=True)
+        self.main('--different', ident, other.id)
+        self.assertEqual(self.saved_gallery().quarantine.different, [sorted([ident, other.id])])
+        self.main('--undo-different', ident, other.id)
+        self.assertEqual(self.saved_gallery().quarantine.different, [])
+
     def test_restore_from_the_command_line(self):
         ident = self.enroll()
         gallery = self.saved_gallery()

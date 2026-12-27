@@ -148,6 +148,7 @@ Outras opções (`app.py --help`): `--detect-source` (secundário de uma câmera
 `--source`), `--threshold`, `--margin`, `--learn-threshold`, `--threads` (valem por cima de
 `options.json`), `--det-size`, `--no-events`, `--rename ID NOME`, `--delete ID...`,
 `--suspects` (amostras suspeitas e suspensas), `--restore` (devolve uma suspensa),
+`--different ID ID` (confirma que dois IDs parecidos são pessoas diferentes), `--undo-different ID ID`,
 `--snapshot arquivo.png`.
 
 ---

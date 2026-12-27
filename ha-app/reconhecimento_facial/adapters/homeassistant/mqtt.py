@@ -37,6 +37,8 @@ IMAGES_DELAY = 5.0  # s depois de anunciar as câmeras (ou de o HA reiniciar) an
 FLUSH_DELAY = 1.0
 NO_SUSPENDED = 'Nenhuma amostra suspensa'
 RESTORE_HINT = 'Escolha a amostra suspensa e aperte Restaurar'
+NO_PAIR, CHOOSE_PAIR = 'Nenhum par parecido', 'Escolha um par'
+PAIR_HINT = 'Se os dois do par são pessoas diferentes, escolha o par e confirme'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
 PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
@@ -53,6 +55,7 @@ ROOM_SUFFIXES = (
 )
 SHARED_SUFFIXES = (
     '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
+    '_pares', '_par_escolha', '_par_diferentes', '_par_desfazer', '_par_resultado',
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
@@ -355,6 +358,11 @@ class Publisher:
         self.restore_choice = NO_SUSPENDED
         self.restore_requested = False  # botão "Restaurar amostra suspensa" apertado
         self._last_restore = ''
+        self.pair_options: list[str] = []  # lista "Par parecido"
+        self.pair_choice = NO_PAIR
+        self.different_requested = False  # botão "São pessoas diferentes" apertado
+        self.undo_different_requested = False  # botão "Desfazer pessoas diferentes" apertado
+        self._last_pair = ''
         self.rename_requested = False  # botão "Renomear ID" apertado
         self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
         self.photo_stop_requested = False  # botão "Parar Trocar foto" apertado
@@ -470,6 +478,23 @@ class Publisher:
             'icon': 'mdi:restore',
         }, 'sensor.reconhecimento_facial_restaurar_amostra_resultado')
         self._announce_suspended(cli)
+        self._shared(cli, 'sensor', '_pares', {
+            # cadastros tão parecidos que o App não suspende nada entre eles sem a confirmação do usuário
+            'name': 'Pares parecidos', 'state_topic': f'{b}/galeria/pares',
+            'json_attributes_topic': f'{b}/galeria/pares/atributos', 'unit_of_measurement': 'pares',
+            'icon': 'mdi:account-multiple',
+        }, 'sensor.reconhecimento_facial_pares_parecidos')
+        self._shared(cli, 'button', '_par_diferentes', {
+            'name': 'São pessoas diferentes', 'command_topic': f'{b}/editar/par/diferentes', 'icon': 'mdi:account-multiple-check',
+        }, 'button.reconhecimento_facial_sao_pessoas_diferentes')
+        self._shared(cli, 'button', '_par_desfazer', {
+            'name': 'Desfazer pessoas diferentes', 'command_topic': f'{b}/editar/par/desfazer', 'icon': 'mdi:undo',
+        }, 'button.reconhecimento_facial_desfazer_pessoas_diferentes')
+        self._shared(cli, 'sensor', '_par_resultado', {
+            'name': 'Pessoas diferentes - resultado', 'state_topic': f'{b}/editar/par/status',
+            'icon': 'mdi:account-multiple-check',
+        }, 'sensor.reconhecimento_facial_pessoas_diferentes_resultado')
+        self._announce_pairs(cli)
         self._announce_id_list(cli)
         self._shared(cli, 'text', '_editar_nome', {
             'name': 'Novo nome do ID', 'command_topic': f'{b}/editar/nome/set',
@@ -552,7 +577,8 @@ class Publisher:
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
                       'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
                       'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
-                      'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set'):
+                      'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set',
+                      'editar/par/escolha/set', 'editar/par/diferentes', 'editar/par/desfazer'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
@@ -569,6 +595,8 @@ class Publisher:
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
         cli.publish(f'{b}/editar/restaurar/escolha', self.restore_choice, retain=True)
         cli.publish(f'{b}/editar/restaurar/status', self._last_restore or RESTORE_HINT, retain=True)
+        cli.publish(f'{b}/editar/par/escolha', self.pair_choice, retain=True)
+        cli.publish(f'{b}/editar/par/status', self._last_pair or PAIR_HINT, retain=True)
         cli.publish(f'{b}/cadastro/pessoa_nova', 'ON' if self._new_person else 'OFF', retain=True)
         cli.publish(self.availability, 'online', retain=True)
         self.enroll_status(self._last_enroll_status or READY, force=True)
@@ -579,6 +607,13 @@ class Publisher:
             'state_topic': f'{self.base}/editar/restaurar/escolha', 'options': self.suspended_options or [NO_SUSPENDED],
             'icon': 'mdi:playlist-check',
         }, 'select.reconhecimento_facial_amostra_suspensa')
+
+    def _announce_pairs(self, cli) -> None:
+        self._shared(cli, 'select', '_par_escolha', {
+            'name': 'Par parecido', 'command_topic': f'{self.base}/editar/par/escolha/set',
+            'state_topic': f'{self.base}/editar/par/escolha', 'icon': 'mdi:account-multiple',
+            'options': [CHOOSE_PAIR, *self.pair_options] if self.pair_options else [NO_PAIR],
+        }, 'select.reconhecimento_facial_par_parecido')
 
     def _announce_id_list(self, cli) -> None:
         self._shared(cli, 'select', '_editar_id', {
@@ -652,6 +687,11 @@ class Publisher:
             self.restore_choice = text
         cli.publish(f'{self.base}/editar/restaurar/escolha', self.restore_choice, retain=True)
 
+    def _choose_pair(self, cli, text: str) -> None:
+        if text in self.pair_options:
+            self.pair_choice = text
+        cli.publish(f'{self.base}/editar/par/escolha', self.pair_choice, retain=True)
+
     def _set_photo_room(self, cli, text: str) -> None:
         self._choose_room(cli, text, 'photo_room', 'photo_swap_room', 'Trocar foto', 'trocar_foto')
 
@@ -687,6 +727,8 @@ class Publisher:
         'cadastro/iniciar': 'enroll_requested',
         'editar/renomear': 'rename_requested',
         'editar/restaurar': 'restore_requested',
+        'editar/par/diferentes': 'different_requested',
+        'editar/par/desfazer': 'undo_different_requested',
         'editar/trocar_foto': 'photo_reset_requested',
         'editar/trocar_foto/parar': 'photo_stop_requested',
         'editar/trocar_foto/cancelar': 'photo_cancel_requested',
@@ -701,6 +743,7 @@ class Publisher:
         'editar/id': _restore_id,
         'editar/nome/set': _set_edit_name,
         'editar/restaurar/escolha/set': _choose_suspended,
+        'editar/par/escolha/set': _choose_pair,
         'editar/trocar_foto/camera/set': _set_photo_room,
         'editar/trocar_foto/tempo/set': _set_photo_seconds,
         'editar/juntar/camera/set': _set_guided_room,
@@ -748,6 +791,21 @@ class Publisher:
     def restore_status(self, msg: str) -> None:
         self._last_restore = msg = msg[:STATE_MAX]
         self.cli.publish(f'{self.base}/editar/restaurar/status', msg, retain=True)
+
+    def pairs(self, options: list[str], report: dict) -> None:
+        """Pares parecidos. Nenhum vem escolhido: confirmar o par errado soltaria a trava dele."""
+        self.cli.publish(f'{self.base}/galeria/pares/atributos', json.dumps(report, ensure_ascii=False), retain=True)
+        self.cli.publish(f'{self.base}/galeria/pares', str(report['total']), retain=True)
+        if options != self.pair_options:
+            self.pair_options = options
+            self._announce_pairs(self.cli)
+        if self.pair_choice not in options:
+            self.pair_choice = CHOOSE_PAIR if options else NO_PAIR
+        self.cli.publish(f'{self.base}/editar/par/escolha', self.pair_choice, retain=True)
+
+    def pair_status(self, msg: str) -> None:
+        self._last_pair = msg = msg[:STATE_MAX]
+        self.cli.publish(f'{self.base}/editar/par/status', msg, retain=True)
 
     def id_list(self, options: list[str]) -> None:
         """Atualiza as opções da lista "ID para editar" quando a galeria muda."""

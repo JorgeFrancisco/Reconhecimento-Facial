@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.29
+
+- Novo botão **São pessoas diferentes**, para parentes muito parecidos. Entre dois cadastros que se parecem demais o App
+  só avisava, porque podiam ser a mesma pessoa com dois nomes. Escolha o par em **Par parecido** e confirme: a partir
+  daí, uma amostra de um no cadastro do outro também pode ser suspensa. As outras exigências continuam iguais.
+- **Desfazer pessoas diferentes** volta atrás. O que já estava suspenso continua suspenso, e pode ser restaurado.
+- Novo sensor **Pares parecidos**: quantos pares esperam a sua resposta, com a semelhança entre os dois.
+
 ## 1.3.28
 
 - **Proteção do cadastro contra amostras de outra pessoa.** Quando evidências fortes mostram que uma amostra é de

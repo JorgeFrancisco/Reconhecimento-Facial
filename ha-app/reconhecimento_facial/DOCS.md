@@ -218,7 +218,7 @@ evidências fortes ao mesmo tempo. O App não suspende, só avisa, quando:
 - um dos dois cadastros tem menos de 5 amostras sem suspeita, ou a outra pessoa é um visitante sem nome;
 - seria mais de um terço do cadastro (o lado errado pode ser o outro);
 - os dois cadastros se parecem demais: pode ser a mesma pessoa com dois nomes. **Isso inclui parentes muito
-  parecidos**, como irmãos: nesse caso confira o aviso e corrija à mão.
+  parecidos**, como irmãos, até você confirmar que são pessoas diferentes (veja abaixo).
 
 Na entrada, as amostras são comparadas com as que o cadastro já tinha. Se a maioria é de outra pessoa, todas as que
 chegaram ficam suspensas e o resultado diz isso.
@@ -226,6 +226,13 @@ chegaram ficam suspensas e o resultado diz isso.
 Para devolver, escolha em **Amostra suspensa para restaurar** (uma, ou todas de uma pessoa) e aperte **Restaurar
 amostra suspensa**. Ela volta ao lugar que tinha e não é mais suspensa. No computador: `--suspects` lista e
 `--restore CÓDIGO` devolve. A opção **Suspender amostras de outra pessoa** desliga a suspensão e mantém os avisos.
+
+**Parentes parecidos.** O sensor **Pares parecidos** conta os pares de cadastros em que essa última trava vale. Se os dois
+são pessoas diferentes, escolha o par em **Par parecido** e aperte **São pessoas diferentes**. Só a trava desse par sai:
+as outras exigências continuam. Não confirme se for a mesma pessoa com dois nomes, porque amostras certas poderiam ser
+suspensas. **Desfazer pessoas diferentes** volta atrás, mas não restaura o que já foi suspenso. A confirmação vale para os
+IDs, então continua se você trocar o nome. Sem nenhum par parecido, a lista fica vazia e não há nada a confirmar. No
+computador: `--different ID ID` e `--undo-different ID ID`.
 
 Limites: se as amostras erradas forem a maioria de um cadastro pequeno, o App pode achar que elas são as certas. Quem
 não está cadastrado não é reconhecido como "outra pessoa": gera só o aviso fraco. Não há imagem de cada amostra,

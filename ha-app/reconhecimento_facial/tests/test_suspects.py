@@ -26,9 +26,9 @@ from facerec.suspect_watch import SuspectWatch
 from .helpers import FakeDetector, FakeQuality, FakeRecognizer, random_person, unit, with_similarity
 
 
-def photos_of(person: np.ndarray, n: int) -> list[np.ndarray]:
+def photos_of(person: np.ndarray, n: int, closeness: float = 0.72) -> list[np.ndarray]:
     """Fotos diferentes da mesma pessoa: ~0,5 entre si, como as de verdade."""
-    return [with_similarity(person, 0.72) for _ in range(n)]
+    return [with_similarity(person, closeness) for _ in range(n)]
 
 
 class SuspectsTest(unittest.TestCase):
@@ -201,7 +201,7 @@ class WatchTest(SuspectsTest):
 
     def test_one_person_per_tick_and_only_when_something_changed(self):
         watch = self.contaminated()
-        for _ in range(5):
+        for _ in range(7):  # começa, 2 pessoas, 2 vezes a procura de pares parecidos, termina
             watch.tick()
         self.assertEqual((watch.count, watch.version), (2, 1))
         with mock.patch.object(suspect_watch.time, 'monotonic', return_value=watch._next_check + 1):
@@ -512,3 +512,102 @@ class SuspensionTest(SuspectsTest):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DifferentPeopleTest(SuspectsTest):
+    """Parentes parecidos: a trava da mesma pessoa só sai quando o usuário confirma o par."""
+
+    def setUp(self):
+        super().setUp()
+        self.gallery.protect = True
+        self.people['Ana'] = random_person()
+        self.people['Bia'] = with_similarity(self.people['Ana'], 0.36)  # irmãs: ~0,23 entre os cadastros
+        self.ana, self.bia, self.cleo = self.add('Ana', 12), self.add('Bia', 12), self.add('Cleo', 12)
+        for identity in (self.ana, self.bia):
+            identity.prototypes = self.shots(self.gallery.display_name(identity), 12)
+        self.wrong = self.shots('Bia', 2)
+        self.ana.prototypes += self.wrong
+        self.gallery.mark_dirty()
+        self.ids = (self.ana.id, self.bia.id)
+        self.watch = SuspectWatch(self.gallery)
+
+    def shots(self, name: str, n: int) -> list[np.ndarray]:
+        """Mais parecidas entre si que as de `photos_of`: o sorteio não pode decidir o resultado do teste."""
+        return photos_of(self.people[name], n, 0.8)
+
+    def held(self) -> int:
+        return len(self.gallery.quarantine.samples)
+
+    def test_only_warns_until_confirmed(self):
+        self.watch.check_now()
+        self.assertEqual((self.watch.count, self.held()), (2, 0))
+        self.assertTrue(all('Pessoas diferentes' in a['nao_suspensa'] for a in self.watch.alerts.values()))
+        self.assertEqual([(p['pessoas'], p['confirmado']) for p in self.watch.pairs_report()['pares']], [(['Ana', 'Bia'], False)])
+        self.assertIn('são pessoas diferentes', self.watch.set_different(self.ids, True))
+        self.watch.tick()  # confere de novo sem esperar o minuto
+        self.assertIsNotNone(self.watch._work)
+        self.watch.check_now()
+        self.assertEqual({s.code for s in self.gallery.quarantine.samples}, {fingerprint(e) for e in self.wrong})
+        self.assertTrue(all('você confirmou que Bia é outra pessoa' in s.evidence for s in self.gallery.quarantine.samples))
+        self.assertEqual((len(self.ana.prototypes), len(self.bia.prototypes), self.watch.count), (12, 12, 0))
+
+    def test_confirmation_is_only_for_that_pair(self):
+        self.watch.set_different((self.ana.id, self.cleo.id), True)
+        self.watch.check_now()
+        self.assertEqual(self.held(), 0)
+        self.assertEqual(self.gallery.different_from('Ana'), {'Cleo'})
+        self.assertEqual(self.gallery.different_from('Bia'), frozenset())
+
+    def test_clean_relatives_lose_nothing(self):
+        self.ana.prototypes = self.ana.prototypes[:12]
+        self.watch.set_different(self.ids, True)
+        self.watch.check_now()
+        self.assertEqual((self.held(), self.watch.count), (0, 0))
+
+    def test_other_limits_still_hold(self):
+        self.ana.prototypes = self.ana.prototypes[:5] + self.shots('Bia', 3)  # 3 de 8: mais de um terço
+        self.watch.set_different(self.ids, True)
+        self.watch.check_now()
+        self.assertEqual((self.held(), self.watch.count), (0, 3))
+        self.assertTrue(all('suspeitas demais' in a['nao_suspensa'] for a in self.watch.alerts.values()))
+
+    def test_batch_of_the_relative_is_blocked_after_confirming(self):
+        batch = self.shots('Bia', 6)
+        self.ana.prototypes = self.ana.prototypes[:12]
+        self.assertFalse(self.gallery.belongs_to_other(self.ana, batch[0]))
+        self.watch.set_different(self.ids, True)
+        self.assertTrue(self.gallery.belongs_to_other(self.ana, batch[0]))
+        self.gallery.enroll(batch, 'Ana')
+        self.assertEqual(len(self.ana.prototypes), 12)
+        self.assertGreaterEqual(self.held(), 6)  # as 6 e a média delas
+
+    def test_survives_restart_and_can_be_undone(self):
+        self.watch.set_different(self.ids, True)
+        again = self.open()
+        self.assertEqual(again.different_from('Bia'), {'Ana'})
+        watch = SuspectWatch(again)
+        again.protect = True
+        watch.check_now()
+        self.assertEqual(len(again.quarantine.samples), 2)
+        self.assertIn('continua suspenso', watch.set_different(self.ids, False))
+        self.assertEqual((again.quarantine.different, len(again.quarantine.samples)), ([], 2))
+        self.assertEqual(self.open().different_from('Ana'), frozenset())
+
+    def test_follows_the_ids_when_renamed_and_leaves_with_them(self):
+        self.watch.set_different(self.ids, True)
+        self.bia.name = 'Bianca'
+        self.assertEqual(self.gallery.different_from('Ana'), {'Bianca'})
+        self.gallery.delete([self.bia.id])
+        self.assertEqual(self.gallery.quarantine.different, [])
+        self.assertNotIn(self.bia.id, ''.join(p.read_text(encoding='utf-8') for p in self.dir.glob('suspended.json*')))
+
+    def test_full_disk_changes_nothing(self):
+        with mock.patch.object(SuspendedStore, 'save', return_value=False):
+            self.assertIn('Nada mudou', self.watch.set_different(self.ids, True))
+        self.assertEqual(self.gallery.quarantine.different, [])
+
+    def test_file_of_the_previous_version(self):
+        path = self.dir / 'suspended.json'
+        path.write_text('{"version": 1, "suspended": [], "released": {"FACE-00000000": ["a"]}}', encoding='utf-8')
+        store = SuspendedStore(path)
+        self.assertEqual((store.released, store.different), ({'FACE-00000000': ['a']}, []))

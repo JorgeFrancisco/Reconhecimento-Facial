@@ -13,13 +13,14 @@ As comparações usam a mediana, e não a melhor amostra: assim, várias erradas
 umas às outras enquanto forem minoria no cadastro.
 
 Suspender exige bem mais que avisar (`strong_evidence`): todas as condições ao mesmo tempo, medidas só contra
-amostras sem suspeita, e com travas para cadastro pequeno, suspeitas demais e a mesma pessoa com dois nomes.
+amostras sem suspeita, e com travas para cadastro pequeno, suspeitas demais e a mesma pessoa com dois nomes. Só esta
+última o usuário pode tirar, par a par, ao confirmar que são pessoas diferentes (irmãos, por exemplo).
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -266,10 +267,12 @@ class Strong:
     measures: dict[str, float] = field(default_factory=dict)
 
 
-def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.ndarray]) -> Strong:
+def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.ndarray],
+                    different: frozenset[str] = frozenset()) -> Strong:
     """A amostra é, com evidências fortes, de outra pessoa cadastrada?
 
-    `own`: as amostras do cadastro dela sem suspeita (e sem ela); `others`: as das outras pessoas com nome.
+    `own`: as amostras do cadastro dela sem suspeita (e sem ela); `others`: as das outras pessoas com nome;
+    `different`: as que o usuário confirmou serem pessoas diferentes desta.
     """
     if len(own) < STRONG_BASE:
         return Strong(f'cadastro com poucas amostras confiáveis ({len(own)}, mínimo {STRONG_BASE})')
@@ -287,30 +290,56 @@ def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.nd
             or alike < SUPPORT or votes < STRONG_VOTES):
         return Strong('evidências insuficientes para suspender')
     crossed = float(np.median(own @ others[who].T))
-    if crossed >= SAME_PERSON:
-        return Strong(f'os cadastros se parecem demais ({_n(crossed)}): podem ser a mesma pessoa com dois nomes')
+    if crossed >= SAME_PERSON and who not in different:
+        return Strong(f'os cadastros se parecem demais ({_n(crossed)}): podem ser a mesma pessoa com dois nomes. '
+                      'Se não são, confirme em Pessoas diferentes')
+    confirmed = (f'você confirmou que {who} é outra pessoa',) if crossed >= SAME_PERSON else ()
     return Strong('', who, (
         f'mediana de {_n(other_median)} com {who} e {_n(own_median)} com o próprio cadastro',
         f'as 3 mais parecidas: {_n(other_top)} com {who} e {_n(own_top)} com o próprio cadastro',
         f'parecida com {alike} de {len(theirs)} amostras de {who}',
-        f'{votes} das {NEIGHBOURS} mais parecidas da galeria são de {who}',
+        f'{votes} das {NEIGHBOURS} mais parecidas da galeria são de {who}', *confirmed,
     ), {'mediana_propria': round(own_median, 3), 'mediana_outra': round(other_median, 3),
         'melhores_proprias': round(own_top, 3), 'melhores_outra': round(other_top, 3), 'parecidas_outra': alike,
         'votos_outra': votes, 'entre_os_cadastros': round(crossed, 3)})
 
 
-def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[str, int]) -> dict[tuple, Strong]:
-    """Quais das suspeitas "parece outra pessoa" podem ser suspensas (`Suspicion.key` -> julgamento).
-
-    `suspended`: quantas amostras cada pessoa já tem suspensas. O cadastro nunca perde mais que MAX_SHARE:
-    passando disso, nenhuma é suspensa, porque o lado errado pode ser o outro.
-    """
+def _trusted(rows: list[Row], found: list[Suspicion]) -> dict[str, np.ndarray]:
+    """As amostras sem suspeita de cada pessoa com nome."""
     doubtful = {(s.identity_id, s.drawer, s.position) for s in found}
     trusted: dict[str, list[np.ndarray]] = {}
     for row in rows:
         if row.named and (row.identity_id, row.drawer, row.position) not in doubtful:
             trusted.setdefault(row.person, []).append(row.sample)
-    clean = {name: np.stack(samples) for name, samples in trusted.items()}
+    return {name: np.stack(samples) for name, samples in trusted.items()}
+
+
+@dataclass(frozen=True)
+class Pair:
+    """Dois cadastros tão parecidos que podem ser a mesma pessoa com dois nomes."""
+
+    ids: tuple[str, str]
+    similarity: float
+
+
+def alike_pairs(rows: list[Row], found: list[Suspicion]) -> Iterator[list[Pair]]:
+    """Os pares em que a trava da mesma pessoa vale, uma pessoa por vez."""
+    ids = {row.person: row.identity_id for row in reversed(rows)}
+    clean = [(name, samples) for name, samples in _trusted(rows, found).items() if len(samples) >= STRONG_BASE]
+    for n, (name, samples) in enumerate(clean):
+        crossed = [(other, float(np.median(samples @ theirs.T))) for other, theirs in clean[n + 1:]]
+        yield [Pair((ids[name], ids[other]), value) for other, value in crossed if value >= SAME_PERSON]
+
+
+def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[str, int],
+                     different: Callable[[str], frozenset[str]] = lambda name: frozenset()) -> dict[tuple, Strong]:
+    """Quais das suspeitas "parece outra pessoa" podem ser suspensas (`Suspicion.key` -> julgamento).
+
+    `suspended`: quantas amostras cada pessoa já tem suspensas. O cadastro nunca perde mais que MAX_SHARE:
+    passando disso, nenhuma é suspensa, porque o lado errado pode ser o outro. `different`: nome -> pessoas que o
+    usuário confirmou serem outras.
+    """
+    clean = _trusted(rows, found)
     samples = {(r.identity_id, r.drawer, r.position): r for r in rows}
     plan: dict[tuple, Strong] = {}
     for person in {s.person for s in found}:
@@ -327,11 +356,13 @@ def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[st
             elif len(mine) + out > total * MAX_SHARE:
                 plan[s.key] = Strong(f'suspeitas demais ({len(mine) + out} de {total}): o lado errado pode ser o outro')
             else:
-                plan[s.key] = strong_evidence(row.sample, clean.get(person, np.empty((0, len(row.sample)))), others)
+                plan[s.key] = strong_evidence(row.sample, clean.get(person, np.empty((0, len(row.sample)))), others,
+                                              different(person))
     return plan
 
 
-def screen_entry(new: list[np.ndarray], own: list[np.ndarray], others: dict[str, list[np.ndarray]]) -> list[Strong]:
+def screen_entry(new: list[np.ndarray], own: list[np.ndarray], others: dict[str, list[np.ndarray]],
+                 different: frozenset[str] = frozenset()) -> list[Strong]:
     """Julga cada amostra que vai entrar num cadastro, contra o que ele tinha ANTES: assim, muitas erradas de
     uma vez não se defendem, nem tiram o lugar das boas. Se a maioria é da mesma outra pessoa, são todas:
     chegam juntas, da mesma captura.
@@ -340,7 +371,7 @@ def screen_entry(new: list[np.ndarray], own: list[np.ndarray], others: dict[str,
         return []
     base = np.stack(own) if own else np.empty((0, len(new[0])))
     stacked = {name: np.stack(v) for name, v in others.items() if v}
-    result = [strong_evidence(e, base, stacked) for e in new]
+    result = [strong_evidence(e, base, stacked, different) for e in new]
     strong = [r for r in result if not r.refusal]
     for who in {r.resembles for r in strong}:
         same = [r for r in strong if r.resembles == who]

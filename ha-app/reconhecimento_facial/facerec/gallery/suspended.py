@@ -56,6 +56,7 @@ class SuspendedStore:
         self.backup = path.with_name(path.name + '.bak')
         self.samples: list[SuspendedSample] = []
         self.released: dict[str, list[str]] = {}  # ID -> amostras que o usuário restaurou: nunca mais suspensas
+        self.different: list[list[str]] = []  # pares de IDs que o usuário confirmou serem pessoas diferentes
         for source in (path, self.backup):
             if source.exists() and self._load(source):
                 break
@@ -66,6 +67,9 @@ class SuspendedStore:
             samples = [SuspendedSample(**d) for d in raw['suspended']]
             if any(not np.isfinite(s.vector).all() or s.vector.ndim != 1 for s in samples):
                 raise ValueError('amostra inválida')
+            different = [sorted(str(i) for i in pair) for pair in raw.get('different', [])]  # não existia na 1.3.28
+            if any(len(pair) != 2 for pair in different):
+                raise ValueError('par inválido')
             released = {str(k): [str(c) for c in v] for k, v in raw['released'].items()}
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             aside = source.with_name(source.name + '.ilegivel')
@@ -75,13 +79,14 @@ class SuspendedStore:
             except OSError:
                 pass
             return False
-        self.samples, self.released = samples, released
+        self.samples, self.released, self.different = samples, released, different
         return True
 
     def save(self) -> bool:
         """Grava de uma vez, com a versão anterior ao lado. Devolve se gravou."""
         tmp = self.path.with_name(self.path.name + '.tmp')
-        data = json.dumps({'version': 1, 'suspended': [asdict(s) for s in self.samples], 'released': self.released})
+        data = json.dumps({'version': 1, 'suspended': [asdict(s) for s in self.samples], 'released': self.released,
+                           'different': self.different})
         try:
             with open(tmp, 'w', encoding='utf-8') as f:
                 f.write(data)
@@ -104,10 +109,12 @@ class SuspendedStore:
         return max((s.batch for s in self.samples), default=0) + 1
 
     def forget(self, identity_id: str) -> None:
-        """O ID foi apagado: as suspensas dele também saem, inclusive da cópia anterior."""
-        if not self.of(identity_id) and identity_id not in self.released:
+        """O ID foi apagado: as suspensas e as confirmações dele também saem, inclusive da cópia anterior."""
+        if (not self.of(identity_id) and identity_id not in self.released
+                and all(identity_id not in pair for pair in self.different)):
             return
         self.samples = [s for s in self.samples if s.identity_id != identity_id]
         self.released.pop(identity_id, None)
+        self.different = [pair for pair in self.different if identity_id not in pair]
         self.save()
         self.save()  # a segunda gravação tira os dados também do .bak

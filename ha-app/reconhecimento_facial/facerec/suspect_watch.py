@@ -16,8 +16,8 @@ from collections.abc import Iterator
 
 from .gallery import Gallery
 from .gallery.suspects import (
-    DARK, ENTRY, NORMAL, OTHER_PERSON, Row, Strong, Suspicion, entry_evidence, fingerprint, inspect, plan_suspensions,
-    snapshot,
+    DARK, ENTRY, NORMAL, OTHER_PERSON, Pair, Row, Strong, Suspicion, alike_pairs, entry_evidence, fingerprint, inspect,
+    plan_suspensions, snapshot,
 )
 from .gallery.suspended import FROM_GALLERY, SuspendedSample
 from .log import error_text, log
@@ -45,6 +45,8 @@ class SuspectWatch:
         self._seen: list[tuple] | None = None  # amostras da última conferência
         self._work: Iterator[list[Suspicion]] | None = None
         self._found: list[Suspicion] = []
+        self._pairs: list[Pair] = []  # cadastros parecidos demais, na última conferência
+        self._new_pairs: list[Pair] = []  # ... e na que está em andamento
         self._spent = 0.0
         self._next_check = 0.0
         self._load()
@@ -82,7 +84,14 @@ class SuspectWatch:
         if seen == self._seen:
             return
         self._rows, self._seen, self._found, self._spent = rows, seen, [], 0.0
-        self._work = inspect(rows)
+        self._new_pairs = []
+        self._work = self._inspection(rows)
+
+    def _inspection(self, rows: list[Row]) -> Iterator[list[Suspicion]]:
+        yield from inspect(rows)
+        for pairs in alike_pairs(rows, self._found):
+            self._new_pairs += pairs
+            yield []
 
     def _step(self) -> None:
         assert self._work is not None
@@ -100,6 +109,7 @@ class SuspectWatch:
         now, before = time.time(), self.alerts
         people = {r.identity_id: r.person for r in self._rows}
         self._found = [s for s in self._found if s.sample not in self.gallery.quarantine.released.get(s.identity_id, [])]
+        self._pairs = self._new_pairs
         plan = self._suspend()
         current = self._current(now, plan)
         for key, alert in before.items():
@@ -127,7 +137,7 @@ class SuspectWatch:
         if not self.gallery.protect:
             return {}
         out = Counter(s.person for s in self.gallery.quarantine.samples if s.origin == FROM_GALLERY)
-        plan = plan_suspensions(self._rows, self._found, out)
+        plan = plan_suspensions(self._rows, self._found, out, self.gallery.different_from)
         rows = {(r.identity_id, r.drawer, r.position): r for r in self._rows}
         wanted = [(s.identity_id, s.drawer == DARK, rows[s.identity_id, s.drawer, s.position].sample, plan[s.key])
                   for s in self._found if s.key in plan and not plan[s.key].refusal]
@@ -181,6 +191,51 @@ class SuspectWatch:
                 people.setdefault(f'{self.gallery.display_name(identity)} ({s.identity_id})', []).append(s)
         every = {f'Todas de {who}': samples for who, samples in people.items() if len(samples) > 1}
         return every | {s.label: [s] for samples in people.values() for s in samples}
+
+    # -------------------------------------------- pessoas diferentes ---
+    def _similar(self) -> list[tuple[tuple[str, str], float | None, bool]]:
+        """Pares parecidos demais e pares já confirmados: (IDs, semelhança, confirmado?). Os sem resposta primeiro."""
+        known = {(pair[0], pair[1]) for pair in self.gallery.quarantine.different}
+        found = {(min(p.ids), max(p.ids)): p.similarity for p in self._pairs}
+        pairs = [(ids, found.get(ids), ids in known) for ids in dict.fromkeys([*found, *sorted(known)])]
+        alive = [p for p in pairs if len({self._who(i, False) for i in p[0]} - {None}) == 2]
+        return sorted(alive, key=lambda p: (p[2], -(p[1] or 0)))
+
+    def _who(self, identity_id: str, with_id: bool = True) -> str | None:
+        identity = self.gallery.get(identity_id)
+        if identity is None:
+            return None
+        return self.gallery.display_name(identity) + (f' ({identity.id})' if with_id else '')
+
+    def pair_options(self) -> dict[str, tuple[tuple[str, str], bool]]:
+        """As escolhas da lista de pares: texto -> (IDs, já confirmado?)."""
+        return {f'{self._who(ids[0])} e {self._who(ids[1])}{": diferentes" if known else ""}': (ids, known)
+                for ids, _, known in self._similar()}
+
+    def pairs_report(self) -> dict:
+        """Os pares parecidos, para o HA. O total conta só os que esperam resposta."""
+        shown = [{'pessoas': [self._who(i, False) for i in ids], 'ids': list(ids), 'confirmado': known,
+                  **({'semelhanca': round(value, 2)} if value is not None else {})}
+                 for ids, value, known in self._similar()]
+        waiting = sum(not p['confirmado'] for p in shown)
+        return self._fit({'pares': shown, 'total': waiting}, shown)
+
+    def set_different(self, ids: tuple[str, str], different: bool) -> str:
+        """O usuário respondeu se os dois são pessoas diferentes. Devolve a mensagem para ele."""
+        first, second = (self._who(i, False) for i in ids)
+        if not self.gallery.set_different(ids, different):
+            return 'Não deu para gravar (disco cheio?). Nada mudou'
+        self._seen = self._work = None  # confere de novo já, com a resposta
+        self._next_check = 0.0
+        self.version += 1
+        if not different:
+            text = f'Confirmação desfeita entre {first} e {second}. O que já está suspenso continua suspenso'
+        elif self.gallery.protect:
+            text = f'Confirmado: {first} e {second} são pessoas diferentes. Amostra de um no cadastro do outro pode ser suspensa'
+        else:
+            text = f'Confirmado: {first} e {second} são pessoas diferentes. A suspensão está desligada, então o App só avisa'
+        log(f'{text} ({ids[0]} e {ids[1]})')
+        return text
 
     def _current(self, now: float, plan: dict[tuple, Strong]) -> dict[str, dict]:
         """Os alertas desta conferência; os que já existiam mantêm a data, os novos vão para o log."""
@@ -289,6 +344,10 @@ class SuspectWatch:
                          f'{time.strftime("%d/%m/%Y %H:%M", time.localtime(a["desde"]))}')
             lines += [f'  - {e}' for e in a['evidencias'] + [a[k] for k in ('atencao', 'nao_suspensa') if k in a]]
             lines += [f'  amostra {s["amostra"]}: a {s["posicao"]}ª de {s["gaveta"]}' for s in a['amostras']]
+        for ids, value, known in self._similar():
+            like = f', semelhança {value:.2f}'.replace('.', ',') if value is not None else ''
+            lines.append(f'\nPAR PARECIDO {self._who(ids[0])} e {self._who(ids[1])}{like}: '
+                         + ('confirmado como pessoas diferentes' if known else 'a mesma pessoa com dois nomes, ou parentes?'))
         for r in self.gallery.quarantine.samples:
             lines += [f'\nSUSPENSA {r.label}, {r.identity_id}, desde '
                       f'{time.strftime("%d/%m/%Y %H:%M", time.localtime(r.since))}'] + [f'  - {e}' for e in r.evidence]

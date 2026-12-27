@@ -182,6 +182,16 @@ class Hub:
             return 'Não deu para gravar a restauração (disco cheio?). As amostras continuam suspensas e guardadas'
         return self.suspects.note_restored(done)
 
+    def set_different(self, choice: str, different: bool) -> str:
+        """Botões "São pessoas diferentes" e "Desfazer pessoas diferentes": o par escolhido na lista."""
+        found = self.suspects.pair_options().get(choice)
+        if found is None:
+            return 'Escolha um par na lista antes'
+        ids, known = found
+        if known == different:
+            return 'Esse par já está confirmado' if known else 'Esse par não está confirmado: não há o que desfazer'
+        return self.suspects.set_different(ids, different)
+
     def swap_photo(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
         """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
         identity = self.gallery.get(identity_id) if identity_id else None

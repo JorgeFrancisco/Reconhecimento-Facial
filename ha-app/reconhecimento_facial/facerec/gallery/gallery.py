@@ -406,7 +406,25 @@ class Gallery:
             return [Strong('proteção desligada')] * len(embs)
         name = self.display_name(identity)
         own = [e for i in self.identities if self.display_name(i) == name for e in i.all_prototypes]
-        return screen_entry(embs, own, self._named_others(identity))
+        return screen_entry(embs, own, self._named_others(identity), self.different_from(name))
+
+    def different_from(self, name: str) -> frozenset[str]:
+        """Nomes que o usuário confirmou serem de outra pessoa, mesmo com o rosto muito parecido."""
+        found = set()
+        for pair in self.quarantine.different:
+            names = [self.display_name(i) for i in map(self.get, pair) if i is not None]
+            if len(names) == 2 and name in names:
+                found.add(names[1] if names[0] == name else names[0])
+        return frozenset(found - {name})
+
+    def set_different(self, ids: tuple[str, str], different: bool) -> bool:
+        """Guarda (ou desfaz) a confirmação de que os dois IDs são pessoas diferentes. Devolve se gravou."""
+        before, pair = self.quarantine.different, sorted(ids)
+        self.quarantine.different = [p for p in before if p != pair] + ([pair] if different else [])
+        if self.quarantine.save():
+            return True
+        self.quarantine.different = before
+        return False
 
     def belongs_to_other(self, identity: Identity, emb: np.ndarray) -> bool:
         """A amostra é, com evidências fortes, de outra pessoa cadastrada (não é aprendida)."""

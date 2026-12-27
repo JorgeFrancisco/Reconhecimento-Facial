@@ -72,6 +72,26 @@ class SuspectsSensorTest(base.AppTest):
         app.handle_commands()
         self.assertIn('Escolha uma amostra', app.pub._last_restore)
 
+    def test_similar_pair_is_confirmed_and_undone_from_the_panel(self):
+        app, pub, person = self.app, self.app.pub, random_person()
+        for name, who in (('Cleo', person), ('Bia', with_similarity(person, 0.48))):
+            app.gallery.enroll([with_similarity(who, 0.72) for _ in range(12)], name)
+        app.hub.suspects.check_now()
+        app.publish_suspects()
+        label = pub.pair_options[0]
+        self.assertEqual((len(pub.pair_options), pub.pair_choice), (1, mqtt_module.CHOOSE_PAIR))
+        pub.different_requested = True  # apertado sem escolher o par: nada muda
+        app.handle_commands()
+        self.assertEqual((pub._last_pair, app.gallery.quarantine.different), ('Escolha um par na lista antes', []))
+        for suffix, button, confirmed in (('', 'diferentes', 1), (': diferentes', 'desfazer', 0)):
+            pub._handle_message(self.client, message(f'{pub.base}/editar/par/escolha/set', label + suffix))
+            pub._handle_message(self.client, message(f'{pub.base}/editar/par/{button}', ''))
+            app.handle_commands()
+            app.publish_suspects()
+            self.assertEqual(len(app.gallery.quarantine.different), confirmed)
+            self.assertEqual(pub.pair_choice, mqtt_module.CHOOSE_PAIR)
+        self.assertIn('desfeita', pub._last_pair)
+
 
 class CommandsTest(base.AppTest):
     def setUp(self):

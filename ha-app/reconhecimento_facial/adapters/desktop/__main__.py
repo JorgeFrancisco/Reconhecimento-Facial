@@ -113,6 +113,8 @@ def parse_args() -> argparse.Namespace:
                     'motivo, e sai (não altera a galeria)')
     ap.add_argument('--restore', metavar='AMOSTRA', help='devolve ao cadastro uma amostra suspensa (o código que aparece em '
                     '--suspects) e sai')
+    ap.add_argument('--different', nargs=2, metavar='ID', help='confirma que dois IDs parecidos são pessoas diferentes e sai')
+    ap.add_argument('--undo-different', nargs=2, metavar='ID', help='desfaz a confirmação de --different e sai')
     ap.add_argument('--delete', nargs='+', metavar='ID', help='apaga IDs (amostras e foto) e sai')
     ap.add_argument('--snapshot', type=Path, help='processa alguns quadros, salva a imagem da janela e sai (teste)')
     return ap.parse_args()
@@ -151,6 +153,26 @@ def load_detectors(settings: Settings, source: Source, cache: dict) -> tuple:
     return cache[key], cache.get('refiner') if source.detect_source else None
 
 
+def samples_command(args: argparse.Namespace, gallery: Gallery) -> bool:
+    """Opções que só consultam ou corrigem as amostras e saem. Devolve se era uma delas."""
+    if args.restore:
+        done = gallery.restore_suspended([s for s in gallery.quarantine.samples if s.code == args.restore])
+        print(SuspectWatch(gallery).note_restored(done) if done else f'Amostra {args.restore} não restaurada: não está suspensa, ou o disco está cheio')
+        return True
+    if args.different or args.undo_different:
+        pair = [gallery.get(i) for i in args.different or args.undo_different]
+        if None in pair or pair[0] is pair[1] or not all(gallery.has_name(i) for i in pair):
+            raise SystemExit('Informe dois IDs diferentes, os dois com nome')
+        print(SuspectWatch(gallery).set_different((pair[0].id, pair[1].id), bool(args.different)))
+        return True
+    if args.suspects:
+        watch = SuspectWatch(gallery)
+        watch.check_now()
+        print(watch.text())
+        return True
+    return False
+
+
 def main() -> None:
     args = parse_args()
     source = find_source(args.data, args.source or last_source(args.data) or '0')
@@ -168,14 +190,7 @@ def main() -> None:
         gallery = Gallery(store, PhotoStore(args.data / 'photos'), settings.fixed_names)
     except GalleryRefused as e:
         raise SystemExit(f'Programa parado: {e}. Nada foi alterado na galeria') from None
-    if args.restore:
-        done = gallery.restore_suspended([s for s in gallery.quarantine.samples if s.code == args.restore])
-        print(SuspectWatch(gallery).note_restored(done) if done else f'Amostra {args.restore} não restaurada: não está suspensa, ou o disco está cheio')
-        return
-    if args.suspects:
-        watch = SuspectWatch(gallery)
-        watch.check_now()
-        print(watch.text())
+    if samples_command(args, gallery):
         return
     cache: dict = {}
     detector, refiner = load_detectors(settings, source, cache)
