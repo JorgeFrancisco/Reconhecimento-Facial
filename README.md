@@ -124,7 +124,7 @@ Teclas:
 | `1` | Rosto principal ampliado (`--face`) |
 | `2` | Malha facial; desligada, nem é calculada (`--mesh`) |
 | `b` | Aviso de rosto coberto (máscara, mão na boca), só informação; custa ~20 ms por análise e confunde rosto de lado com coberto (`--covered`) |
-| `m` | Modo de desenho da malha |
+| `m` | Modo de desenho da malha (com ela ligada, tecla `2`) |
 | `r` | Ritmo: modo HA ou notebook |
 | `c` | Escolhe a câmera |
 | `n` | Dá nome: cadastra a pessoa nova (quando o painel mostra a oferta) ou renomeia o rosto reconhecido (Enter salva, Esc cancela) |

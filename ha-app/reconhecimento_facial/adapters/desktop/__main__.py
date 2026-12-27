@@ -520,6 +520,8 @@ class DesktopApp:
             self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
         elif key == 'r':
             self.mode_picker = True
+        elif key == 'm' and not self.show_mesh:  # sem a malha na tela, a tecla parecia quebrada
+            self.say('A tecla m muda o desenho da malha: ligue a malha com a tecla 2')
         elif key == 'm':
             self.mesh_mode = (self.mesh_mode + 1) % len(overlay.MESH_MODES)
         if key == 'b':

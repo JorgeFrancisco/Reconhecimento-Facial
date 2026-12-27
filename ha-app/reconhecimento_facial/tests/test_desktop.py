@@ -360,9 +360,18 @@ class KeysTest(DesktopTest):
                 self.type(app, key)
                 self.assertFalse(getattr(app, attr))
         self.assertEqual(app.message, 'Rosto coberto: desligado')
+
+    def test_mesh_mode_key_needs_the_mesh(self):
+        app = self.app()
+        self.type(app, 'm')
+        self.assertEqual(app.mesh_mode, 0)
+        self.assertIn('ligue a malha com a tecla 2', app.message)
+        self.type(app, '2')
+        modes = []
         for _ in overlay.MESH_MODES:
             self.type(app, 'm')
-        self.assertEqual(app.mesh_mode, 0)  # deu a volta
+            modes.append(app.mesh_mode)
+        self.assertEqual(modes, [1, 2, 0])  # deu a volta
 
     def test_each_extra_model_has_its_key(self):
         app = self.app('--age')

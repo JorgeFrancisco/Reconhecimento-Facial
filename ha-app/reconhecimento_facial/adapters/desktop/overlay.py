@@ -14,7 +14,7 @@ MESH_MODES = ('full', 'partial', 'points')
 
 # (tecla, rótulo, chave do estado ligado/desligado ou None para ação)
 BASE_KEYS = [('v', 'vídeo', 'video'), ('1', 'rosto', 'face'), ('2', 'malha', 'mesh')]
-ACTION_KEYS = [('m', 'modo', None), ('n', 'nome', None), ('q', 'sair', None)]
+ACTION_KEYS = [('m', 'malha: modo', None), ('n', 'nome', None), ('q', 'sair', None)]
 
 
 def title(img, text):
