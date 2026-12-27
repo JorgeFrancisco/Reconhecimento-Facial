@@ -126,7 +126,7 @@ def load_settings(args, source: Source) -> Settings:
         if value is not None:
             setattr(settings, name, value)
     settings.detector_size = args.det_size or (320 if source.is_webcam else settings.detector_size)
-    settings.confirm_people = args.confirm
+    settings.confirm_people = settings.confirm_age = args.confirm
     settings.cameras = [camera_config(source)]
     return settings
 

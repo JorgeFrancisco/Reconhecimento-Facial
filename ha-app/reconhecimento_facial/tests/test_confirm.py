@@ -82,9 +82,10 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(self.play(1, self.ana), [])  # quatro quadros
         self.assertEqual(len(self.play(1, self.ana)), 1)
 
-    def test_off_by_default_and_not_an_option_of_the_app(self):
+    def test_off_by_default_and_an_option_of_the_app(self):
         self.assertFalse(Settings().confirm_people)
-        self.assertFalse({'confirm_people', 'confirm_threshold'} & OPTION_KEYS)
+        self.assertIn('confirm_people', OPTION_KEYS)
+        self.assertTrue(Settings.from_options({'confirm_people': True}).confirm_people)
         self.settings.confirm_people = False
         self.assertEqual(self.play(5, self.ana), [])
         self.assertEqual(self.engine.confirmer.refused, {})
@@ -148,7 +149,48 @@ class ConfirmTest(unittest.TestCase):
 
     def test_child_is_told_not_refused(self):
         self.quality.child = True
+        self.assertFalse(self.play(4, self.ana)[0].child)  # no HA, o modelo de idade (83 MB) nem é carregado
+        self.play(confirm.REARM + 1)
+        self.settings.confirm_age = True
         self.assertTrue(self.play(4, self.ana)[0].child)
+
+    def names(self):
+        return [c.name for c in self.engine.confirmer.current(self.now)]
+
+    def test_confirmed_while_in_view_and_shortly_after(self):
+        self.play(1, self.ana)
+        self.assertEqual(self.names(), [])
+        self.play(30, self.ana)
+        self.assertEqual(self.names(), ['Ana'])
+        self.play(confirm.REARM - 1)
+        self.assertEqual(self.names(), ['Ana'])
+        self.play(2)
+        self.assertEqual(self.names(), [])
+        self.assertEqual(self.engine.confirmer.last.name, 'Ana')
+
+    def test_photo_in_the_place_of_the_person_ends_the_confirmation(self):
+        self.play(4, self.ana)
+        self.quality.alive = 0.0
+        self.play(3, self.ana)  # a foto dela: a próxima conferência já recusa
+        self.assertEqual(self.names(), [])
+        self.assertIn('Ana', self.engine.presence.seen)  # a presença não muda
+        self.assertEqual(self.play(5, self.ana), [])
+        self.quality.alive = 0.95
+        self.assertEqual(len(self.play(4, self.ana)), 1)
+
+    def test_frame_where_the_liveness_does_not_count_keeps_the_confirmation(self):
+        self.play(4, self.ana)
+        self.quality.alive = 0.0
+        self.play(3, self.ana, face=FakeFace(100, 100, 50))  # longe
+        self.assertEqual(self.names(), ['Ana'])
+        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('falhou')):
+            self.play(3, self.ana)
+        self.assertEqual(self.names(), ['Ana'])
+
+    def test_someone_else_in_the_place_does_not_keep_the_confirmation(self):
+        self.play(4, self.ana)
+        self.play(confirm.REARM + 3, self.stranger)
+        self.assertEqual(self.names(), [])
 
     def test_a_bad_frame_restarts_the_sequence(self):
         self.play(1, self.ana)

@@ -30,6 +30,7 @@ OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
     'threads',
     'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
+    'confirm_people',
 }
 
 
@@ -129,8 +130,9 @@ class Settings:
     recheck_interval: float = 2.0
     # todos na imagem já reconhecidos e nada se mexendo: s entre detecções; 0 = sem ritmo calmo
     steady_interval: float = 1.0
-    # pessoa confirmada (ver confirm.py): ainda sem opção no App do HA
+    # pessoa confirmada (ver confirm.py); no App do HA, a opção vem ligada
     confirm_people: bool = False
+    confirm_age: bool = False  # diz se parece criança (modelo de 83 MB, só no programa do computador)
     confirm_threshold: float = 0.6  # semelhança mínima em cada quadro; a da presença é `threshold`
     export_gallery: bool = False
     delete_ids: list[str] = field(default_factory=list)

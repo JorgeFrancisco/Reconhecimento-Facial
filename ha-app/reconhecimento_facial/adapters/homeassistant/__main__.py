@@ -26,12 +26,13 @@ from . import storage
 
 os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
 
+from facerec.confirm import Confirmation  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
-from facerec.presence import NEW_PERSON, PresenceState  # noqa: E402
+from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
@@ -158,6 +159,7 @@ class HomeAssistantApp:
             for room in self.rooms:  # um quadro de cada câmera por volta
                 self.guarded(f'análise {room.camera.of_room}', self.process_room, room)
                 self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
+                self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
             self.guarded('cadastro', self.tick_commands)
             self.guarded('oferta de cadastro', self.publish_enrollment)
             for room in self.rooms:
@@ -191,6 +193,31 @@ class HomeAssistantApp:
     def publish_passages(room: RoomRuntime) -> None:
         for passage in room.engine.take_passages():
             room.entities.passage(passage)
+
+    def publish_confirmed(self, room: RoomRuntime) -> None:
+        """Quem está confirmado no cômodo, com a confiança. Sem ver o cômodo, ninguém está."""
+        confirmer = room.engine.confirmer
+        confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
+        people: list[dict] = []
+        if not room.on or not self.settings.confirm_people:
+            text = 'Desligado'
+        elif room.error:
+            text = ANALYSIS_ERROR
+        elif not room.connected:
+            text = 'Sem câmera'
+        else:
+            people = [p for p in map(self._confirmation, confirmer.current(time.time())) if p is not None]
+            text = join_names([p['nome'] for p in people])
+        room.entities.confirmed(text, people, self._confirmation(confirmer.last))
+
+    def _confirmation(self, found: Confirmation | None) -> dict | None:
+        """Os dados de uma confirmação para o HA (None: sem confirmação, ou o ID foi apagado)."""
+        identity = self.gallery.get(found.identity_id) if found is not None else None
+        if found is None or identity is None:
+            return None
+        return {'nome': self.gallery.display_name(identity), 'confianca': round(100 * found.sim),
+                'rosto_de_verdade': round(100 * found.live),
+                'quando': time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(found.at))}
 
     def tick_commands(self) -> None:
         """Andamento da oferta de cadastro, do Juntar amostras e do Trocar foto."""

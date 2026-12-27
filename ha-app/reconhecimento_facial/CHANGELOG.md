@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.20
+
+- Sensores novos em cada cômodo: **Pessoa confirmada** e **Confiança da pessoa confirmada**. As regras são mais
+  rigorosas que as do **Quem está**, que não muda. A pessoa precisa estar de frente em 5 quadros bons seguidos,
+  com semelhança de 0,60 ou mais e prova de vida.
+- A confiança é a menor semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. Os atributos
+  trazem a prova de vida, o horário e a última confirmação desde que o App abriu.
+- A pessoa continua confirmada enquanto o App a reconhecer, e por até 10 s depois. Uma foto ou tela no lugar
+  dela derruba a confirmação. No infravermelho ninguém é confirmado.
+- Opção **Pessoa confirmada** no App, ligada por padrão, para desligar isso e economizar processamento.
+
 ## 1.3.19
 
 - Galeria conferida ao abrir. Uma amostra estragada no arquivo podia impedir o reconhecimento de todos, trocar

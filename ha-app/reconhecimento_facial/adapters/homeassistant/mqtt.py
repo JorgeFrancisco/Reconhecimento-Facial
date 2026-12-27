@@ -47,6 +47,7 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 # entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
+    '_confirmada', '_confianca',
 )
 SHARED_SUFFIXES = (
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
@@ -135,6 +136,7 @@ class Room:
         self._last_countdown = '—'
         self._last_state: tuple | None = None
         self._last_light: str | None = None
+        self._last_confirmed: str | None = None
 
     def announce(self, cli) -> None:
         c, b, s = self.camera, self.base, self.slug
@@ -176,6 +178,18 @@ class Room:
             # Luz normal, Pouca luz ou Infravermelho: o histórico do HA guarda cada troca
             'name': f'Luz {c.in_room}', 'state_topic': f'{b}/luz', 'icon': 'mdi:theme-light-dark',
         })
+        # uma mensagem só (JSON) para os dois: o nome e a confiança mudam juntos
+        announce(cli, 'sensor', s, '_confirmada', self.device, f'sensor.pessoa_confirmada_{c.in_room.split()[0]}_{s}', {
+            'name': f'Pessoa confirmada {c.in_room}', 'state_topic': f'{b}/confirmada',
+            'value_template': '{{ value_json.texto }}', 'json_attributes_topic': f'{b}/confirmada',
+            'icon': 'mdi:account-check',
+        })
+        announce(cli, 'sensor', s, '_confianca', self.device,
+                 f'sensor.confianca_da_pessoa_confirmada_{c.in_room.split()[0]}_{s}', {
+            # menor semelhança dos quadros (0 a 100): não é porcentagem de certeza, por isso sem %
+            'name': f'Confiança da pessoa confirmada {c.in_room}', 'state_topic': f'{b}/confirmada',
+            'value_template': '{{ value_json.confianca }}', 'state_class': 'measurement', 'icon': 'mdi:gauge',
+        })
         announce(cli, 'switch', s, '_marcar', self.device, f'switch.marcar_rostos_no_video_{s}', {
             'name': f'Marcar rostos no vídeo {c.of_room}', 'command_topic': f'{b}/marcar/set',
             'state_topic': f'{b}/marcar/estado', 'icon': 'mdi:selection',
@@ -200,7 +214,7 @@ class Room:
         self.marks([], cli)  # nenhum quadrado até a próxima detecção
         self.photos_pending = True  # republica a lista após reconectar
         self._last_state = None  # republica o estado após reconectar
-        self._last_light = None
+        self._last_light = self._last_confirmed = None
 
     def on_message(self, cli, topic: str, text: str) -> bool:
         on = text.upper() == 'ON'
@@ -259,6 +273,16 @@ class Room:
         if mode != self._last_light:
             self._last_light = mode
             self.link.cli.publish(f'{self.base}/luz', mode, retain=True)
+
+    def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
+        """Pessoa confirmada no cômodo e a confiança (a menor, se houver mais de uma); só publica quando muda."""
+        payload = json.dumps({
+            'texto': text, 'confianca': min((p['confianca'] for p in people), default=None), 'pessoas': people,
+            'ultima': last,
+        }, ensure_ascii=False)
+        if payload != self._last_confirmed:
+            self._last_confirmed = payload
+            self.link.cli.publish(f'{self.base}/confirmada', payload, retain=True)
 
     def passage(self, passage: dict) -> None:
         """Uma passagem terminada (só texto e números): o histórico do HA guarda cada uma."""

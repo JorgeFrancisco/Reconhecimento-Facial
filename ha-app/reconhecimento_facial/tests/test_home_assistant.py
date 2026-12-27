@@ -14,6 +14,7 @@ from adapters.homeassistant import __main__ as app_module
 from adapters.homeassistant import motion, storage, supervisor
 from adapters.homeassistant import mqtt as mqtt_module
 from facerec.config import CameraConfig, Settings
+from facerec.confirm import REARM, Confirmation, _Visit
 from facerec.engine import FaceView
 from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
 
@@ -132,6 +133,69 @@ class CommandsTest(base.AppTest):
                 mock.patch.object(self.app.hub, 'suggested_name', return_value='Ana'):
             self.app.tick_commands()
         self.assertEqual((self.pub._last_guided, self.pub._last_photo, self.pub.enroll_name), ('juntando', 'trocando', 'Ana'))
+
+
+class ConfirmedTest(base.AppTest):
+    """Sensores da pessoa confirmada e da confiança."""
+
+    def setUp(self):
+        super().setUp()
+        self.room, self.ana = self.app.rooms[0], self.app.gallery.identities[0]
+        self.app.settings.confirm_people = True
+        self.room.open()
+        self.confirmer = self.room.engine.confirmer
+
+    def confirm(self, identity, sim, ago=0.0):
+        now = time.time() - ago
+        found = Confirmation(identity.id, 'nome antigo', 'Sala', now, sim, 0.98)
+        self.confirmer._confirmed[identity.id] = _Visit(found, now)
+        self.confirmer.last = found
+
+    def sent(self, connected=True):
+        self.client.publish.reset_mock()
+        self.room.entities._last_confirmed = None
+        with mock.patch.object(type(self.room), 'connected', connected):
+            self.app.publish_confirmed(self.room)
+        [call] = [c for c in self.client.publish.call_args_list if c.args[0].endswith('/confirmada')]
+        return json.loads(call.args[1])
+
+    def test_nobody_yet(self):
+        self.assertEqual(self.sent(), {'texto': 'Ninguém', 'confianca': None, 'pessoas': [], 'ultima': None})
+
+    def test_name_and_the_lowest_confidence(self):
+        bia = self.app.gallery.enroll([sample_of(random_person())], 'Bia')
+        self.confirm(self.ana, 0.853)
+        self.confirm(bia, 0.71)
+        sent = self.sent()
+        self.assertEqual((sent['texto'], sent['confianca']), ('Ana e Bia', 71))
+        self.assertEqual((sent['pessoas'][0]['confianca'], sent['pessoas'][0]['rosto_de_verdade']), (85, 98))
+
+    def test_who_left_is_only_the_last_one(self):
+        self.confirm(self.ana, 0.8, ago=REARM + 1)
+        sent = self.sent()
+        self.assertEqual((sent['texto'], sent['confianca'], sent['ultima']['nome']), ('Ninguém', None, 'Ana'))
+
+    def test_without_seeing_the_room_nobody_is_confirmed(self):
+        self.confirm(self.ana, 0.8)
+        self.assertEqual((self.sent(connected=False)['texto'], self.sent(connected=False)['pessoas']), ('Sem câmera', []))
+        with mock.patch.object(type(self.room), 'error', 'falhou'):
+            self.assertEqual(self.sent()['texto'], 'Erro na análise')
+        self.app.settings.confirm_people = False
+        self.assertEqual(self.sent()['texto'], 'Desligado')
+        self.app.settings.confirm_people = True
+        self.room.close()
+        self.assertEqual(self.sent()['texto'], 'Desligado')
+
+    def test_deleted_person_disappears(self):
+        self.confirm(self.ana, 0.8)
+        self.app.gallery.delete([self.ana.id])
+        self.assertEqual((self.sent()['texto'], self.sent()['ultima']), ('Ninguém', None))
+
+    def test_published_only_when_it_changes(self):
+        self.client.publish.reset_mock()
+        for _ in range(3):
+            self.app.publish_confirmed(self.room)
+        self.assertEqual(sum(c.args[0].endswith('/confirmada') for c in self.client.publish.call_args_list), 1)
 
 
 class ListTest(base.AppTest):
