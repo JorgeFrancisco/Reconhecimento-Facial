@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.31
+
+- **O vídeo da câmera abre mais rápido.** O App descartava o começo do vídeo, com a primeira imagem completa, e
+  esperava a próxima. Nos testes, a primeira imagem passou a chegar em cerca de 2 s, em vez de 4,5 s. Isso também
+  deve reduzir as aberturas só com imagem verde.
+
 ## 1.3.30
 
 - **Confirmar pessoas**: quem volta ao cômodo começa uma confirmação nova. Antes, a confirmação já vencida da visita

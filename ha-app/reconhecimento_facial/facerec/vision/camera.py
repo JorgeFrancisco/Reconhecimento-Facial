@@ -111,6 +111,10 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     horário do vídeo, e o principal da iM4 chegava ~3 s atrasado (medido pelo relógio na imagem
     contra o relógio da câmera; com `select`, menos de 1 s, o mesmo que sem filtro nenhum).
 
+    Sem `-fflags nobuffer`: ele joga fora o que chega enquanto o ffmpeg analisa o vídeo, e com isso a
+    primeira imagem-chave. O decodificador começava sem base e esperava a próxima, 4 s depois. Medido na
+    iM4 (27/12/2026): primeira imagem em 4,4 s com ele e em 1,8 s sem, com o mesmo atraso depois.
+
     A imagem que sai da placa (nv12) passa por yuv420p antes de virar BGR: a conversão direta de
     nv12 para BGR do ffmpeg tinge a imagem (azul +2, vermelho -2). Com o infravermelho ligado, a
     imagem cinza da câmera chegava com cor 2,0 e o App não reconhecia o infravermelho (o limite é
@@ -119,7 +123,7 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
         cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000)]
-    cmd += ['-fflags', 'nobuffer', '-flags', 'low_delay']
+    cmd += ['-flags', 'low_delay']
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
     keep = pick_frames(fps)
     if hardware:

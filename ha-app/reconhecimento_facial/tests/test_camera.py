@@ -39,6 +39,7 @@ def camera_without_thread(**kwargs) -> c.Camera:
 class CommandTest(unittest.TestCase):
     def test_hardware_keeps_frames_on_the_video_card_until_the_end(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)
+        self.assertNotIn('nobuffer', cmd)  # joga fora a primeira imagem-chave
         self.assertIn('vaapi', cmd[cmd.index('-hwaccel') + 1])
         video = cmd[cmd.index('-vf') + 1]
         self.assertTrue(video.startswith(c.pick_frames(5) + ',hwdownload,'))  # descarta quadros antes de tirar da placa
