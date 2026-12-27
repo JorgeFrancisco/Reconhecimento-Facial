@@ -115,6 +115,8 @@ class Confirmer:
         if not self.active:
             return
         self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
+        # a vencida não conta: a pessoa voltou, e começa uma visita nova
+        self._confirmed = {i: v for i, v in self._confirmed.items() if now - v.seen < REARM}
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
         identity = match.identity
         if identity is not None and identity.id in self._confirmed:

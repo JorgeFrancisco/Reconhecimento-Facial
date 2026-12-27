@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.30
+
+- **Confirmar pessoas**: quem volta ao cômodo começa uma confirmação nova. Antes, a confirmação já vencida da visita
+  anterior ainda era conferida no primeiro quadro, e o log dizia de novo que a pessoa "não está mais confirmada".
+
 ## 1.3.29
 
 - Novo botão **São pessoas diferentes**, para parentes muito parecidos. Entre dois cadastros que se parecem demais o App

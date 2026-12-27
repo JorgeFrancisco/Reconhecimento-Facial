@@ -168,6 +168,18 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(self.names(), [])
         self.assertEqual(self.engine.confirmer.last.name, 'Ana')
 
+    def test_expired_confirmation_does_not_fall_again_when_the_person_returns(self):
+        # o primeiro quadro da volta chega à conferência antes de a presença reconhecer a pessoa
+        self.assertEqual(len(self.play(4, self.ana)), 1)
+        self.play(confirm.REARM + 1)
+        confirmer, self.quality.alive = self.engine.confirmer, 0.3
+        with mock.patch.object(confirm, 'log') as log:
+            confirmer.check(image(), FakeFace(100, 100, 120), sample_of(self.ana), 99, self.now, reliable=True,
+                            synced=True, infrared=False)
+        log.assert_not_called()
+        self.quality.alive = 0.95
+        self.assertEqual(len(self.play(4, self.ana)), 1)
+
     def test_turned_off_in_this_camera(self):
         self.play(4, self.ana)
         self.engine.confirmer.turn(False)
