@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: ha-app/reconhecimento_facial
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'  # a mesma do Dockerfile
           cache: pip
@@ -32,6 +32,8 @@ jobs:
       - name: Tipos (mypy, configurado no mypy.ini)
         run: python -m mypy
       - name: Testes
+        env:
+          FACEREC_SEED: ${{ github.run_number }}  # sorteio novo a cada execucao; a falha mostra como repetir
         run: python -m coverage run --source=facerec,adapters -m unittest discover -s tests -t .
       - name: Cobertura do App (minimo 90%)
         run: python -m coverage report --skip-covered --fail-under=90 --omit='adapters/desktop/*'

@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
+import os
+import sys
+import unittest
+import zlib
+
 import numpy as np
 
-RNG = np.random.default_rng(42)
+SEED = int(os.environ.get('FACEREC_SEED', '42'))  # a CI usa uma diferente a cada execução
+RNG = np.random.default_rng(SEED)
+_run = unittest.TestCase.run
+
+
+def _seeded_run(self, result=None):
+    """Cada teste começa do próprio sorteio: dá o mesmo resultado sozinho, na suíte ou em outra ordem."""
+    RNG.bit_generator.state = np.random.default_rng([SEED, zlib.crc32(self.id().encode())]).bit_generator.state
+    bad = len(result.failures) + len(result.errors) if result is not None else 0
+    done = _run(self, result)
+    if result is not None and len(result.failures) + len(result.errors) > bad:
+        print(f'\nPara repetir: FACEREC_SEED={SEED} python -m unittest {self.id()}', file=sys.stderr)
+    return done
+
+
+unittest.TestCase.run = _seeded_run
 
 
 def unit(v: np.ndarray) -> np.ndarray:

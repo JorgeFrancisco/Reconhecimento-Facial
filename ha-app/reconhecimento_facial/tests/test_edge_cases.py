@@ -17,7 +17,8 @@ from facerec.config import Settings
 from facerec.enrollment import Candidate
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
-from facerec.passages import LOOKALIKE, UNCERTAIN
+from facerec.gallery.gallery import WEAK_PROTOTYPES
+from facerec.passages import GOOD_UNKNOWN, LOOKALIKE, UNCERTAIN
 from facerec.presence import Presence
 from facerec.vision import camera as camera_module
 
@@ -36,8 +37,10 @@ class HubTest(unittest.TestCase):
         self.dir = Path(tmp.name)
         self.gallery = Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
         self.ana = random_person()
-        self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
-        self.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
+        # longe da média (~0,79) para nenhuma sair como repetida: sobrando 1 ou 2, o cadastro seria fraco
+        self.gallery.enroll([with_similarity(self.ana, 0.75) for _ in range(8)], 'Ana')
+        bia = random_person()
+        self.gallery.enroll([with_similarity(bia, 0.75) for _ in range(8)], 'Bia')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
         self.hub = self.new_hub()
         self.engine = self.hub.engines[0]
@@ -165,6 +168,12 @@ class ScreenTextTest(HubTest):
     def test_lookalike(self):
         passage = self.outcomes(with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.45))
         self.assertEqual(dict(passage.outcomes), {LOOKALIKE: 1})
+
+    def test_lookalike_of_a_weak_enrollment_gathers_samples(self):
+        ana = self.gallery.by_name('Ana')
+        ana.prototypes = ana.prototypes[:WEAK_PROTOTYPES - 1]
+        passage = self.outcomes(with_similarity(ana.prototypes[0], 0.45))
+        self.assertEqual(dict(passage.outcomes), {GOOD_UNKNOWN: 1})
 
     def test_uncertain(self):
         ana, bia = (self.gallery.by_name(n).prototypes[0] for n in ('Ana', 'Bia'))
