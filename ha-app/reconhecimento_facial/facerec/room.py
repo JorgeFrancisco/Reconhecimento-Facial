@@ -22,6 +22,7 @@ from .log import log
 from .presence import PresenceState
 from .cpu_parts import CpuParts
 from .vision.camera import Camera, process_cpu_seconds
+from .vision.compact import CompactImage, whole
 from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
 MAIN_MISSING = 15.0  # s com o principal aberto e sem imagem até contar como câmera desconectada
@@ -46,7 +47,7 @@ class RoomVideo:
         self.main_image: tuple | None = None  # leitor e número da última imagem nova do principal
         self.main_new_at = 0.0  # quando ela chegou, ou quando o principal foi aberto
         # imagem e rostos do mesmo momento, para a lista e a malha (ver live_faces)
-        self.frame: np.ndarray | None = None
+        self._frame: np.ndarray | CompactImage | None = None
         self.faces: list = []
         self.faces_at = 0.0
 
@@ -59,6 +60,16 @@ class RoomVideo:
     def pacing(self) -> Camera | None:
         """O stream que fica sempre aberto e dita o ritmo."""
         return self.detect if self.detect is not None else self.video
+
+    @property
+    def frame(self) -> np.ndarray | None:
+        """A última imagem analisada, em BGR (o principal só é convertido quando alguém pede)."""
+        self._frame = whole(self._frame)
+        return self._frame
+
+    @frame.setter
+    def frame(self, image) -> None:
+        self._frame = image
 
     @property
     def connected(self) -> bool:
@@ -102,13 +113,13 @@ class RoomVideo:
         if self.video is not None and (stuck := self.engine.detail_stuck()):  # imagem inútil chegando no ritmo: só reabrir o leitor resolve
             log(f'Reconhecimento {self.camera.of_room}: reabrindo o stream principal ({stuck})')
             self.video.stop()
-            self.video = Camera(self.camera.source, max_fps=self.fps)
+            self.video = Camera(self.camera.source, max_fps=self.fps, compact=True)
             self.engine.forget_detail_misses()
             return
         wanted = self.engine.wants_detail() or self.main_size is None
         if wanted and self.video is None:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
-            self.video = Camera(self.camera.source, max_fps=self.fps)
+            self.video = Camera(self.camera.source, max_fps=self.fps, compact=True)
             self.main_at = self.main_new_at = time.monotonic()
             self.engine.forget_detail_misses()
         elif not wanted and self.video is not None:

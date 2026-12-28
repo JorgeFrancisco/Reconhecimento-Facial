@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 
 from ..log import log
+from .compact import CompactImage
 
 OPEN_TIMEOUT_MS = 10000  # limite para abrir o stream
 READ_TIMEOUT_MS = 10000  # limite para cada leitura (stream travado não prende a thread)
@@ -38,6 +39,7 @@ NO_FRAME_RECONNECT = 15.0  # s sem nenhum quadro bom: fecha e reconecta
 # demora a mandar imagem-chave), o App reabre o stream.
 BLANK_PATIENCE = 5.0
 MAX_BLANK_PATIENCE = 40.0
+COLOR_TIMEOUT = 1.0  # s de espera pelo padrão de cor da primeira imagem
 BLANK_TRIES = 2  # lisa mas não verde depois de tantas tentativas: é a cena mesmo (lente tampada), e passa
 
 
@@ -50,9 +52,11 @@ class BlankVideo(Exception):
     """O ffmpeg só entrega imagem lisa: o decodificador não se recupera sozinho, é preciso reabrir."""
 
 
-def pixels(frame: np.ndarray) -> np.ndarray:
+def pixels(frame) -> np.ndarray:
     """Amostra da imagem: um pixel a cada 16 (todos, se ela for pequena)."""
     step = 16 if min(frame.shape[:2]) >= 160 else 1
+    if isinstance(frame, CompactImage):
+        return frame.sample(max(step, 2)).reshape(-1, 3).astype(np.int16)
     return frame[::step, ::step].reshape(-1, 3).astype(np.int16)
 
 
@@ -93,11 +97,14 @@ SHOWINFO = re.compile(r'Parsed_showinfo.*?\bn:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_ti
 # a base de tempo do pts. O pts_time não serve: o ffmpeg do Debian (5.1) o escreve com 6 algarismos, então
 # ele passa a segundos inteiros aos 100 mil s de conexão (27,8 h) e a "1e+06" aos 11,6 dias
 TIME_BASE = re.compile(r'Parsed_showinfo.*?config in time_base:\s*(\d+)/(\d+)')
+# o padrão de cor das imagens entregues, que a conversão de nv12 para BGR precisa seguir
+IMAGE_COLOR = re.compile(r'Parsed_showinfo.*?color_range:(\S+) color_space:(\S+)')
 HARDWARE_ERROR = ('vaapi', 'hwaccel', 'hardware', 'va_', 'libva', 'hwdownload', 'device creation')
 
 
 def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware: bool = True,
-                   device: str = RENDER_DEVICE, gpu_scale: bool = False) -> list[str]:
+                   device: str = RENDER_DEVICE, gpu_scale: bool = False,
+                   compact: bool = False) -> list[str]:
     """Linha de comando do ffmpeg: lê a câmera e entrega imagens BGR cruas, já reduzidas, na saída.
 
     Na placa de vídeo, ela decodifica e as imagens ficam nela até o filtro de quadros descartar as
@@ -123,6 +130,8 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     nv12 para BGR do ffmpeg tinge a imagem (azul +2, vermelho -2). Com o infravermelho ligado, a
     imagem cinza da câmera chegava com cor 2,0 e o App não reconhecia o infravermelho (o limite é
     1,0); passando por yuv420p, a mesma imagem chega com cor 0,0.
+
+    Com `compact` e `gpu_scale`, a imagem vai em nv12, como sai da placa: o App converte só o rosto.
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
@@ -132,7 +141,9 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     keep, times = pick_frames(fps), times_filter()
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
-        if gpu_scale:
+        if gpu_scale and compact:
+            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,{times}'
+        elif gpu_scale:
             video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,{TRUE_COLOR},{times}'
         else:
             video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,{TRUE_COLOR},{times}'
@@ -140,7 +151,7 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
         video = f'{keep},scale=w={width}:h=-2,{times}'
     # passthrough: cada quadro escolhido sai na hora, sem o ffmpeg repetir ou segurar quadros
     return cmd + ['-i', source, '-an', '-vf', video, '-fps_mode', 'passthrough',
-                  '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
+                  '-pix_fmt', 'nv12' if hardware and gpu_scale and compact else 'bgr24', '-f', 'rawvideo', 'pipe:1']
 
 
 TRUE_COLOR = 'format=yuv420p'  # nv12 direto para BGR tinge a imagem cinza (veja ffmpeg_command)
@@ -238,6 +249,8 @@ class _FfmpegMessages:
     def __init__(self) -> None:
         self.size: tuple[int, int] | None = None
         self.size_ready = threading.Event()
+        self.color: tuple[bool, str] | None = None  # (faixa inteira 0-255, padrão) das imagens
+        self.color_ready = threading.Event()
         self.tail: deque[str] = deque(maxlen=25)
         self.pts: dict[int, float] = {}  # número da imagem -> horário dela no vídeo (s)
 
@@ -255,6 +268,9 @@ class _FfmpegMessages:
                 continue
             if (base := TIME_BASE.search(line)) is not None and int(base.group(2)):
                 time_base = int(base.group(1)) / int(base.group(2))
+            if self.color is None and (found := IMAGE_COLOR.search(line)) is not None:
+                self.color = (found.group(1) == 'pc', found.group(2))
+                self.color_ready.set()
             if 'Parsed_showinfo' in line:  # uma linha de cor por imagem: tiraria os erros da lista
                 continue
             self.tail.append(line)
@@ -262,7 +278,8 @@ class _FfmpegMessages:
             if output and self.size is None and (size := output_size(line)):
                 self.size = size
                 self.size_ready.set()
-        self.size_ready.set()  # o ffmpeg terminou: ninguém espera mais pelo tamanho
+        self.size_ready.set()  # o ffmpeg terminou: ninguém espera mais pelo tamanho nem pela cor
+        self.color_ready.set()
 
 
 def open_webcam(index: int) -> cv2.VideoCapture:
@@ -270,8 +287,10 @@ def open_webcam(index: int) -> cv2.VideoCapture:
 
 
 class Camera:
-    def __init__(self, source: str, webcam_size: tuple[int, int] = (640, 480), max_fps: float = 5.0) -> None:
+    def __init__(self, source: str, webcam_size: tuple[int, int] = (640, 480), max_fps: float = 5.0,
+                 compact: bool = False) -> None:
         self.source = source
+        self.compact = compact  # entrega CompactImage em vez de BGR, se a placa de vídeo reduzir a imagem
         self.is_webcam = source.isdigit()
         self.max_fps = max_fps  # só vale com o ffmpeg (o OpenCV entrega todos os quadros)
         # câmera RTSP com ffmpeg instalado: ffmpeg na placa de vídeo, se houver uma
@@ -400,7 +419,9 @@ class Camera:
     def _run_ffmpeg(self) -> tuple[int, list[str]]:
         """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
         gpu_scale = self.hardware and self.scale_driver is not None
-        cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware, gpu_scale=gpu_scale)
+        cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware, gpu_scale=gpu_scale,
+                             compact=self.compact)
+        compact = self.compact and gpu_scale
         opened = time.monotonic()
         env = dict(os.environ, LIBVA_DRIVER_NAME=self.scale_driver) if gpu_scale and self.scale_driver else None
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
@@ -423,11 +444,17 @@ class Camera:
             if messages.size is None:
                 return 0, list(messages.tail)
             width, height = messages.size
+            size = CompactImage.size(width, height) if compact else width * height * 3
             while self.running:
-                buf = self._read_image(proc.stdout, width * height * 3)
+                buf = self._read_image(proc.stdout, size)
                 if buf is None:
                     return frames, list(messages.tail)
-                frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
+                if compact:
+                    if frames == 0:  # escrito junto com a primeira imagem
+                        messages.color_ready.wait(COLOR_TIMEOUT)
+                    frame = CompactImage(buf, width, height, *(messages.color or (False, '')))
+                else:
+                    frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
                 last_ok[0] = arrived = time.monotonic()
                 self._stamp(messages.pts.pop(frames, None), arrived)
                 frames += 1
@@ -436,7 +463,7 @@ class Camera:
                 delivered += 1
                 if delivered == 1:
                     log(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
-                        f'até {self.max_fps:g} quadros/s), abriu em {arrived - opened:.1f} s')
+                        f'{self._color_text(messages.color) if compact else ""}até {self.max_fps:g} quadros/s), abriu em {arrived - opened:.1f} s')
                     self.status, self.connected = 'Conectado', True
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
@@ -445,6 +472,12 @@ class Camera:
         finally:
             proc.kill()
             proc.wait()
+
+    @staticmethod
+    def _color_text(color: tuple[bool, str] | None) -> str:
+        if color is None:
+            return 'formato compacto, cor não informada, '
+        return f'formato compacto, cor {color[1]} {"0-255" if color[0] else "16-235"}, '
 
     @staticmethod
     def _read_image(stdout, size: int) -> bytearray | None:

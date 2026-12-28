@@ -41,7 +41,7 @@ class FakeCamera:
 
     opened: list = []
 
-    def __init__(self, source, max_fps=5.0):
+    def __init__(self, source, max_fps=5.0, compact=False):
         self.source, self.max_fps, self.connected, self.status = source, max_fps, True, 'Conectado'
         self.seq, self.frame_time, self.stopped, self.image = 0, 0.0, False, np.full((480, 640, 3), (90, 140, 200), np.uint8)
         self.image[:, :100] = 30  # um lado mais escuro: dá para ver se foi espelhada
@@ -351,7 +351,7 @@ class LoopTest(DesktopTest):
         app = self.app()
         original = room_module.Camera
 
-        def without_image(source, max_fps):
+        def without_image(source, max_fps, compact=False):
             camera = original(source, max_fps)
             camera.image, camera.status = None, 'Conectando...'
             return camera

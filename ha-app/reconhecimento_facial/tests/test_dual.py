@@ -3,6 +3,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 from facerec.render import face_boxes
 from facerec.vision import dual
+from facerec.vision.compact import CompactImage
 
 from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
@@ -103,6 +105,14 @@ class DualEngineTest(unittest.TestCase):
         x1 = float(result.faces[0].face.bbox[0])
         self.assertAlmostEqual(x1, 722, delta=1)  # caixa do principal, achada no recorte
         self.assertEqual(len(result.marks), 1)
+
+    def test_recognizes_on_the_compact_image_converting_only_the_face(self):
+        self.step()
+        compact = CompactImage(bytes([120]) * (1920 * 1080) + bytes([128]) * (1920 * 540), 1920, 1080)
+        self.now += 0.25
+        with mock.patch.object(CompactImage, 'full', side_effect=AssertionError('converteu a imagem inteira')):
+            result = self.engine.process(SUB, self.now, detail=compact, detail_synced=True)
+        self.assertEqual(result.faces[0].title, 'Ana')
 
     def test_out_of_sync_still_recognizes_when_the_face_is_in_the_same_place(self):
         result = self.step(synced=False)

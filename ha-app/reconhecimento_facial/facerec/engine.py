@@ -37,6 +37,7 @@ from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
+from .vision.compact import CompactImage, around_face
 from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, too_close
 
 __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
@@ -93,7 +94,7 @@ class _Source:
     """De onde saem os rostos de um quadro: as imagens e o que vale para todos eles."""
 
     frame: np.ndarray
-    detail: np.ndarray | None  # imagem do principal (None: fechado, ou um stream só)
+    detail: np.ndarray | CompactImage | None  # imagem do principal (None: fechado, ou um stream só)
     dual: bool
     synced: bool
     exposure_stable: bool
@@ -209,7 +210,7 @@ class Engine:
             self.photos_version += 1
 
     # ----------------------------------------------------------- quadro ---
-    def process(self, frame: np.ndarray, now: float | None = None, detail: np.ndarray | None = None,
+    def process(self, frame: np.ndarray, now: float | None = None, detail: np.ndarray | CompactImage | None = None,
                 detail_synced: bool = True, detail_size: tuple[int, int] | None = None) -> FrameResult:
         """Analisa um quadro.
 
@@ -305,7 +306,7 @@ class Engine:
             face = self._refine(seen, source, now)
             if face is None or source.detail is None:
                 return self._keep_track(seen, now), seen  # a trilha (e o nome) não se perde
-            image = source.detail
+            image = around_face(source.detail, face.bbox)
         view, track = self._process_face(image, face, now, source.exposure_stable, source.faces, source.synced)
         if seen is not face:
             # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado

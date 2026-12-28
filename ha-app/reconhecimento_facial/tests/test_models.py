@@ -187,7 +187,7 @@ class CropTest(unittest.TestCase):
 
 
 class VideoStub:
-    def __init__(self, source, max_fps=5.0):
+    def __init__(self, source, max_fps=5.0, compact=False):
         self.source, self.connected, self.seq, self.frame_time, self.stopped = source, True, 0, 0.0, False
 
     def read(self):

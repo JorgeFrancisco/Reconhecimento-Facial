@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.42
+
+- **Menos CPU com o vídeo principal aberto**: a imagem 1920x1080 chega como sai da placa de vídeo, com metade do tamanho e a
+  mesma resolução, e o App converte para o formato dos modelos só o rosto e a volta dele. Num notebook, cada imagem gastou
+  64% menos no ffmpeg e 47% menos para chegar ao App; no servidor ainda não foi medido.
+- Em 1.200 rostos de teste, de 24 px para cima, os dois formatos acharam os mesmos rostos e reconheceram praticamente igual.
+- O log mostra `formato compacto` e o padrão de cor de cada câmera ao conectar. Sem a placa de vídeo reduzindo a imagem, nada muda.
+
 ## 1.3.41
 
 - **Menos CPU com o sensor de movimento das câmeras**: o App perguntava ao Home Assistant o estado de cada sensor a cada 0,5 s,

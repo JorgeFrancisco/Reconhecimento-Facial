@@ -8,6 +8,7 @@ from unittest import mock
 import numpy as np
 
 from facerec.vision import camera as c
+from facerec.vision.compact import CompactImage
 
 OUTPUT_LINE = ('  Stream #0:0: Video: rawvideo (BGR[24] / 0x18524742), bgr24(pc, gbr/unknown/unknown, '
                'progressive), 4x2 [SAR 1:1 DAR 2:1], q=2-31, 5 fps, 5 tbn')
@@ -70,6 +71,14 @@ class CommandTest(unittest.TestCase):
             cmd = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=gpu_scale)
             self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',format=yuv420p,' + c.times_filter()))
 
+    def test_compact_image_leaves_the_video_card_without_conversion(self):
+        cmd = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=True, compact=True)
+        self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',hwdownload,format=nv12,' + c.times_filter()))
+        self.assertEqual(cmd[cmd.index('-pix_fmt') + 1], 'nv12')
+        for options in ({'gpu_scale': False}, {'hardware': False}):  # sem a placa reduzindo, continua BGR
+            cmd = c.ffmpeg_command('rtsp://cam/x', 5, compact=True, **options)
+            self.assertEqual(cmd[cmd.index('-pix_fmt') + 1], 'bgr24')
+
     def test_checksum_is_only_turned_off_when_ffmpeg_has_the_option(self):
         has = '  checksum          <boolean>    ..FV....... calculate checksums (default true)\n'
         for text, expected in ((has, 'showinfo=checksum=0'), ('Filter showinfo\n', 'showinfo'), (OSError(), 'showinfo')):
@@ -123,6 +132,39 @@ class ReadTest(unittest.TestCase):
         self.assertTrue(np.all(frame == 7))
         frame[0, 0, 0] = 1  # o motor pode desenhar no quadro
         self.assertTrue(proc.killed)
+
+    def run_compact(self, lines, images):
+        cam = camera_without_thread(compact=True)
+        cam.hardware, cam.scale_driver = True, 'i965'
+        proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE, *lines], images)
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
+            count, _ = cam._run_ffmpeg()
+        return cam, count, ' '.join(str(call) for call in log.call_args_list)
+
+    def test_compact_images_follow_the_color_ffmpeg_reports(self):
+        color = '[Parsed_showinfo_4 @ 0x55]   color_range:pc color_space:bt709 color_primaries:bt709 color_trc:bt709'
+        scene = bytes([0, 60, 120, 180, 240, 30, 90, 150]) + bytes([100, 150, 128, 128])  # 4x2 em nv12
+        cam, count, text = self.run_compact([color], [scene, scene])
+        self.assertEqual(count, 2)
+        frame, seq = cam.read()
+        self.assertEqual((seq, frame.shape), (2, (2, 4, 3)))
+        self.assertIsInstance(frame, CompactImage)
+        np.testing.assert_array_equal(frame.full(), CompactImage(scene, 4, 2, True, 'bt709').full())
+        self.assertIn('cor bt709 0-255', text)
+
+    def test_missing_color_is_waited_for_only_once(self):
+        scene = bytes([0, 60, 120, 180, 240, 30, 90, 150]) + bytes([128] * 4)
+        with mock.patch.object(c.threading.Event, 'wait', autospec=True, side_effect=c.threading.Event.wait) as wait:
+            _, count, text = self.run_compact([], [scene] * 5)
+        self.assertEqual(count, 5)
+        self.assertEqual(sum(call.args[1:] == (c.COLOR_TIMEOUT,) for call in wait.call_args_list), 1)
+        self.assertIn('cor não informada', text)
+
+    def test_empty_compact_image_is_dropped(self):
+        scene = bytes([0, 60, 120, 180, 240, 30, 90, 150]) + bytes([128] * 4)
+        cam, count, _ = self.run_compact([], [bytes(12), scene])  # Y, U e V zerados: verde
+        self.assertEqual((count, cam.read()[1]), (2, 1))
+        self.assertTrue(c.green(CompactImage(bytes(1920 * 1080 * 3 // 2), 1920, 1080)))
 
     def test_first_frames_of_a_connection_are_dropped(self):
         # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Pouca luz"

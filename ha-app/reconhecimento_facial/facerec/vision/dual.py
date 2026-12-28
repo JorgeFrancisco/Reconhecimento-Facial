@@ -16,6 +16,8 @@ import copy
 import cv2
 import numpy as np
 
+from .compact import crop_of
+
 REFINE_MARGIN = 1.0  # folga em volta da caixa no recorte do principal (em lados do rosto)
 REFINE_MIN_IOU = 0.2  # sobreposição mínima entre o rosto achado no recorte e a caixa esperada
 SYNC_TOLERANCE = 0.6  # s de diferença máxima entre as imagens dos dois streams para reconhecer
@@ -52,7 +54,7 @@ def iou(a, b) -> float:
     return float(inter / union) if union > 0 else 0.0
 
 
-def refine_face(detail: np.ndarray, face, refiner):
+def refine_face(detail, face, refiner):
     """Acha de novo, no principal, o rosto que o secundário viu (caixa já nas coordenadas dele).
 
     Devolve o rosto com caixa e pontos precisos do principal, ou None se ele não aparece no
@@ -65,7 +67,7 @@ def refine_face(detail: np.ndarray, face, refiner):
     cx2, cy2 = int(min(w, x2 + pad)), int(min(h, y2 + pad))
     if cx2 - cx1 < 16 or cy2 - cy1 < 16:
         return None
-    found = refiner.detect(detail[cy1:cy2, cx1:cx2])
+    found = refiner.detect(crop_of(detail, cx1, cy1, cx2, cy2))
     best, best_iou = None, REFINE_MIN_IOU
     for candidate in found:
         bbox = np.asarray(candidate.bbox, dtype=np.float32).copy()
