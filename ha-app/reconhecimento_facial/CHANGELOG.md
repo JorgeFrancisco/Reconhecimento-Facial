@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.46
+
+- **Juntar amostras com nota mínima**: quem já tem 15 amostras ou mais naquela luz não recebe mais rosto com nota abaixo de
+  0,10. Com menos que isso, todo rosto bom continua entrando.
+- O limite saiu de 48 mil rostos de fotos: abaixo de 0,10, mais de 70% das amostras quase não reconheciam a própria
+  pessoa. De 0,10 a 0,35 elas ajudam nos rostos fracos, sem trazer trocas de nome no teste, e continuam entrando.
+- O resultado mostra quantos rostos foram recusados pela nota. As amostras já guardadas não mudam.
+
 ## 1.3.45
 
 - **Pessoas cadastradas** mostra quantas amostras cada pessoa tem em cada conjunto de ângulo, em luz normal e em pouca luz

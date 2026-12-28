@@ -12,6 +12,8 @@ from facerec.config import CameraConfig, Settings
 from facerec.enrollment import Candidate
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryStore, PhotoStore, normalize
+from facerec.gallery.sample import SampleInfo, info_of, with_info
+from facerec.guided import ENOUGH_SAMPLES
 from facerec.presence import Presence
 from facerec.tracking import Tracker
 
@@ -916,6 +918,42 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(guided.offer(self.guided_track(2), emb, True, 1, None, 'na Sala', now=self.now + 5))
         self.assertFalse(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now + 5.5))
         self.assertEqual(len(guided.capture.samples), 2)
+
+    def guided_with(self, qualities, already, night=False):
+        """Junta um rosto por nota numa pessoa que já tem `already` amostras de luz normal; devolve (pessoa, resultado)."""
+        weak, _seen_here = self.guided_setup()
+        cleo = weak.prototypes[0]
+        weak.prototypes = [cleo] + [sample_of(cleo, 0.04) for _ in range(already - 1)]
+        weak.night_prototypes = []
+        self.hub.guided.start(weak, self.now)
+        for q in qualities:
+            face = with_info(sample_of(cleo, 0.04), SampleInfo('Sala', 1e9, yaw=0.0, quality=q))
+            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'na Sala', night, self.now)
+        return weak, self.hub.guided.stop()
+
+    def test_guided_capture_refuses_very_low_quality_when_there_are_enough_samples(self):
+        person, message = self.guided_with([0.0, 0.09, 0.10, 0.3, 0.5, None], ENOUGH_SAMPLES)
+        self.assertIn('recusadas: 2 com nota abaixo de 0,10', message)
+        kept = [i.quality for i in map(info_of, person.prototypes) if i is not None]
+        self.assertTrue(kept)
+        self.assertTrue(all(q is None or q >= 0.10 for q in kept), kept)
+
+    def test_guided_capture_takes_any_quality_when_there_are_few_samples(self):
+        person, message = self.guided_with([0.0, 0.01, 0.02, 0.09], ENOUGH_SAMPLES - 1)
+        self.assertNotIn('nota abaixo', message)
+        self.assertGreater(len(person.prototypes), ENOUGH_SAMPLES - 1)
+        # cada luz conta à parte: muitas de luz normal não fecham a porta para as primeiras de pouca luz
+        person, message = self.guided_with([0.0, 0.01, 0.02, 0.09], ENOUGH_SAMPLES, night=True)
+        self.assertNotIn('nota abaixo', message)
+        self.assertTrue(person.night_prototypes)
+
+    def test_guided_capture_stores_nothing_when_all_are_too_weak(self):
+        for last, tail in ((0.05, 'recusadas: 4 com nota abaixo de 0,10.'),
+                           (0.4, 'recusadas: 3 com nota abaixo de 0,10; 1 rosto restante, pouco para guardar.')):
+            with self.subTest(last=last):
+                person, message = self.guided_with([0.0, 0.01, 0.02, last], ENOUGH_SAMPLES)
+                self.assertIn('Luz normal: nada guardado; ' + tail, message)
+                self.assertEqual(len(person.prototypes), ENOUGH_SAMPLES)
 
     def test_guided_capture_stores_each_face_in_the_set_of_its_own_light(self):
         weak, _seen_here = self.guided_setup()

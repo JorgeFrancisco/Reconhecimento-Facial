@@ -181,6 +181,9 @@ primeiro rosto bom define a pessoa (outros rostos e outras câmeras são ignorad
 reconhecido como outra pessoa cadastrada é ignorado e, no fim, amostras que destoam da média
 são descartadas. Com menos de 4 rostos bons nada é guardado.
 
+Quem já tem 15 amostras ou mais naquela luz não recebe rosto com nota de qualidade abaixo de 0,10. Quem tem menos aceita
+qualquer nota: uma amostra fraca é melhor que nenhuma.
+
 O resultado mostra, para cada luz, quantas amostras foram aceitas, quantas entraram no lugar de piores ou repetidas e
 quantas foram recusadas, com o motivo. A média dos rostos também é candidata, por isso a soma dá um a mais que os rostos
 bons. No fim aparecem os rostos descartados antes disso: ruins, com mais de uma pessoa na imagem ou de outra pessoa.

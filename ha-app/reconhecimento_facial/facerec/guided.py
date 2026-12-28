@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .gallery import VARIED_PER_CAPTURE, Gallery, Identity, normalize
-from .gallery.sample import sides_text
+from .gallery.sample import info_of, sides_text
 from .log import log
 
 TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
@@ -31,6 +31,11 @@ MIN_DURATION, MAX_DURATION = 10.0, 180.0
 SAMPLES_PER_SECOND = 40 / 30  # teto de amostras: 40 em 30 s, proporcional ao tempo escolhido
 MIN_SAMPLES = 4  # menos que isso no fim: não guarda nada
 MIN_GROUP = 2  # rostos mínimos de uma luz (normal ou pouca) para guardar amostra dessa luz
+# Nota mínima (eDifFIQA) para quem já tem ENOUGH_SAMPLES amostras naquela luz: em 48 mil rostos de fotos, abaixo de
+# 0,10 mais de 70% não reconhecem quase nenhum outro rosto da pessoa; de 0,10 a 0,35 ainda ajudam nos rostos fracos.
+# Quem tem poucas aceita qualquer nota: uma amostra fraca é melhor que nenhuma.
+MIN_QUALITY = 0.10
+ENOUGH_SAMPLES = 15
 # por que um rosto visto não serviu (texto do resultado)
 UNCLEAR, CROWD, SOMEONE_ELSE = ('ruins (pequenos, borrados ou de lado)', 'com mais de um rosto na imagem',
                                 'de outra pessoa cadastrada')
@@ -187,6 +192,14 @@ class Guided:
         if len(group) < MIN_GROUP:
             return f'{light}: só {_count(len(group), "rosto", "rostos")}, poucos para guardar.'
         before = identity.night_prototypes if night else identity.prototypes
+        seen = len(group)
+        if len(before) >= ENOUGH_SAMPLES:
+            group = [e for e in group if not _too_weak(e)]
+        weak = seen - len(group)
+        low = f'{weak} com nota abaixo de {MIN_QUALITY:.2f}'.replace('.', ',')
+        if len(group) < MIN_GROUP:
+            left = f'; {_count(len(group), "rosto restante", "rostos restantes")}, pouco para guardar' if group else ''
+            return f'{light}: nada guardado; recusadas: {low}{left}.'
         added = self.gallery.add_samples(identity, group, night)
         kept = identity.night_prototypes if night else identity.prototypes
         old = {id(e) for e in before}
@@ -199,12 +212,22 @@ class Guided:
             text += f' ({sides_text(new)})'
         if replaced:
             text += f', {replaced} no lugar de {"uma pior ou repetida" if replaced == 1 else "piores ou repetidas"}'
-        refused = [f'{n} {why}' for n, why in (
-            (repeated, 'quase igual a outra' if repeated == 1 else 'quase iguais a outras'),
-            (outranked, 'pior que as atuais' if outranked == 1 else 'piores que as atuais'),
-            (len(blocked), f'{"suspensa" if len(blocked) == 1 else "suspensas"} por parecer {blocked[0].resembles}' if blocked else ''),
-        ) if n]
+        refused = ([low] if weak else []) + _refusals(repeated, outranked, blocked)
         return text + (f'; recusadas: {", ".join(refused)}' if refused else '') + '.'
+
+
+def _refusals(repeated: int, outranked: int, blocked: list) -> list[str]:
+    """Quantas amostras a galeria recusou, por motivo."""
+    return [f'{n} {why}' for n, why in (
+        (repeated, 'quase igual a outra' if repeated == 1 else 'quase iguais a outras'),
+        (outranked, 'pior que as atuais' if outranked == 1 else 'piores que as atuais'),
+        (len(blocked), f'{"suspensa" if len(blocked) == 1 else "suspensas"} por parecer {blocked[0].resembles}' if blocked else ''),
+    ) if n]
+
+
+def _too_weak(sample: np.ndarray) -> bool:
+    info = info_of(sample)
+    return info is not None and info.quality is not None and info.quality < MIN_QUALITY
 
 
 def _count(n: int, one: str, many: str) -> str:
