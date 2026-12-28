@@ -1115,7 +1115,7 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(self.hub.guided.active)
         self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
         self.hub.guided.set_duration(999)
-        self.assertEqual(self.hub.guided.duration, 180)
+        self.assertEqual(self.hub.guided.duration, 360)
 
 
 class EconomyTest(unittest.TestCase):

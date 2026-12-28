@@ -27,7 +27,7 @@ from .log import log
 
 TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
 DURATION = 30.0  # s juntando amostras (padrão; o usuário pode mudar entre MIN_DURATION e MAX_DURATION)
-MIN_DURATION, MAX_DURATION = 10.0, 180.0
+MIN_DURATION, MAX_DURATION = 10.0, 360.0
 SAMPLES_PER_SECOND = 40 / 30  # teto de amostras: 40 em 30 s, proporcional ao tempo escolhido
 MIN_SAMPLES = 4  # menos que isso no fim: não guarda nada
 MIN_GROUP = 2  # rostos mínimos de uma luz (normal ou pouca) para guardar amostra dessa luz

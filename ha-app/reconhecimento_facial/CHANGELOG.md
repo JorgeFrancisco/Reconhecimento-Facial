@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.51
+
+- **Tempo do Juntar amostras** vai até 360 s (antes, 180 s), para esperar os momentos em que a pessoa fica de frente para a
+  câmera. O tempo já escolhido não muda. Use com a pessoa sozinha: alguém sem cadastro poderia entrar no lugar dela.
+
 ## 1.3.50
 
 - **As amostras antigas vão dando lugar às novas**: no **Juntar amostras** e no aprendizado, a amostra nova quase igual a
