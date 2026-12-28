@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.45
+
+- **Pessoas cadastradas** mostra quantas amostras cada pessoa tem em cada conjunto de ângulo, em luz normal e em pouca luz
+  (`amostras_por_angulo`), para o painel mostrar uma tabela com todos.
+
 ## 1.3.44
 
 - **Amostra melhor toma o lugar da pior**: com o cadastro cheio, saía a amostra mais repetida, sem olhar a qualidade, e uma

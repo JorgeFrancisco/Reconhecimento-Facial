@@ -251,8 +251,8 @@ suspensas continuam fora do cadastro e guardadas nesse arquivo.
 
 Desde a 1.3.33, cada amostra nova guarda, dentro da galeria, a câmera, a data, como entrou (cadastro, visitante, Juntar
 amostras ou aprendizado), o tamanho do rosto, o ângulo, o brilho e a qualidade. Nenhuma imagem é guardada. O sensor
-**Pessoas cadastradas** mostra quantas vieram de cada cômodo (`amostras_por_comodo`); as mais antigas aparecem como
-"origem desconhecida". O sensor **Amostras do ID escolhido** traz os dados de cada amostra da pessoa escolhida em **ID
+**Pessoas cadastradas** mostra quantas vieram de cada cômodo (`amostras_por_comodo`) e quantas há em cada conjunto de ângulo,
+em cada luz (`amostras_por_angulo`); as mais antigas aparecem como "origem desconhecida" e "sem ângulo". O sensor **Amostras do ID escolhido** traz os dados de cada amostra da pessoa escolhida em **ID
 para editar** (as 85 mais novas) e quantas há em cada ângulo (`por_angulo`). O ângulo e a qualidade decidem que amostra
 sai quando um conjunto enche.
 

@@ -548,7 +548,8 @@ class HomeAssistantApp:
         """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""
         pub, gallery = self.pub, self.gallery
         signature = [
-            (i.id, gallery.display_name(i), i.samples_text(), round(i.photo_score), i.last_room,
+            (i.id, gallery.display_name(i), sides_count(i.prototypes), sides_count(i.night_prototypes),
+             round(i.photo_score), i.last_room,
              int(i.last_seen // 60) if i.last_seen else None)  # muda a cada minuto, não a cada quadro
             for i in gallery.identities
         ]
@@ -568,6 +569,9 @@ class HomeAssistantApp:
                 'amostras': len(i.all_prototypes),
                 'amostras_luz_normal': len(i.prototypes),
                 'amostras_pouca_luz': len(i.night_prototypes),
+                'amostras_por_angulo': {
+                    'luz_normal': sides_count(i.prototypes), 'pouca_luz': sides_count(i.night_prototypes),
+                },
                 'amostras_por_comodo': rooms_text(i.all_prototypes),
                 'reconhecimentos': i.recognitions,
                 'foto': photos[i.id] is not None,

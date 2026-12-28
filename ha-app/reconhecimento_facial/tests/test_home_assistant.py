@@ -124,6 +124,25 @@ class ChosenSamplesTest(base.AppTest):
         self.assertEqual(self.sent()[-1], {'pessoa': None, 'id': None, 'origem_desconhecida': 0, 'por_angulo': {},
                                           'fora_da_lista': 0, 'amostras': []})
 
+    def test_samples_of_each_angle_set_of_everyone(self):
+        app, ana = self.app, self.app.gallery.identities[0]
+        old = len(ana.prototypes)
+        ana.night_prototypes.clear()
+        for group, yaw in ((ana.prototypes, 20.0), (ana.prototypes, 35.0), (ana.night_prototypes, -35.0)):
+            group.append(with_info(random_person(), SampleInfo('Sala', 1e9, yaw=yaw)))
+        with mock.patch.object(app.pub, 'gallery') as sent:
+            app.pub.images_after = 0.0
+            app.publish_gallery()
+            [person] = [d for d in sent.call_args.args[0] if d['id'] == ana.id]
+            self.assertEqual(person['amostras_por_angulo'], {
+                'luz_normal': {'sem ângulo': old, 'de frente': 1, 'virado para a esquerda': 1},
+                'pouca_luz': {'virado para a direita': 1}})
+            app.publish_gallery()
+            self.assertEqual(sent.call_count, 1)
+            ana.night_prototypes[0] = with_info(random_person(), SampleInfo('Sala', 1e9, yaw=0.0))
+            app.publish_gallery()  # mesma quantidade, outro conjunto
+            self.assertEqual(sent.call_count, 2)
+
     def test_full_registration_fits_the_history_of_home_assistant(self):
         ana = self.app.gallery.identities[0]
         self.app.pub.cli, self.app.pub.edit_id = mock.Mock(), f'Ana ({ana.id})'
