@@ -43,6 +43,7 @@ from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
 
 from .export import ExportedCopy  # noqa: E402
+from .guided_video import GuidedVideo  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
@@ -150,6 +151,8 @@ class HomeAssistantApp:
         self.gallery = open_gallery(s)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
+        self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
+        self.filmed: tuple | None = None  # (Juntar amostras, cômodo) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
@@ -173,6 +176,7 @@ class HomeAssistantApp:
             self.loop()
         finally:  # App parando: grava o que ainda esperava o próximo intervalo
             self.guarded('gravar a galeria', self.gallery.save, True)
+            self.guarded('vídeo do Juntar amostras', self.video.stop)
 
     def loop(self) -> None:
         interval = 1.0 / self.settings.fps
@@ -188,6 +192,7 @@ class HomeAssistantApp:
                 self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
             self.guarded('cadastro', self.tick_commands)
+            self.guarded('vídeo do Juntar amostras', self.follow_video)
             self.guarded('oferta de cadastro', self.publish_enrollment)
             for room in self.rooms:
                 presence = self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
@@ -339,7 +344,7 @@ class HomeAssistantApp:
         self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
         self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
         self._button('guided_requested', 'Juntar amostras do ID', self._start_guided, pub.guided_status)
-        self._button('guided_cancel_requested', 'Cancelar e descartar', hub.cancel_guided, pub.guided_status)
+        self._button('guided_cancel_requested', 'Cancelar e descartar', self._cancel_guided, pub.guided_status)
         self._button('guided_stop_requested', 'Parar e guardar', hub.stop_guided, pub.guided_status)
 
     def _button(self, flag: str, name: str, action, status) -> None:
@@ -362,6 +367,7 @@ class HomeAssistantApp:
         guided, swap = hub.guided.active, hub.photo_swap.active
         message = action(ident, confirmation)
         if ident and self.gallery.get(ident) is None:
+            self.guarded('apagar o vídeo do ID', self.video.forget, ident)
             pub.deleted()
         if guided and not hub.guided.active:
             pub.guided_status(hub.guided.status)
@@ -382,7 +388,40 @@ class HomeAssistantApp:
 
     def _start_guided(self) -> str:
         self.hub.guided.set_duration(self.pub.guided_seconds)
-        return self.hub.start_guided(self.pub.selected_id(), room=self.pub.guided_room)
+        before = self.hub.guided.capture
+        message = self.hub.start_guided(self.pub.selected_id(), room=self.pub.guided_room)
+        capture = self.hub.guided.capture
+        if capture is not None and capture is not before and self.pub.record_guided:
+            self.guarded('gravar o vídeo do Juntar amostras', self._film, capture)
+        return message
+
+    def _film(self, capture) -> None:
+        room = next(r for r in self.rooms if r.camera.room == self.pub.guided_room)
+        if room.on:  # com o reconhecimento do cômodo desligado, a câmera dele não é aberta
+            self.video.start(capture.identity.id, room.camera.source, room.camera.room, capture.duration)
+            self.filmed = capture, room
+
+    def _cancel_guided(self) -> str:
+        self.guarded('descartar o vídeo do Juntar amostras', self.video.stop, True)
+        return self.hub.cancel_guided()
+
+    def follow_video(self) -> None:
+        """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o cômodo
+        for desligado). Também apaga os vídeos vencidos."""
+        if self.video.recording and self.filmed is not None:
+            capture, room = self.filmed
+            if self.hub.guided.capture is not capture or not self.pub.record_guided or not room.on:
+                self.video.stop()
+        self.video.tick()
+        self.pub.guided_video(self._video_text())
+
+    def _video_text(self) -> str:
+        if self.video.recording:
+            return 'Gravando'
+        kept = [(self.gallery.get(ident), until) for ident, until in self.video.kept()]
+        texts = [f'{self.gallery.display_name(who)}, até {time.strftime("%H:%M", time.localtime(until))}'
+                 for who, until in kept if who is not None]
+        return '; '.join(texts) or 'Nenhum vídeo guardado'
 
     # ---------------------------------------------------------- publicar ---
     def publish_enrollment(self) -> None:

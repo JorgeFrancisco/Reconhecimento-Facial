@@ -33,6 +33,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     pub._last_edit = pub._last_guided = pub._last_enroll_status = ''
     pub._new_person, pub.id_options = False, []
     pub.guided_seconds, pub.guided_room, pub._guided_left = 30.0, pub.rooms[0].camera.room, '—'
+    pub.record_guided, pub._video = False, '—'
     pub.photo_seconds, pub._photo_left = 120.0, '—'
     pub.suspended_options, pub.restore_choice, pub._last_restore = [], m.NO_SUSPENDED, ''
     pub.pair_options, pub.pair_choice, pub._last_pair = [], m.NO_PAIR, ''

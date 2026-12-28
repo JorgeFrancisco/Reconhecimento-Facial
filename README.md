@@ -15,7 +15,8 @@ HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478
 
 ## Privacidade
 
-- Nenhum vídeo, captura ou histórico de imagens é gravado.
+- Nenhum vídeo, captura ou histórico de imagens é gravado. A única exceção vem desligada: no App do HA, o interruptor
+  **Gravar vídeo do Juntar amostras** guarda por 1 hora o vídeo do último Juntar amostras de cada pessoa.
 - Só ficam guardados os **embeddings** (vetores numéricos dos rostos) e **uma foto por pessoa**,
   a melhor já vista.
 - A galeria de rostos (`data/`, `*gallery*.json`, `galeria*.json`) **não é versionada** (veja o `.gitignore`).

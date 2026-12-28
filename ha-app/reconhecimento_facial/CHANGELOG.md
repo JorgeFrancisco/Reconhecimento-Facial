@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.52
+
+- **Gravar vídeo do Juntar amostras** (interruptor novo, vem desligado): ligado, o botão **Juntar amostras do ID** também
+  grava o vídeo da câmera escolhida, enquanto ele estiver ativo, para conferir depois o que ela viu. É a exceção à regra de não
+  gravar vídeo: desligado, nada muda.
+- Fica só o último vídeo de cada pessoa, em **Mídia > reconhecimento_facial**, na qualidade original da câmera e sem áudio.
+  Ele é apagado 1 hora depois de terminar, também se o App reiniciar. **Cancelar e descartar** e **Apagar ID** o apagam na hora.
+- O sensor **Vídeo do Juntar amostras** mostra se está gravando e até quando cada vídeo fica guardado.
+- O App passa a ter acesso à pasta de mídia do HA.
+
 ## 1.3.51
 
 - **Tempo do Juntar amostras** vai até 360 s (antes, 180 s), para esperar os momentos em que a pessoa fica de frente para a

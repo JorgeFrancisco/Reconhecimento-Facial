@@ -60,7 +60,7 @@ SHARED_SUFFIXES = (
     '_pares', '_par_escolha', '_par_diferentes', '_par_desfazer', '_par_resultado',
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
-    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
+    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_juntar_gravar', '_juntar_video', '_trocar_foto',
     '_trocar_foto_tempo', '_trocar_foto_falta', '_trocar_foto_resultado', '_trocar_foto_camera', '_trocar_foto_parar',
     '_trocar_foto_cancelar', '_apagar', '_apagar_nome', '_apagar_resultado', '_era', '_era_escolha',
 )
@@ -384,6 +384,8 @@ class Publisher:
         self.guided_seconds = saved_guided_seconds()  # campo "Tempo do Juntar amostras" (salvo em /data)
         prefs = storage.load_prefs()
         self.photo_seconds = photo_seconds(prefs.get('photo_swap_seconds', photo_swap.DURATION))  # salvo em /data
+        self.record_guided = prefs.get('record_guided') is True  # "Gravar vídeo do Juntar amostras" (vem desligado)
+        self._video = '—'  # situação dos vídeos publicada por último
         rooms = [r.camera.room for r in self.rooms]
         # campo "Câmera do Juntar amostras" (salvo em /data): só essa câmera conta no cadastro guiado
         self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
@@ -595,6 +597,13 @@ class Publisher:
             'name': 'Parar e guardar amostras', 'command_topic': f'{b}/editar/juntar/parar',
             'icon': 'mdi:stop-circle-outline',
         }, 'button.reconhecimento_facial_parar_guardar_amostras')
+        self._shared(cli, 'switch', '_juntar_gravar', {
+            'name': 'Gravar vídeo do Juntar amostras', 'command_topic': f'{b}/editar/juntar/gravar/set',
+            'state_topic': f'{b}/editar/juntar/gravar', 'icon': 'mdi:record-rec',
+        }, 'switch.reconhecimento_facial_gravar_video_do_juntar_amostras')
+        self._shared(cli, 'sensor', '_juntar_video', {
+            'name': 'Vídeo do Juntar amostras', 'state_topic': f'{b}/editar/juntar/video', 'icon': 'mdi:filmstrip',
+        }, 'sensor.reconhecimento_facial_video_do_juntar_amostras')
         self._shared(cli, 'select', '_juntar_camera', {
             # só a câmera escolhida conta: outra pessoa sozinha em outro cômodo não entra no cadastro
             'name': 'Câmera do Juntar amostras', 'command_topic': f'{b}/editar/juntar/camera/set',
@@ -605,7 +614,7 @@ class Publisher:
         self.images_after = time.monotonic() + IMAGES_DELAY
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
-                      'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
+                      'editar/juntar/camera/set', 'editar/juntar/gravar/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
                       'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
                       'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set',
                       'editar/par/escolha/set', 'editar/par/diferentes', 'editar/par/desfazer',
@@ -627,6 +636,8 @@ class Publisher:
         cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
         cli.publish(f'{b}/editar/trocar_foto/status', self._last_photo or PHOTO_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
+        cli.publish(f'{b}/editar/juntar/gravar', 'ON' if self.record_guided else 'OFF', retain=True)
+        cli.publish(f'{b}/editar/juntar/video', self._video, retain=True)
         cli.publish(f'{b}/editar/restaurar/escolha', self.restore_choice, retain=True)
         cli.publish(f'{b}/editar/restaurar/status', self._last_restore or RESTORE_HINT, retain=True)
         cli.publish(f'{b}/editar/par/escolha', self.pair_choice, retain=True)
@@ -749,6 +760,14 @@ class Publisher:
     def _set_guided_room(self, cli, text: str) -> None:
         self._choose_room(cli, text, 'guided_room', 'guided_room', 'Juntar amostras', 'juntar')
 
+    def _set_record_guided(self, cli, text: str) -> None:
+        on = text.upper() == 'ON'
+        if on != self.record_guided:
+            self.record_guided = on
+            storage.save_prefs({**storage.load_prefs(), 'record_guided': on})
+            log(f'Gravar vídeo do Juntar amostras: {"ligado" if on else "desligado"}')
+        cli.publish(f'{self.base}/editar/juntar/gravar', 'ON' if on else 'OFF', retain=True)
+
     def _set_photo_seconds(self, cli, text: str) -> None:
         seconds = photo_seconds(text, self.photo_seconds)
         self._choose_seconds(cli, seconds, 'photo_seconds', 'photo_swap_seconds', 'Trocar foto', 'trocar_foto')
@@ -803,6 +822,7 @@ class Publisher:
         'editar/trocar_foto/tempo/set': _set_photo_seconds,
         'editar/juntar/camera/set': _set_guided_room,
         'editar/juntar/tempo/set': _set_guided_seconds,
+        'editar/juntar/gravar/set': _set_record_guided,
     }
 
     def selected_id(self) -> str:
@@ -926,6 +946,13 @@ class Publisher:
         if text != self._photo_left:
             self._photo_left = text
             self.cli.publish(f'{self.base}/editar/trocar_foto/falta', text, retain=True)
+
+    def guided_video(self, text: str) -> None:
+        """Situação dos vídeos do Juntar amostras; só publica quando muda."""
+        text = text[:STATE_MAX]
+        if text != self._video:
+            self._video = text
+            self.cli.publish(f'{self.base}/editar/juntar/video', text, retain=True)
 
     def guided_left(self, text: str) -> None:
         """Tempo que falta no Juntar amostras ('43 s' ou '—'); só publica quando muda."""

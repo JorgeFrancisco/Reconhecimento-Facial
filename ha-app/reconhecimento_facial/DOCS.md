@@ -6,7 +6,8 @@ cria no Home Assistant, para cada cômodo, o sensor **Quem está na Sala**
 "Desconhecido", "Alguém não identificado" (viu um rosto, mas não deu para saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
-**Nenhum vídeo nem captura é gravado.** Ficam salvos, dentro do App, só a galeria de
+**Nenhum vídeo nem captura é gravado**, a não ser que você ligue **Gravar vídeo do Juntar amostras** (vem desligado; veja
+**Vídeo do Juntar amostras**). Ficam salvos, dentro do App, só a galeria de
 embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto por ID**
 (a melhor até agora, em `/data/photos`).
 
@@ -188,6 +189,20 @@ qualquer nota: uma amostra fraca é melhor que nenhuma.
 O resultado mostra, para cada luz, quantas amostras foram aceitas, quantas entraram no lugar de piores ou repetidas e
 quantas foram recusadas, com o motivo. A média dos rostos também é candidata, por isso a soma dá um a mais que os rostos
 bons. No fim aparecem os rostos descartados antes disso: ruins, com mais de uma pessoa na imagem ou de outra pessoa.
+
+#### Vídeo do Juntar amostras
+
+Com o interruptor **Gravar vídeo do Juntar amostras** ligado (vem desligado), o botão **Juntar amostras do ID** também grava o
+stream principal da câmera escolhida, na qualidade original e sem áudio, enquanto o Juntar amostras estiver ativo: se ele
+terminar antes do tempo, o vídeo termina junto. Serve para
+conferir o que a câmera viu quando as amostras saem ruins.
+
+- O vídeo fica em **Mídia > reconhecimento_facial**, com o ID no nome (`FACE-XXXXXXXX.mp4`): só o último de cada pessoa.
+- É apagado 1 hora depois de terminar. Com o App parado ninguém apaga: o vencido sai quando ele abrir de novo.
+- **Parar e guardar** encerra o vídeo ali; **Cancelar e descartar** e **Apagar ID** o apagam na hora. Desligar o interruptor
+  para a gravação em andamento e não apaga os vídeos prontos antes da hora.
+- Quem entra no HA consegue ver a pasta de mídia, e um backup do HA com essa pasta, feito nessa hora, leva o vídeo junto.
+- O sensor **Vídeo do Juntar amostras** mostra se está gravando e até quando cada vídeo fica guardado.
 
 Se alguém já cadastrado aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era
 essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
