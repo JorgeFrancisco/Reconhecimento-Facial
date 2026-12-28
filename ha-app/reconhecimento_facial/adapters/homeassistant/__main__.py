@@ -97,6 +97,7 @@ def camera_text(c) -> str:
 
 
 OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
+VIDEO_NOTE = 8.0  # s que o resultado do botão Apagar vídeo aparece no sensor
 MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
 
 
@@ -152,6 +153,7 @@ class HomeAssistantApp:
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
+        self.video_note = ('', 0.0)  # resultado do botão Apagar vídeo e até quando ele aparece no sensor
         self.filmed: tuple | None = None  # (Juntar amostras, cômodo) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
@@ -345,6 +347,7 @@ class HomeAssistantApp:
         self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
         self._button('guided_requested', 'Juntar amostras do ID', self._start_guided, pub.guided_status)
         self._button('guided_cancel_requested', 'Cancelar e descartar', self._cancel_guided, pub.guided_status)
+        self._button('video_delete_requested', 'Apagar vídeo', self._delete_video, self._note_video)
         self._button('guided_stop_requested', 'Parar e guardar', hub.stop_guided, pub.guided_status)
 
     def _button(self, flag: str, name: str, action, status) -> None:
@@ -405,6 +408,16 @@ class HomeAssistantApp:
         self.guarded('descartar o vídeo do Juntar amostras', self.video.stop, True)
         return self.hub.cancel_guided()
 
+    def _delete_video(self) -> str:
+        who = self.gallery.get(self.pub.selected_id())
+        if who is None:
+            return 'Escolha o ID para apagar o vídeo'
+        name = self.gallery.display_name(who)
+        return f'Vídeo de {name} apagado' if self.video.forget(who.id) else f'{name} não tem vídeo guardado'
+
+    def _note_video(self, text: str) -> None:
+        self.video_note = text, time.monotonic() + VIDEO_NOTE
+
     def follow_video(self) -> None:
         """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o cômodo
         for desligado). Também apaga os vídeos vencidos."""
@@ -416,6 +429,9 @@ class HomeAssistantApp:
         self.pub.guided_video(self._video_text())
 
     def _video_text(self) -> str:
+        note, until = self.video_note
+        if time.monotonic() < until:
+            return note
         if self.video.recording:
             return 'Gravando'
         kept = [(self.gallery.get(ident), until) for ident, until in self.video.kept()]

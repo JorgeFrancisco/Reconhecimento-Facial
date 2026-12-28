@@ -102,11 +102,17 @@ class GuidedVideo:
             os.replace(part, part.with_suffix('.mp4'))
             log(f'Vídeo do Juntar amostras gravado: {PLACE} > {identity_id}.mp4 ({size:.0f} MB), apagado em 1 hora')
 
-    def forget(self, identity_id: str) -> None:
-        """O ID foi apagado: o vídeo dele também sai."""
-        if self.identity_id == identity_id:
+    def forget(self, identity_id: str) -> bool:
+        """Apaga o vídeo do ID, pronto ou ainda gravando (o botão, ou o ID foi apagado). Diz se havia algum."""
+        recording = self.recording and self.identity_id == identity_id
+        if recording:
             self.stop(discard=True)
-        (VIDEOS / f'{identity_id}.mp4').unlink(missing_ok=True)
+        kept = VIDEOS / f'{identity_id}.mp4'
+        found = kept.exists()
+        kept.unlink(missing_ok=True)
+        if found:
+            log(f'{kept.name} apagado antes da hora')
+        return found or recording
 
     def tick(self) -> None:
         now = time.monotonic()

@@ -199,6 +199,8 @@ conferir o que a câmera viu quando as amostras saem ruins.
 
 - O vídeo fica em **Mídia > reconhecimento_facial**, com o ID no nome (`FACE-XXXXXXXX.mp4`): só o último de cada pessoa.
 - É apagado 1 hora depois de terminar. Com o App parado ninguém apaga: o vencido sai quando ele abrir de novo.
+- **Apagar vídeo do Juntar amostras** apaga na hora o vídeo do **ID para editar**, também se ele ainda estiver sendo gravado. As
+  amostras ficam, e o resultado aparece por alguns segundos no sensor do vídeo.
 - **Parar e guardar** encerra o vídeo ali; **Cancelar e descartar** e **Apagar ID** o apagam na hora. Desligar o interruptor
   para a gravação em andamento e não apaga os vídeos prontos antes da hora.
 - Quem entra no HA consegue ver a pasta de mídia, e um backup do HA com essa pasta, feito nessa hora, leva o vídeo junto.

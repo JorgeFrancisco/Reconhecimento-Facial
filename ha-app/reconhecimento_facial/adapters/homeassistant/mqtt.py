@@ -60,7 +60,8 @@ SHARED_SUFFIXES = (
     '_pares', '_par_escolha', '_par_diferentes', '_par_desfazer', '_par_resultado',
     '_geral_ligado', '_nome_cadastro', '_cadastrar', '_cadastro', '_pessoa_nova', '_foto_nova', '_cadastrados',
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
-    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_juntar_gravar', '_juntar_video', '_trocar_foto',
+    '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_juntar_gravar', '_juntar_video',
+    '_juntar_video_apagar', '_trocar_foto',
     '_trocar_foto_tempo', '_trocar_foto_falta', '_trocar_foto_resultado', '_trocar_foto_camera', '_trocar_foto_parar',
     '_trocar_foto_cancelar', '_apagar', '_apagar_nome', '_apagar_resultado', '_era', '_era_escolha',
 )
@@ -380,6 +381,7 @@ class Publisher:
         self.guided_requested = False  # botão "Juntar amostras do ID" apertado
         self.guided_cancel_requested = False  # botão "Cancelar e descartar" apertado
         self.guided_stop_requested = False  # botão "Parar e guardar" apertado
+        self.video_delete_requested = False  # botão "Apagar vídeo" apertado
         self._guided_left = '—'  # tempo restante publicado por último
         self.guided_seconds = saved_guided_seconds()  # campo "Tempo do Juntar amostras" (salvo em /data)
         prefs = storage.load_prefs()
@@ -604,6 +606,11 @@ class Publisher:
         self._shared(cli, 'sensor', '_juntar_video', {
             'name': 'Vídeo do Juntar amostras', 'state_topic': f'{b}/editar/juntar/video', 'icon': 'mdi:filmstrip',
         }, 'sensor.reconhecimento_facial_video_do_juntar_amostras')
+        self._shared(cli, 'button', '_juntar_video_apagar', {
+            # o vídeo do ID escolhido; o resultado aparece no sensor do vídeo
+            'name': 'Apagar vídeo do Juntar amostras', 'command_topic': f'{b}/editar/juntar/video/apagar',
+            'icon': 'mdi:delete-outline',
+        }, 'button.reconhecimento_facial_apagar_video_do_juntar_amostras')
         self._shared(cli, 'select', '_juntar_camera', {
             # só a câmera escolhida conta: outra pessoa sozinha em outro cômodo não entra no cadastro
             'name': 'Câmera do Juntar amostras', 'command_topic': f'{b}/editar/juntar/camera/set',
@@ -614,7 +621,8 @@ class Publisher:
         self.images_after = time.monotonic() + IMAGES_DELAY
         for topic in ('geral/set', 'cadastro/nome/set', 'cadastro/iniciar', 'editar/id/set', 'editar/nome/set', 'editar/renomear',
                       'editar/juntar', 'editar/juntar/tempo/set', 'editar/juntar/cancelar', 'editar/juntar/parar',
-                      'editar/juntar/camera/set', 'editar/juntar/gravar/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
+                      'editar/juntar/camera/set', 'editar/juntar/gravar/set',
+                      'editar/juntar/video/apagar', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
                       'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
                       'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set',
                       'editar/par/escolha/set', 'editar/par/diferentes', 'editar/par/desfazer',
@@ -807,6 +815,7 @@ class Publisher:
         'editar/juntar': 'guided_requested',
         'editar/juntar/parar': 'guided_stop_requested',
         'editar/juntar/cancelar': 'guided_cancel_requested',
+        'editar/juntar/video/apagar': 'video_delete_requested',
     }
     COMMANDS = {
         'geral/set': _set_all,

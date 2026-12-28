@@ -220,6 +220,36 @@ class PanelTest(Videos, base.AppTest):
         self.press('delete_requested')
         self.assertEqual(self.files(), set())
 
+    def test_button_deletes_the_video_of_the_chosen_person_and_keeps_the_samples(self):
+        self.app.video.start('FACE-OUTRO', 'x', 'Sala', 10)
+        self.switch('ON')
+        self.press('guided_requested')
+        self.press('guided_stop_requested')
+        self.app.follow_video()
+        self.assertEqual(self.files(), {'FACE-OUTRO.mp4', f'{self.ana.id}.mp4'})
+        samples = len(self.ana.prototypes)
+        for shown in ('Vídeo de Ana apagado', 'Ana não tem vídeo guardado'):
+            self.press('video_delete_requested')
+            self.app.follow_video()
+            self.assertEqual(self.published('juntar/video'), shown)
+            self.assertEqual(self.files(), {'FACE-OUTRO.mp4'})
+        self.assertEqual(len(self.ana.prototypes), samples)
+        self.app.video_note = ('', 0.0)  # o aviso sai sozinho
+        self.app.follow_video()
+        self.assertEqual(self.published('juntar/video'), 'Nenhum vídeo guardado')
+        self.app.pub.edit_id = ''
+        self.press('video_delete_requested')
+        self.app.follow_video()
+        self.assertEqual(self.published('juntar/video'), 'Escolha o ID para apagar o vídeo')
+
+    def test_button_during_the_recording_discards_it_and_the_samples_go_on(self):
+        self.switch('ON')
+        self.press('guided_requested')
+        self.press('video_delete_requested')
+        self.app.follow_video()
+        self.assertEqual((self.files(), self.app.video.recording), (set(), False))
+        self.assertTrue(self.app.hub.guided.active)
+
     def test_turning_off_the_switch_or_the_room_stops_the_recording(self):
         for off in (lambda: self.switch('OFF'), lambda: setattr(self.app.rooms[0], 'on', False)):
             self.switch('ON')

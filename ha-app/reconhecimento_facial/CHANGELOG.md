@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.53
+
+- Botão **Apagar vídeo do Juntar amostras**: apaga na hora o vídeo do ID escolhido, sem esperar a 1 hora. As amostras ficam.
+
 ## 1.3.52
 
 - **Gravar vídeo do Juntar amostras** (interruptor novo, vem desligado): ligado, o botão **Juntar amostras do ID** também
