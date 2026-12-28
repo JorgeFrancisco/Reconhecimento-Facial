@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
 from ..log import error_text, log
-from .sample import SampleInfo, with_info
+from .sample import SampleInfo, format_of, with_info
 
 FROM_GALLERY, FROM_ENTRY = 'galeria', 'entrada'  # estava valendo; ou foi barrada antes de entrar
 
@@ -39,7 +39,10 @@ class SuspendedSample:
 
     @property
     def vector(self) -> np.ndarray:
-        return with_info(np.asarray(self.sample, np.float32), SampleInfo(**self.info) if self.info else None)
+        sample = with_info(np.asarray(self.sample, np.float32), SampleInfo(**self.info) if self.info else None)
+        if sample.info is not None:  # o formato não vai para este arquivo: é refeito pelo que ela tem medido
+            sample.info = replace(sample.info, format=format_of(sample))
+        return sample
 
     @property
     def place(self) -> tuple[str, bool, str, str]:

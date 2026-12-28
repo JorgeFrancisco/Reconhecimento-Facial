@@ -16,10 +16,12 @@ from .sample import (
     ENROLLED,
     GUIDED,
     LEARNED,
+    SAMPLE_FORMAT,
     SIDES,
     UNMEASURED,
     VISITOR,
     came_by,
+    format_of,
     info_of,
     merge_info,
     pack,
@@ -34,6 +36,7 @@ from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample, SuspendedStore
 
 MAX_PROTOTYPES = 45  # amostras por pessoa em cada conjunto de ângulo (frente e dois lados), em cada luz
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
+RENEW_MIN_QUALITY = 0.10  # nota mínima da amostra nova para tomar o lugar de uma quase igual
 VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas variadas de cada ângulo
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
 PHOTO_SCORE_VERSION = 5  # versão da fórmula da nota da foto
@@ -198,6 +201,7 @@ class Gallery:
         # o SuspectWatch conferir. Só leitura: não muda o que é guardado
         self.entries: list[tuple[Identity, list[np.ndarray], list[np.ndarray]]] = []
         self.outranked = 0  # do último Juntar amostras: recusadas por serem piores que as parecidas
+        self.renewed = 0  # da última entrada: quase iguais, de formato antigo, que deram lugar às novas
         self.protect = False  # suspender sozinho as amostras de outra pessoa (o Hub liga, pela opção do App)
         self.quarantine = SuspendedStore(store.path.with_name('suspended.json'))
         self.blocked: list[SuspendedSample] = []  # as barradas na última entrada de amostras
@@ -293,6 +297,46 @@ class Gallery:
         else:
             identity.prototypes = fit_prototypes(identity.prototypes + new, reserved=reserved)
 
+    @staticmethod
+    def alike(identity: Identity, emb: np.ndarray, night: bool) -> list[np.ndarray] | None:
+        """As guardadas quase iguais a esta; None se alguma não pode sair (a do cadastro ou uma da outra luz)."""
+        stored, drawer = identity.all_prototypes, identity.night_prototypes if night else identity.prototypes
+        found = [e for e in stored if float(e @ emb) >= NEAR_DUPLICATE]
+        fixed = any(e is stored[0] or not any(e is d for d in drawer) for e in found)
+        return None if fixed else found
+
+    def twins(self, identity: Identity, sample: np.ndarray, night: bool) -> list[np.ndarray] | None:
+        """As guardadas quase iguais a esta, que sairiam para ela entrar; None se ela não deve entrar.
+
+        A de formato antigo sai sempre: não tem nota para comparar, e a nova reconhece os mesmos rostos. A do formato
+        atual só sai para uma de nota melhor e do mesmo ângulo.
+        """
+        found, quality = self.alike(identity, sample, night), quality_of(sample)
+        if not found:
+            return found
+        if format_of(sample) < SAMPLE_FORMAT or quality < RENEW_MIN_QUALITY:
+            return None
+        worse = (format_of(e) < format_of(sample) or side_of(e) == side_of(sample) and quality_of(e) < quality for e in found)
+        return found if all(worse) else None
+
+    def _renew(self, identity: Identity, new: list[np.ndarray], night: bool) -> None:
+        """Soma amostras à gaveta; cada uma toma o lugar das quase iguais piores, que só saem se ela ficar."""
+        for sample in new:
+            out = self.twins(identity, sample, night) or []
+            before = identity.night_prototypes if night else identity.prototypes
+            left = [e for e in before if not any(e is o for o in out)]
+            if night:
+                identity.night_prototypes = left
+            else:
+                identity.prototypes = left
+            self._add(identity, [sample], night)
+            if _holds(identity, sample):
+                self.renewed += sum(format_of(e) < SAMPLE_FORMAT for e in out)
+            elif night:
+                identity.night_prototypes = before
+            else:
+                identity.prototypes = before
+
     def count_recognition(self, identity: Identity) -> None:
         identity.recognitions += 1
 
@@ -311,12 +355,16 @@ class Gallery:
               night: bool = False) -> bool:
         """Guarda amostra nova só quando o reconhecimento é bem seguro (evita misturar pessoas).
 
-        Devolve se ela ficou: com o conjunto cheio, a pior que as parecidas não entra.
+        Devolve se ela ficou: com o conjunto cheio, a pior que as parecidas não entra. `self.renewed`: quantas
+        quase iguais, de formato antigo, deram lugar a ela.
         """
-        if not learn_threshold <= sim < NEAR_DUPLICATE or self.belongs_to_other(identity, emb):
+        self.renewed = 0
+        if sim < learn_threshold or self.belongs_to_other(identity, emb):
             return False
         sample = came_by(emb, LEARNED)
-        self._add(identity, [sample], night)
+        if self.twins(identity, sample, night) is None:
+            return False
+        self._renew(identity, [sample], night)
         if not _holds(identity, sample):
             return False
         self._dirty = True
@@ -406,10 +454,12 @@ class Gallery:
     def add_samples(self, identity: Identity, embs: list[np.ndarray], night: bool = False) -> int:
         """Soma amostras novas a um ID (cadastro guiado), no conjunto da luz em que foram vistas.
 
-        Devolve quantas entraram. `self.outranked`: quantas não ficaram, por serem piores que as parecidas.
+        Devolve quantas entraram. `self.outranked`: quantas não ficaram, por serem piores que as parecidas;
+        `self.renewed`: quantas quase iguais, de formato antigo, deram lugar às novas.
         """
-        new: list[np.ndarray] = [came_by(e, GUIDED) for e in self.select_prototypes(embs)
-               if not identity.all_prototypes or self.similarity(identity, e) < NEAR_DUPLICATE]
+        self.renewed = 0
+        new: list[np.ndarray] = [e for e in (came_by(s, GUIDED) for s in self.select_prototypes(embs))
+                                 if self.twins(identity, e, night) is not None]
         before = identity.all_prototypes
         admitted = self._admit(identity, [(new, night)])
         new = [e for e in admitted if _holds(identity, e)]
@@ -499,7 +549,7 @@ class Gallery:
         self.blocked = [record for _, record in held]
         out = {id(emb) for emb, _ in held}
         for embs, night in groups:
-            self._add(identity, [e for e in embs if id(e) not in out], night)
+            self._renew(identity, [e for e in embs if id(e) not in out], night)
         return [e for e, _ in arriving if id(e) not in out]
 
     def _record(self, identity: Identity, emb: np.ndarray, night: bool, origin: str, index: int, batch: int,
@@ -508,7 +558,9 @@ class Gallery:
         return SuspendedSample(fingerprint(emb), identity.id, self.display_name(identity), origin, night, index, batch, now,
                                verdict.resembles, other.id if other else None, list(verdict.evidence),
                                dict(verdict.measures), [float(v) for v in emb],
-                               info.to_dict() if (info := info_of(emb)) is not None else None)
+                               # sem o formato: para a 1.3.49, um campo desconhecido tornaria o arquivo ilegível
+                               {k: v for k, v in info.to_dict().items() if k != 'format'}
+                               if (info := info_of(emb)) is not None else None)
 
     def _hold(self, records: list[SuspendedSample]) -> bool:
         """Guarda as suspensas no disco ANTES de elas saírem da galeria. Devolve se gravou."""

@@ -20,7 +20,7 @@ from .config import CameraConfig, Settings
 from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
-from .gallery import NEAR_DUPLICATE, PHOTO_IMPROVEMENT, Gallery, Identity, Match
+from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import Guided
 from .log import error_text, log
@@ -823,14 +823,19 @@ class Engine:
         sim = self.gallery.similarity(identity, mean)
         if sim < self.settings.learn_threshold:
             return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
-        if sim >= NEAR_DUPLICATE:
-            return f'quase_igual ({sim:.2f}, já tem amostra assim)'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
+        repeated = f'quase_igual ({sim:.2f}, já tem amostra assim)'
+        if self.gallery.alike(identity, mean, night) is None:
+            return repeated  # sem medir o ângulo à toa
         mean = self._measured(with_info(mean, merge_info(track.good_embs)), frame, face, now)
+        if self.gallery.twins(identity, mean, night) is None:
+            return repeated
         if not self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night):
             if self.gallery.belongs_to_other(identity, mean):
                 return 'outra_pessoa (parece mais outra pessoa cadastrada)'
             return 'pior (o conjunto deste ângulo está cheio de amostras melhores)'
+        if self.gallery.renewed:
+            self._learn_note += f'; no lugar de {self.gallery.renewed} de formato antigo'
         return None

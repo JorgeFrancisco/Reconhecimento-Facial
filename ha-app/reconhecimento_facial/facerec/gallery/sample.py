@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 import numpy as np
@@ -21,6 +21,10 @@ ENROLLED, VISITOR, GUIDED, LEARNED = 'cadastro', 'visitante', 'juntar amostras',
 FRONT, LEFT, RIGHT, UNMEASURED = 'de frente', 'virado para a esquerda', 'virado para a direita', 'sem ângulo'
 SIDES = (FRONT, LEFT, RIGHT)
 FRONT_LIMIT = 20.0  # graus para cada lado que ainda contam como de frente
+# formato dos dados de cada amostra (o do arquivo é outro: store.SCHEMA_VERSION). A de formato antigo dá o lugar a
+# uma nova quase igual: aumente o número quando a amostra passar a ter algo que as antigas não têm
+OLD_FORMAT = 1  # sem ângulo ou sem nota de qualidade
+SAMPLE_FORMAT = 2  # com ângulo e nota de qualidade
 UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
 
 
@@ -37,6 +41,7 @@ class SampleInfo:
     pitch: float | None = None  # ângulo vertical
     bright: float | None = None  # brilho do rosto, de 0 a 255
     quality: float | None = None  # nota de qualidade (eDifFIQA)
+    format: int | None = field(default=None, compare=False)  # não existia antes da 1.3.50 (ver format_of)
 
     def to_dict(self) -> dict:
         return {k: v for k in INFO_FIELDS if (v := getattr(self, k)) is not None}
@@ -77,6 +82,14 @@ def quality_of(vector) -> float:
     return -np.inf if info is None or info.quality is None else info.quality
 
 
+def format_of(vector) -> int:
+    """Formato da amostra; nas gravadas antes da 1.3.50, pelo que ela tem medido."""
+    info = info_of(vector)
+    if info is None or info.yaw is None or info.quality is None:
+        return OLD_FORMAT
+    return SAMPLE_FORMAT if info.format is None else int(info.format)
+
+
 def sides_text(samples: list) -> str:
     """Ex.: '3 de frente e 2 de lado'."""
     sides = Counter(map(side_of, samples))
@@ -86,7 +99,8 @@ def sides_text(samples: list) -> str:
 
 
 def came_by(vector: np.ndarray, how: str) -> Sample:
-    return with_info(vector, replace(info_of(vector) or SampleInfo(), how=how))
+    info = replace(info_of(vector) or SampleInfo(), how=how, format=None)
+    return with_info(vector, replace(info, format=format_of(with_info(vector, info))))
 
 
 def merge_info(vectors: list) -> SampleInfo | None:

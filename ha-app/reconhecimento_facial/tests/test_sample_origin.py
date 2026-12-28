@@ -13,7 +13,7 @@ from adapters.homeassistant import storage
 from facerec.config import Settings
 from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
 from facerec.gallery.sample import (
-    ENROLLED, GUIDED, LEARNED, UNKNOWN_ROOM, VISITOR, SampleInfo, info_of, merge_info, pack, rooms_text, unpack, with_info,
+    ENROLLED, GUIDED, LEARNED, OLD_FORMAT, SAMPLE_FORMAT, UNKNOWN_ROOM, VISITOR, SampleInfo, format_of, info_of, merge_info, pack, rooms_text, unpack, with_info,
 )
 from facerec.gallery.store import OLD_COPY_KEEP
 from facerec.gallery.suspects import Strong
@@ -214,6 +214,17 @@ class OriginTest(Base):
         self.assertEqual(info_of(held[0].vector).room, 'Sala')
         self.assertEqual(len(self.gallery.restore_suspended(held)), 1)
         self.assertEqual(self.path.read_bytes(), original)
+
+    def test_format_goes_with_the_sample_but_not_to_the_suspended_file(self):
+        ana = self.gallery.enroll([seen(e) for e in self.far(6)], 'Ana')
+        self.assertEqual({info_of(p).format for p in ana.prototypes}, {SAMPLE_FORMAT})
+        self.assertEqual({format_of(p) for p in self.open().identities[0].prototypes}, {SAMPLE_FORMAT})
+        self.assertEqual(format_of(seen(self.person)), SAMPLE_FORMAT)  # gravada antes da 1.3.50, com as medidas
+        self.assertEqual(format_of(seen(self.person, yaw=None)), OLD_FORMAT)
+        self.assertEqual(format_of(self.person), OLD_FORMAT)
+        self.gallery.suspend([(ana.id, False, ana.prototypes[2], Strong('', 'Bia', ('teste',)))])
+        raw = json.loads(self.gallery.quarantine.path.read_text(encoding='utf-8'))
+        self.assertNotIn('format', raw['suspended'][0]['info'])  # a 1.3.49 não abriria o arquivo
 
     def test_suspended_file_of_the_previous_version(self):
         ana = self.gallery.enroll(self.far(6), 'Ana')

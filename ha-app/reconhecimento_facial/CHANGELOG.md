@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.50
+
+- **As amostras antigas vão dando lugar às novas**: no **Juntar amostras** e no aprendizado, a amostra nova quase igual a
+  uma guardada (0,85 ou mais) era sempre recusada. Agora, com nota de 0,10 ou mais, ela entra no lugar da guardada de
+  formato antigo (sem ângulo ou sem nota). Entre duas do formato atual e do mesmo ângulo, fica a de melhor nota.
+- A amostra do cadastro nunca sai, e a de uma luz não tira a da outra.
+- Cada amostra passa a ter o número do seu formato: se ele mudar de novo, a mesma regra renova a galeria.
+- O resultado do Juntar e o log mostram quantas de formato antigo saíram.
+
 ## 1.3.49
 
 - **Correção:** a lista podia continuar com o nome de quem já saiu, com o cartão dizendo que o cômodo está vazio. A lista

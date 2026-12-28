@@ -300,7 +300,7 @@ máscara ou mão cobrindo e sem óculos escuros. Foto ou tela diante da câmera 
 (prova de vida; não vale no infravermelho), nem abre oferta de cadastro, e o rosto não pode
 encher a imagem. Também precisa estar parecido o bastante com o
 cadastro (opção **Limiar para aprender**, 0,6) e não ser quase igual a uma amostra que já
-existe (0,85 ou mais). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
+existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras de luz normal e de pouca luz**). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
 com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
 `quase_igual`, `foto_ou_tela`, `perto_demais`), e cada passagem diz o que houve em cada tentativa.
 
@@ -335,6 +335,10 @@ esquerda** e **virado para a direita** (da imagem). Enquanto há espaço, todo r
 duas amostras mais parecidas sai a de pior qualidade, então uma ruim não tira o lugar de uma boa. A nota de qualidade já
 cai com rosto pequeno, borrado, escuro ou virado. As amostras de antes da 1.3.33 não têm ângulo: ficam no espaço que
 sobra e são as primeiras a sair. A do cadastro original nunca sai.
+
+Uma amostra nova quase igual a uma guardada (0,85 ou mais) toma o lugar dela em dois casos: se a guardada é de formato
+antigo (sem ângulo ou sem nota) e a nova tem nota de 0,10 ou mais, ou se as duas são do mesmo ângulo e a nova tem nota
+melhor. Nos outros casos, a nova é recusada. Assim as antigas saem aos poucos, sem deixar de reconhecer a pessoa.
 
 Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
 pouca luz: as amostras vão para a gaveta de pouca luz e não apagam as de luz normal.

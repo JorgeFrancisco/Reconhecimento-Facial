@@ -3,13 +3,16 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 from facerec.config import Settings, migrate_option_keys
 from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
 from facerec.gallery.gallery import VARIED_PER_CAPTURE, fit_prototypes
-from facerec.gallery.sample import FRONT, LEFT, RIGHT, UNMEASURED, SampleInfo, side_of, sides_count, sides_text, with_info
+from facerec.gallery.sample import (
+    FRONT, LEFT, RIGHT, SAMPLE_FORMAT, UNMEASURED, SampleInfo, info_of, side_of, sides_count, sides_text, with_info,
+)
 from facerec.gallery.suspects import Strong
 
 from tests.helpers import random_person, sample_of, with_similarity
@@ -47,7 +50,7 @@ class GalleryTest(unittest.TestCase):
         ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         before = len(ana.prototypes)
         self.assertFalse(self.gallery.learn(ana, sample_of(self.ana), 0.55, 0.6))  # pouco seguro
-        self.assertFalse(self.gallery.learn(ana, sample_of(self.ana), 0.9, 0.6))  # quase igual: nada novo
+        self.assertFalse(self.gallery.learn(ana, sample_of(ana.prototypes[0], 0.01), 0.9, 0.6))  # quase igual: nada novo
         self.assertTrue(self.gallery.learn(ana, sample_of(self.ana), 0.7, 0.6))
         self.assertEqual(len(ana.prototypes), before + 1)
 
@@ -211,6 +214,63 @@ class AngleSetsTest(unittest.TestCase):
         self.gallery.suspend([(self.ana.id, False, out, Strong('', 'Bia', ('teste',)))])
         self.gallery.learn(self.ana, measured(self.person, 0, 0.9), 0.7, 0.6)
         self.assertEqual(sides_count(self.ana.prototypes)[FRONT], MAX_PROTOTYPES - 1)
+
+    def renewal(self, stored, quality, yaw=0.0, night=False, near=0.9):
+        """Aprende um rosto quase igual a `stored`, a segunda amostra da pessoa. Devolve (entrou, a guardada saiu)."""
+        self.ana.prototypes = [self.ana.prototypes[0], stored]
+        self.ana.night_prototypes = []
+        new = with_info(with_similarity(stored, near), SampleInfo('Sala', 1e9, yaw=yaw, quality=quality))
+        entered = self.gallery.learn(self.ana, new, near, 0.6, night)
+        return entered, not any(p is stored for p in self.ana.all_prototypes)
+
+    def test_near_duplicate_takes_the_place_of_the_old_format(self):
+        old = with_similarity(self.person, 0.7)
+        self.assertEqual(self.renewal(old, 0.1), (True, True))
+        self.assertEqual(self.gallery.renewed, 1)
+        self.assertEqual(info_of(self.ana.prototypes[-1]).format, SAMPLE_FORMAT)
+        self.assertEqual(self.renewal(old, 0.09), (False, False))  # fraca demais para tomar o lugar
+        self.assertEqual(self.renewal(old, None), (False, False))  # sem nota, a nova também é de formato antigo
+        self.assertEqual(self.renewal(old, 0.9, yaw=None), (False, False))
+        self.assertEqual(self.renewal(old, 0.9, night=True), (False, False))  # a de luz normal fica
+        self.assertEqual(self.renewal(old, 0.9, near=0.8), (True, False))  # diferente: entra sem tirar nenhuma
+        self.assertEqual(self.gallery.renewed, 0)
+
+    def test_near_duplicate_of_the_current_format_needs_a_better_quality(self):
+        stored = measured(self.person, 0, 0.5)
+        self.assertEqual(self.renewal(stored, 0.6), (True, True))
+        self.assertEqual(self.gallery.renewed, 0)  # não era de formato antigo
+        self.assertEqual(self.renewal(stored, 0.5), (False, False))
+        self.assertEqual(self.renewal(stored, 0.9, yaw=40.0), (False, False))  # outro ângulo não tira
+
+    def test_enrollment_sample_never_gives_its_place(self):
+        first = self.ana.prototypes[0]
+        near = with_info(with_similarity(first, 0.9), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.9))
+        self.assertFalse(self.gallery.learn(self.ana, near, 0.9, 0.6))
+        self.assertEqual(self.gallery.add_samples(self.ana, [near]), 0)
+        self.assertIs(self.ana.prototypes[0], first)
+
+    def test_old_sample_stays_when_the_new_one_does_not_fit(self):
+        old = with_similarity(self.person, 0.7)
+        full = self.many(0, 0.9)
+        self.ana.prototypes += [old, *full]
+        new = with_info(with_similarity(old, 0.9), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.1))
+        with mock.patch('facerec.gallery.gallery.fit_prototypes', side_effect=lambda p, reserved: p[:-1]):
+            self.assertFalse(self.gallery.learn(self.ana, new, 0.9, 0.6))
+        self.assertTrue(any(p is old for p in self.ana.prototypes))
+        self.assertEqual(len(self.ana.prototypes), len(full) + 2)
+        self.ana.night_prototypes = [old]
+        self.ana.prototypes = [self.ana.prototypes[0]]
+        with mock.patch('facerec.gallery.gallery.fit_prototypes', side_effect=lambda p, reserved: p[:-1]):
+            self.assertFalse(self.gallery.learn(self.ana, new, 0.9, 0.6, night=True))
+        self.assertIs(self.ana.night_prototypes[0], old)
+
+    def test_guided_capture_renews_the_old_format(self):
+        old = [with_similarity(self.person, 0.7) for _ in range(4)]
+        self.ana.prototypes += old
+        new = [with_info(with_similarity(e, 0.9), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.3)) for e in old]
+        self.assertGreaterEqual(self.gallery.add_samples(self.ana, new), 4)
+        self.assertEqual(self.gallery.renewed, 4)
+        self.assertFalse(any(p is e for p in self.ana.prototypes for e in old))
 
     def test_capture_keeps_the_best_of_each_angle(self):
         faces = self.many(0, 0.1, 30) + self.many(0, 0.8, 10) + self.many(40, 0.1, 5)

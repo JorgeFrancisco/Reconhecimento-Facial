@@ -1021,6 +1021,28 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(kept)
         self.assertTrue(all(q is None or q >= 0.10 for q in kept), kept)
 
+    def test_guided_message_tells_how_many_old_ones_gave_their_place(self):
+        weak, _seen_here = self.guided_setup()
+        old = [with_similarity(weak.prototypes[0], 0.8) for _ in range(4)]
+        weak.prototypes = [weak.prototypes[0], *old]
+        self.hub.guided.start(weak, self.now)
+        for e in old:
+            face = with_info(with_similarity(e, 0.95), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.3))
+            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'na Sala', False, self.now)
+        self.assertIn('no lugar de piores ou repetidas (4 de formato antigo)', self.hub.guided.stop())
+
+    def test_learning_renews_an_old_sample(self):
+        ana = self.gallery.by_name('Ana')
+        old = with_similarity(self.ana, 0.7)
+        ana.prototypes = [ana.prototypes[0], old]
+        near = with_similarity(old, 0.95)
+        with mock.patch.object(self.quality, 'angles', return_value=(0.0, 0.0)):
+            for _ in range(8):
+                self.step(FakeFace(100, 100), near)
+        self.assertFalse(any(p is old for p in ana.prototypes))
+        self.engine.pause()
+        self.assertIn('no lugar de 1 de formato antigo', str(self.engine.take_passages()))
+
     def test_guided_capture_takes_any_quality_when_there_are_few_samples(self):
         person, message = self.guided_with([0.0, 0.01, 0.02, 0.09], ENOUGH_SAMPLES - 1)
         self.assertNotIn('nota abaixo', message)

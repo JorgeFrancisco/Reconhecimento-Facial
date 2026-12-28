@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .gallery import VARIED_PER_CAPTURE, Gallery, Identity, normalize
-from .gallery.sample import info_of, sides_text
+from .gallery.sample import SAMPLE_FORMAT, format_of, info_of, sides_text
 from .log import log
 
 TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
@@ -211,9 +211,16 @@ class Guided:
         if new:
             text += f' ({sides_text(new)})'
         if replaced:
-            text += f', {replaced} no lugar de {"uma pior ou repetida" if replaced == 1 else "piores ou repetidas"}'
+            text += _replaced_text(replaced, [e for e in before if not any(e is k for k in kept)])
         refused = ([low] if weak else []) + _refusals(repeated, outranked, blocked)
         return text + (f'; recusadas: {", ".join(refused)}' if refused else '') + '.'
+
+
+def _replaced_text(replaced: int, gone: list) -> str:
+    """Quantas entraram no lugar de outras (`gone`: as que saíram)."""
+    old_format = sum(format_of(e) < SAMPLE_FORMAT for e in gone)
+    text = f', {replaced} no lugar de {"uma pior ou repetida" if replaced == 1 else "piores ou repetidas"}'
+    return text + (f' ({old_format} de formato antigo)' if old_format else '')
 
 
 def _refusals(repeated: int, outranked: int, blocked: list) -> list[str]:
