@@ -48,11 +48,14 @@ def blank_patience(tries: int) -> float:
     return min(BLANK_PATIENCE * 2 ** min(tries, 10), MAX_BLANK_PATIENCE)
 
 
+Image = np.ndarray | CompactImage  # em BGR, ou como sai da placa de vídeo
+
+
 class BlankVideo(Exception):
     """O ffmpeg só entrega imagem lisa: o decodificador não se recupera sozinho, é preciso reabrir."""
 
 
-def pixels(frame) -> np.ndarray:
+def pixels(frame: Image) -> np.ndarray:
     """Amostra da imagem: um pixel a cada 16 (todos, se ela for pequena)."""
     step = 16 if min(frame.shape[:2]) >= 160 else 1
     if isinstance(frame, CompactImage):
@@ -60,13 +63,13 @@ def pixels(frame) -> np.ndarray:
     return frame[::step, ::step].reshape(-1, 3).astype(np.int16)
 
 
-def green(frame: np.ndarray) -> bool:
+def green(frame: Image) -> bool:
     """Quase tudo verde puro (Y, U e V zerados): imagem vazia do decodificador, nunca uma cena."""
     b, g, r = pixels(frame).T
     return bool(((b < 20) & (r < 20) & (g > 100)).mean() > 0.8)
 
 
-def blank(frame: np.ndarray) -> bool:
+def blank(frame: Image) -> bool:
     """Imagem vazia do decodificador (ainda sem imagem-chave): verde puro ou de uma cor só.
 
     A imagem vazia vem com Y, U e V zerados, que em BGR é (0, ~135, 0): verde puro, às vezes com
@@ -308,7 +311,7 @@ class Camera:
         self.webcam_size = webcam_size
         self.status = 'Conectando...'
         self.connected = False
-        self.frame: np.ndarray | None = None
+        self.frame: Image | None = None
         self.seq = 0
         self.cond = threading.Condition()
         self.running = True
@@ -452,7 +455,7 @@ class Camera:
                 if compact:
                     if frames == 0:  # escrito junto com a primeira imagem
                         messages.color_ready.wait(COLOR_TIMEOUT)
-                    frame = CompactImage(buf, width, height, *(messages.color or (False, '')))
+                    frame: Image = CompactImage(buf, width, height, *(messages.color or (False, '')))
                 else:
                     frame = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
                 last_ok[0] = arrived = time.monotonic()
@@ -503,7 +506,7 @@ class Camera:
         self.frame_time = self._clock_base + pts
         self._delays.append(arrived - self.frame_time)
 
-    def _still_blank(self, frame: np.ndarray, arrived: float, frames: int, messages: _FfmpegMessages) -> bool:
+    def _still_blank(self, frame: Image, arrived: float, frames: int, messages: _FfmpegMessages) -> bool:
         """Imagem lisa que ainda pode virar imagem boa; lisa por tempo demais, manda reabrir (BlankVideo)."""
         if not blank(frame):
             self._blank_since, self._blank_tries = None, 0
@@ -550,12 +553,12 @@ class Camera:
             return None
         return 100 * (spent - mark[1]) / (now - mark[2])
 
-    def read(self) -> tuple[np.ndarray | None, int]:
+    def read(self) -> tuple[Image | None, int]:
         """Quadro mais recente e o número dele, sem esperar."""
         with self.cond:
             return self.frame, self.seq
 
-    def wait(self, last_seq: int, timeout: float = 2.0) -> tuple[np.ndarray | None, int]:
+    def wait(self, last_seq: int, timeout: float = 2.0) -> tuple[Image | None, int]:
         """Espera um quadro mais novo que `last_seq` (até `timeout` s)."""
         with self.cond:
             self.cond.wait_for(lambda: self.seq > last_seq or not self.running, timeout=timeout)

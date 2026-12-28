@@ -78,7 +78,7 @@ class CpuParts:
         steps, self._spent = self._spent, {}
         threads, total = thread_cpu_seconds(), process_cpu_seconds()
         mark, self._mark = self._mark, (threads, total) if total is not None and threads else None
-        if mark is None or self._mark is None:
+        if mark is None or total is None or self._mark is None:
             return None
         used = {tid: spent - mark[0].get(tid, 0.0) for tid, spent in threads.items()}
         names = {t.native_id: t.name for t in threading.enumerate()}

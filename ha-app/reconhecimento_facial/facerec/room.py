@@ -194,7 +194,7 @@ class RoomVideo:
         if frame is None or seq == self.last_seq:
             return None
         self.last_seq = seq
-        if self.mirror and self.detect is None:
+        if self.mirror and self.detect is None and isinstance(frame, np.ndarray):  # a webcam não usa o formato compacto
             frame = cv2.flip(frame, 1)
         result = self.engine.process(frame, detail=detail, detail_synced=synced, detail_size=size)
         self._room_seen()
