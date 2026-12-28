@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.48
+
+- **Correção:** com um rosto sem nome no cômodo, o sensor mudava para "Alguém não identificado", mas a imagem da lista
+  continuava com o texto de cômodo vazio.
+
 ## 1.3.47
 
 - **Alguém não identificado**: quando o App vê um rosto e não consegue dar o nome, o sensor **Quem está** mostra isso, e não

@@ -438,6 +438,14 @@ class ListTest(base.AppTest):
         (row,), *_ = self.publish(unknown=[self.app.gallery.display_name(visitor)])
         self.assertEqual((row.name, row.ident, row.known), ('Visitante', visitor.id, False))
 
+    def test_empty_list_is_drawn_again_when_only_its_text_changes(self):
+        self.publish()
+        seen = types.SimpleNamespace(known=[], unknown=[], unidentified=True)
+        for _ in range(2):  # viu um rosto sem nome: a imagem não pode continuar "Sala vazia"
+            self.app.publish_list(self.room, seen)
+        self.assertEqual(self.sent.call_count, 2)  # a vazia e a do rosto, uma vez cada
+        self.assertEqual(self.panel.call_args.args[2], 'Rosto visto, sem identificar')
+
     def test_text_of_an_empty_list(self):
         self.assertIn('Sala', self.publish()[2])
         seen = types.SimpleNamespace(known=[], unknown=[], unidentified=True)

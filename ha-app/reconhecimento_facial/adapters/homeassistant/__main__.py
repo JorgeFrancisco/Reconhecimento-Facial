@@ -434,8 +434,9 @@ class HomeAssistantApp:
             return
         rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)
+        empty = self._empty_text(room, presence)
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
+            tuple((r.name, r.ident, r.status) for r, _ in rows), '' if rows else empty, mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
@@ -444,7 +445,6 @@ class HomeAssistantApp:
         if live and tick >= self.mesh_retry_at:  # sem a malha, a lista sai só com as fotos
             self.mesh_retry_at = tick + MESH_RETRY
             self.guarded(f'malha {room.camera.of_room}', self._draw_live, room, rows)
-        empty = self._empty_text(room, presence)
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
         room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
 
