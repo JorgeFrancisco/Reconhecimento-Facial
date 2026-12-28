@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.37
+
+- **O vídeo das câmeras abre mais rápido**: o App não espera mais o ffmpeg estimar o ritmo do vídeo antes da primeira
+  imagem. Medido em uma câmera, fora do servidor: 0,4 s em vez de 1,1 s. Quem passa rápido tem mais chance de ser visto.
+- O log mostra em quantos segundos cada vídeo abriu.
+
 ## 1.3.36
 
 - **Medir ângulo do rosto** mostra ao vivo também o ângulo vertical: "virado (lateral +30°, vertical -15°)". Positivo é

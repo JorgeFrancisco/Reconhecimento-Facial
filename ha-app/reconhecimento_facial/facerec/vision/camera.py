@@ -115,6 +115,10 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     primeira imagem-chave. O decodificador começava sem base e esperava a próxima, 4 s depois. Medido na
     iM4 (27/12/2026): primeira imagem em 4,4 s com ele e em 1,8 s sem, com o mesmo atraso depois.
 
+    `-fpsprobesize 0`: sem ele, o ffmpeg só entrega a primeira imagem depois de contar vários quadros para
+    estimar o ritmo do vídeo, que aqui não serve para nada (quem escolhe os quadros é o `select`). Medido
+    na iM4 (27/12/2026), decodificando no processador: 0,43 s até a primeira imagem, contra 1,05 s.
+
     A imagem que sai da placa (nv12) passa por yuv420p antes de virar BGR: a conversão direta de
     nv12 para BGR do ffmpeg tinge a imagem (azul +2, vermelho -2). Com o infravermelho ligado, a
     imagem cinza da câmera chegava com cor 2,0 e o App não reconhecia o infravermelho (o limite é
@@ -122,7 +126,7 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
     """
     cmd = ['ffmpeg', '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info']
     if source.startswith('rtsp'):
-        cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000)]
+        cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000), '-fpsprobesize', '0']
     cmd += ['-flags', 'low_delay']
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
     keep = pick_frames(fps)
@@ -381,6 +385,7 @@ class Camera:
         """Roda o ffmpeg até a câmera parar: quantas imagens chegaram e as últimas mensagens dele."""
         gpu_scale = self.hardware and self.scale_driver is not None
         cmd = ffmpeg_command(self.source, self.max_fps, hardware=self.hardware, gpu_scale=gpu_scale)
+        opened = time.monotonic()
         env = dict(os.environ, LIBVA_DRIVER_NAME=self.scale_driver) if gpu_scale and self.scale_driver else None
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self._proc = proc
@@ -415,7 +420,7 @@ class Camera:
                 delivered += 1
                 if delivered == 1:
                     log(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
-                        f'até {self.max_fps:g} quadros/s)')
+                        f'até {self.max_fps:g} quadros/s), abriu em {arrived - opened:.1f} s')
                     self.status, self.connected = 'Conectado', True
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
