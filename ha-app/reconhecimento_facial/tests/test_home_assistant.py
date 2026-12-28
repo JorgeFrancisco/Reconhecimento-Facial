@@ -398,7 +398,7 @@ class ListTest(base.AppTest):
     def publish(self, *views, known=(), unknown=()):
         self.room.faces, self.room.faces_at = list(views), time.monotonic()
         self.room.list_key = None
-        self.app.publish_list(self.room, types.SimpleNamespace(known=list(known), unknown=list(unknown)))
+        self.app.publish_list(self.room, types.SimpleNamespace(known=list(known), unknown=list(unknown), unidentified=False))
         return self.panel.call_args.args
 
     def view(self, **kwargs):
@@ -440,13 +440,15 @@ class ListTest(base.AppTest):
 
     def test_text_of_an_empty_list(self):
         self.assertIn('Sala', self.publish()[2])
+        seen = types.SimpleNamespace(known=[], unknown=[], unidentified=True)
+        self.assertEqual(self.app._empty_text(self.room, seen), 'Rosto visto, sem identificar')
         self.room.entities.mesh_on = True
         self.assertEqual(self.publish()[2], 'Nenhum rosto na imagem')
         self.room.on = False
         self.assertEqual(self.publish()[2], 'Reconhecimento desligado')
 
     def test_same_list_is_not_sent_again(self):
-        presence = types.SimpleNamespace(known=[], unknown=[])
+        presence = types.SimpleNamespace(known=[], unknown=[], unidentified=False)
         self.publish()
         self.room.entities.photos_pending = False
         self.app.publish_list(self.room, presence)

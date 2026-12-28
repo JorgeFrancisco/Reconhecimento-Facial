@@ -183,7 +183,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 
 | Entidade | O que é |
 |---|---|
-| `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo (ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o cômodo, e o atributo `erro` traz o motivo |
+| `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o cômodo, e o atributo `erro` traz o motivo |
 | `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem horário, prova de vida e a última confirmação |
 | `sensor.confianca_da_pessoa_confirmada_na_sala` | A menor semelhança dos quadros da confirmação, de 0 a 100 (não é porcentagem de certeza) |
 | `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele cômodo (começa ligado) |

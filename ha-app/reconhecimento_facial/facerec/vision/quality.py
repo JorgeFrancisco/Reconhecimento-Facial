@@ -52,6 +52,19 @@ def is_frontal(face) -> bool:
     return abs(nose[0] - (left_eye[0] + right_eye[0]) / 2) < 0.35 * eye_distance
 
 
+def face_sharpness(gray: np.ndarray) -> float:
+    """Nitidez (0 a 1) do rosto em cinza, reduzido a 112 px: a mesma escala para rostos grandes e pequenos."""
+    standard = cv2.resize(gray, (112, 112), interpolation=cv2.INTER_AREA)
+    return float(min(cv2.Laplacian(standard, cv2.CV_64F).var() / 400.0, 1.0))
+
+
+def sharpness_of(frame: np.ndarray, face) -> float:
+    """Nitidez do rosto no quadro (0 se ele ficou fora da imagem)."""
+    x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
+    region = frame[max(0, y1) : max(0, y2), max(0, x1) : max(0, x2)]
+    return face_sharpness(cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)) if region.size else 0.0
+
+
 def face_score(frame: np.ndarray, face) -> float:
     """Nota da imagem do rosto (0 a 1000). Cada critério vale de 0 a 1 e eles se multiplicam:
     se QUALQUER um for ruim (borrada, escura, estourada, de lado), a foto toda fica ruim."""
@@ -67,9 +80,7 @@ def face_score(frame: np.ndarray, face) -> float:
         return 0.0
     # tamanho: cresce até ~100 px e para (rosto grande e borrado não vence mais)
     size = min(side / 100.0, 1.0) ** 0.5
-    # nitidez medida no rosto reduzido a 112 px (mesma escala para rostos grandes e pequenos)
-    standard = cv2.resize(gray, (112, 112), interpolation=cv2.INTER_AREA)
-    sharpness = min(cv2.Laplacian(standard, cv2.CV_64F).var() / 400.0, 1.0)
+    sharpness = face_sharpness(gray)
     # luz no centro do rosto: ideal perto de 150; cai rápido para escuro ou estourado
     mean = float(center.mean())
     light = float(np.exp(-(((mean - 150.0) / 60.0) ** 2))) * max(0.0, 1.0 - 4.0 * float((center > 240).mean()))

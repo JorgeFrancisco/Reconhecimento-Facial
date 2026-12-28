@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 NEW_PERSON = 'Desconhecido (pessoa nova)'
+UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no cômodo
 
 
 def is_unknown(name: str) -> bool:
@@ -21,17 +22,27 @@ def join_names(names: list[str]) -> str:
 class PresenceState:
     known: list[str]  # nomes de quem está no cômodo
     unknown: list[str]  # "Desconhecido (...)" presentes
-    text: str  # "Ana", "Ana e Desconhecido", "Ninguém"...
+    text: str  # "Ana", "Ana e Desconhecido", "Alguém não identificado", "Ninguém"...
     countdown: str  # "agora", "mm:ss" até ficar vazio, ou "—"
+    unidentified: bool = False  # só há rosto que não deu para identificar
 
 
 class Presence:
     def __init__(self, timeout: float) -> None:
         self.timeout = timeout
         self.seen: dict[str, float] = {}  # nome exibido -> última vez visto
+        self.unidentified_at: float | None = None  # último rosto sem nome (não conta como nome nem acelera a análise)
 
     def __bool__(self) -> bool:
         return bool(self.seen)
+
+    def mark_unidentified(self, now: float) -> None:
+        """Há um rosto de verdade no cômodo, mas não deu para saber de quem."""
+        self.unidentified_at = now
+
+    def clear(self) -> None:
+        self.seen.clear()
+        self.unidentified_at = None
 
     def mark(self, name: str, now: float) -> None:
         self.seen[name] = now
@@ -52,21 +63,29 @@ class Presence:
     def extend(self, seconds: float, now: float) -> None:
         """Tempo sem conseguir ver o cômodo (análise com erro, câmera sem imagem) não conta como ausência."""
         self.seen = {name: min(seen + seconds, now) for name, seen in self.seen.items()}
+        if self.unidentified_at is not None:
+            self.unidentified_at = min(self.unidentified_at + seconds, now)
 
     def expired(self, now: float) -> bool:
         """Ninguém foi visto dentro do tempo da presença (sem tirar ninguém)."""
-        return all(now - seen >= self.timeout for seen in self.seen.values())
+        times = [*self.seen.values(), *([] if self.unidentified_at is None else [self.unidentified_at])]
+        return all(now - seen >= self.timeout for seen in times)
 
     def update(self, now: float) -> PresenceState:
         """Tira quem passou do tempo e devolve o estado atual."""
         for name in [n for n, t in self.seen.items() if now - t >= self.timeout]:
             del self.seen[name]
+        if self.unidentified_at is not None and now - self.unidentified_at >= self.timeout:
+            self.unidentified_at = None
         present = sorted(self.seen)
         known = [n for n in present if not is_unknown(n)]
         unknown = [n for n in present if is_unknown(n)]
-        text = join_names(known + (['Desconhecido'] if unknown else []))
-        if present:
-            unseen = now - max(self.seen.values())
+        # com alguém com nome no cômodo, o rosto sem nome costuma ser dessa mesma pessoa num quadro ruim
+        unidentified = not present and self.unidentified_at is not None
+        text = UNIDENTIFIED if unidentified else join_names(known + (['Desconhecido'] if unknown else []))
+        times = [*self.seen.values(), *([] if self.unidentified_at is None else [self.unidentified_at])]
+        if times:
+            unseen = now - max(times)
             if unseen < 1.5:
                 countdown = 'agora'  # rosto aparecendo agora
             else:
@@ -74,4 +93,4 @@ class Presence:
                 countdown = f'{remaining // 60:02d}:{remaining % 60:02d}'
         else:
             countdown = '—'
-        return PresenceState(known, unknown, text, countdown)
+        return PresenceState(known, unknown, text, countdown, unidentified)

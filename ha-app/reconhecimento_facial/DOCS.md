@@ -3,7 +3,8 @@
 Lê uma ou mais câmeras RTSP (direto da câmera ou via go2rtc), reconhece rostos com o uniface e
 cria no Home Assistant, para cada cômodo, o sensor **Quem está na Sala**
 (`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
-"Desconhecido" ou "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
+"Desconhecido", "Alguém não identificado" (viu um rosto, mas não deu para saber de quem) ou
+"Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
 **Nenhum vídeo nem captura é gravado.** Ficam salvos, dentro do App, só a galeria de
 embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto por ID**
@@ -117,9 +118,9 @@ seja um nome".
 
 ## Passagens (histórico detalhado)
 
-O sensor **Quem está na Sala** só mostra quem foi reconhecido e a pessoa nova do cadastro.
+O sensor **Quem está na Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
 Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
-não aparece nele. Para contar a história toda, cada cômodo tem o sensor **Passagens na
+aparece como "Alguém não identificado", se não houver ninguém com nome no cômodo. Para contar a história toda, cada cômodo tem o sensor **Passagens na
 Sala** (`sensor.passagens_na_sala`): toda vez que um rosto sai de vista, ele recebe uma linha
 como
 

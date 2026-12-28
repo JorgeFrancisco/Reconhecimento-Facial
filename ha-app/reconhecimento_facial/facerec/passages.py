@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from statistics import median
 
+MAX_READINGS = 40  # leituras por passagem no log
 MIN_FRAMES = 2  # trilha com um quadro só costuma ser detecção falsa (não vira passagem)
 
 FRONT_YAW, SIDE_YAW = 25, 50  # graus para o lado: até 25 de frente, até 50 virado, acima disso perfil
@@ -30,6 +31,18 @@ def short_name(name: str) -> str:
     if name.startswith('Desconhecido (') and name.endswith(')'):
         return f'Visitante {name[len("Desconhecido (") : -1]}'
     return name
+
+
+@dataclass
+class Reading:
+    """Uma leitura do rosto, em números (só registro): serve para saber se quem passa sai borrado."""
+
+    at: float
+    side: float  # px
+    sharpness: float  # 0 a 1, medida no rosto a 112 px
+    norm: float  # tamanho do vetor do reconhecimento: cai com o borrão
+    speed: float | None  # larguras de rosto por segundo (None: primeira leitura)
+    sim: float  # semelhança com a pessoa mais parecida
 
 
 @dataclass
@@ -58,6 +71,8 @@ class PassageLog:
     qualities: list = field(default_factory=list)  # nota de qualidade (eDifFIQA), no máximo a cada 2 s
     angles: list = field(default_factory=list)  # (vertical, lateral) da cabeça em graus, no máximo 2 por segundo
     lights: Counter = field(default_factory=Counter)  # luz do cômodo nos quadros analisados
+    started: str = ''  # por que o rosto não continuou uma trilha já aberta
+    readings: list[Reading] = field(default_factory=list)  # no máximo MAX_READINGS, as primeiras
     id_deleted: bool = False  # o ID com que o rosto se parecia foi apagado durante a passagem
 
     def add_light(self, bright: float, sides: float, contrast: float, room_light: str | None,
@@ -111,6 +126,10 @@ class PassageLog:
             'de_25_a_50': len(yaws) - front - profile,
             'mais_de_50': profile,
         }
+
+    def add_reading(self, reading: Reading) -> None:
+        if len(self.readings) < MAX_READINGS:
+            self.readings.append(reading)
 
     def forget(self, name: str, person: str | None) -> None:
         """O ID de `name` foi apagado; os quadros dele passam para `person`, se o usuário disse quem era."""
@@ -187,6 +206,15 @@ def light_text(passage: dict) -> str:
     by_face = f", pelo rosto: {light['pelo_rosto']}" if light['pelo_rosto'] else ''
     return (f" | rosto: brilho {light['brilho']}, lados {sides}, de frente {light['de_frente']}, "
             f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
+
+
+def readings_text(log: PassageLog, start: float) -> str:
+    """Leituras da passagem, para o log: hora desde o começo, tamanho, nitidez, vetor, velocidade e semelhança."""
+    rows = []
+    for r in log.readings:
+        speed = '-' if r.speed is None else f'{r.speed:.1f}'
+        rows.append(f'{r.at - start:.1f}s {r.side:.0f}px nit {r.sharpness:.2f} vet {r.norm:.1f} vel {speed} sem {r.sim:.2f}')
+    return f'começou: {log.started or "-"} | ' + '; '.join(rows)
 
 
 def signed(value: int) -> str:

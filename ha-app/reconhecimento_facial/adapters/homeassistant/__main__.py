@@ -417,6 +417,7 @@ class HomeAssistantApp:
             {
                 'reconhecimento_ligado': not off,
                 'pessoas': presence.known,
+                'nao_identificado': presence.unidentified,
                 'desconhecidos': [n[len('Desconhecido (') : -1] for n in presence.unknown],
                 'pessoas_na_galeria': sorted({gallery.display_name(i) for i in gallery.identities}),
                 'camera_conectada': connected,
@@ -516,6 +517,8 @@ class HomeAssistantApp:
             return 'Nenhum rosto na imagem'
         if presence.known or presence.unknown:
             return 'Ninguem reconhecido'  # só a pessoa nova sem foto: o sensor diz "Desconhecido"
+        if presence.unidentified:
+            return 'Rosto visto, sem identificar'
         return f'{room.engine.camera.room} {room.engine.camera.empty}'
 
     def publish_suspects(self) -> None:

@@ -69,6 +69,9 @@ class Track:
     tried_at: float = 0.0  # última leitura, os pontos do rosto nela e o que ela mostrou (FaceView)
     tried_points: np.ndarray | None = None
     tried_view: Any = None
+    # só registro (nitidez e velocidade de cada quadro): onde e quando o rosto foi lido pela última vez
+    read_center: tuple[float, float] | None = None
+    read_at: float = 0.0
 
     def tried(self, face, view, now: float) -> None:
         """Guarda a leitura deste quadro, para saber se o próximo é a mesma imagem."""
@@ -87,6 +90,15 @@ class Track:
             self.name = person
             self.clear_samples()
         self.passage.forget(name, person)
+
+    def speed(self, face, now: float) -> float | None:
+        """Quantos rostos de largura ele andou por segundo desde a última leitura (None: é a primeira)."""
+        x1, y1, x2, y2 = box_of(face)
+        center, before, elapsed = ((x1 + x2) / 2, (y1 + y2) / 2), self.read_center, now - self.read_at
+        self.read_center, self.read_at = center, now
+        if before is None or elapsed <= 0:
+            return None
+        return float(np.hypot(center[0] - before[0], center[1] - before[1]) / max(x2 - x1, 1.0) / elapsed)
 
     def still(self, face) -> bool:
         """O rosto está no mesmo lugar, tamanho e ângulo da última leitura."""
@@ -240,17 +252,31 @@ class Tracker:
             t for t in self.tracks
             if t.id not in self._used and now - t.seen < TRACK_VALIDITY and same_place(t.box, box)
         ]
-        track = None
+        track, unlike = None, None
         if nearby and reliable:
             scored = [(float(t.mean_embedding() @ emb), t) for t in nearby if t.embs]
             best = max(scored, key=lambda s: s[0], default=None)
             if best is not None and best[0] >= MIN_SIM_SAME_TRACK:
                 track = best[1]
+            elif best is not None:
+                unlike = best[0]
         elif nearby:
             track = min(nearby, key=lambda t: _center_distance(t.box, box))
         if track is None:
             track = Track(id=next(_TRACK_IDS), box=box, seen=now, created=now)
+            track.passage.started = self._why_new(box, unlike, now)
             self.tracks.append(track)
         track.box, track.seen = box, now
         self._used.add(track.id)
         return track
+
+    def _why_new(self, box, unlike: float | None, now: float) -> str:
+        """Por que este rosto não continuou uma trilha aberta (só registro: mostra por que uma passagem se divide)."""
+        if unlike is not None:
+            return f'diferente do rosto que estava ali (semelhança {unlike:.2f})'
+        free = [t for t in self.tracks if t.id not in self._used and not t.ignored]
+        if not free:
+            return 'nenhum outro rosto há pouco'
+        last = max(free, key=lambda t: t.seen)
+        away = _center_distance(last.box, box) / max(box[2] - box[0], 1.0)
+        return f'longe do último rosto ({away:.1f} rostos, {now - last.seen:.1f} s depois)'

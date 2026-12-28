@@ -55,6 +55,17 @@ class TrackerTest(unittest.TestCase):
         tracker.begin_frame(0.25)
         self.assertIs(tracker.assign(FakeFace(105, 100, frontal=False), random_person(), False, 0.25), first)
 
+    def test_new_track_says_why_it_did_not_continue_another(self):
+        ana, tracker = random_person(), Tracker()
+        first = tracker.assign(FakeFace(100, 100), ana, True, 0.0)
+        self.assertEqual(first.passage.started, 'nenhum outro rosto há pouco')
+        first.add_embedding(ana, True)
+        tracker.begin_frame(0.25)
+        other = tracker.assign(FakeFace(105, 100), with_similarity(ana, 0.1), True, 0.25)
+        self.assertEqual(other.passage.started, 'diferente do rosto que estava ali (semelhança 0.10)')
+        far = tracker.assign(FakeFace(900, 100), random_person(), False, 0.5)
+        self.assertIn('longe do último rosto (', far.passage.started)
+
 
 class EngineTest(unittest.TestCase):
     def setUp(self):
@@ -101,7 +112,7 @@ class EngineTest(unittest.TestCase):
             'lateral': -40, 'lateral_min': -70, 'lateral_max': 80, 'vertical': 12, 'vertical_min': -5, 'vertical_max': 20,
             'ate_25': 1, 'de_25_a_50': 2, 'mais_de_50': 2})
         self.assertIn('ângulo: lateral -40°, vertical +12° (até 25°: 1, 25 a 50°: 2, mais de 50°: 2)',
-                      log.call_args[0][0])
+                      next(c.args[0] for c in log.call_args_list if 'Passagem:' in c.args[0]))
         self.assertNotIn('ângulo', passage['texto'])
 
     def test_angle_of_who_is_in_the_image_now(self):
@@ -529,6 +540,71 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(passage['resultado'], 'Ana')
         self.assertEqual(self.engine.presence.update(self.now).text, 'Ninguém')
         self.assertEqual(self.engine.tracker.tracks, [])
+
+    def room_text(self) -> str:
+        return self.engine.presence.update(self.now).text
+
+    def test_face_without_a_name_is_someone_not_identified(self):
+        self.step(FakeFace(100, 100), random_person())
+        self.assertEqual(self.room_text(), 'Ninguém')  # um quadro só pode ser engano do detector
+        for _ in range(2):
+            self.step(FakeFace(100, 100), sample_of(self.engine.tracker.tracks[0].embs[0], 0.01))
+        state = self.engine.presence.update(self.now)
+        self.assertEqual((state.text, state.countdown), ('Alguém não identificado', 'agora'))
+        self.assertTrue(state.unidentified)
+        self.assertEqual((state.known, state.unknown), ([], []))  # quem lê os nomes não vê diferença
+        self.assertFalse(self.engine.presence)  # e a análise não acelera por causa dele
+        self.now += 5
+        self.assertRegex(self.engine.presence.update(self.now).countdown, r'^\d\d:\d\d$')
+        self.now += self.engine.presence.timeout
+        self.assertEqual(self.room_text(), 'Ninguém')
+
+    def test_name_wins_over_the_face_without_a_name(self):
+        for _ in range(3):
+            self.step(FakeFace(100, 100), sample_of(self.ana))
+        self.engine.presence.mark_unidentified(self.now)
+        state = self.engine.presence.update(self.now)
+        self.assertEqual((state.text, state.unidentified), ('Ana', False))
+
+    def test_bad_face_like_nobody_is_not_someone(self):
+        for _ in range(5):  # bicho ou objeto que o detector confunde com rosto
+            self.step(FakeFace(100, 100, frontal=False), random_person())
+        self.assertLess(max(self.engine.tracker.tracks[0].passage.best.values()), 0.3)
+        self.assertEqual(self.room_text(), 'Ninguém')
+
+    def test_bad_face_a_bit_like_someone_is_someone(self):
+        face = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.36)
+        for _ in range(3):
+            self.step(FakeFace(100, 100, frontal=False), face)
+        self.assertEqual(self.room_text(), 'Alguém não identificado')
+
+    def test_pause_forgets_the_face_without_a_name(self):
+        self.engine.presence.mark_unidentified(self.now)
+        self.engine.pause()
+        self.assertEqual(self.room_text(), 'Ninguém')
+
+    def test_time_without_seeing_the_room_does_not_count_for_the_face_without_a_name(self):
+        presence = Presence(20)
+        presence.mark_unidentified(100.0)
+        presence.extend(30, 135.0)
+        self.assertFalse(presence.expired(135.0))
+        self.assertEqual(presence.update(135.0).text, 'Alguém não identificado')
+        self.assertTrue(presence.expired(151.0))
+
+    def test_log_shows_the_readings_of_the_passage(self):
+        self.step(FakeFace(100, 100), sample_of(self.ana))
+        with mock.patch('facerec.engine.log') as log:
+            self.leave_after_one_more()
+        [line] = [c.args[0] for c in log.call_args_list if 'Leituras da passagem' in c.args[0]]
+        self.assertIn('começou: nenhum outro rosto há pouco', line)
+        self.assertRegex(line, r'0\.0s \d+px nit \d\.\d\d vet \d+\.\d vel - sem 0\.\d\d; ')
+        self.assertRegex(line, r' vel \d+\.\d sem')  # da segunda leitura em diante há velocidade
+
+    def leave_after_one_more(self):
+        for x in (110, 120):  # sem nome ainda não há só acompanhamento: cada quadro é uma leitura
+            self.engine.tracker.tracks[0].confirmed_at = 0.0
+            self.step(FakeFace(x, 100), sample_of(self.ana))
+        return self.leave()
 
     def test_single_frame_is_not_a_passage(self):
         self.step(FakeFace(100, 100), random_person())

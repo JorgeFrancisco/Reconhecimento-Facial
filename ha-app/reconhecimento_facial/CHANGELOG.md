@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.47
+
+- **Alguém não identificado**: quando o App vê um rosto e não consegue dar o nome, o sensor **Quem está** mostra isso, e não
+  mais "Ninguém". Vale também para a contagem até o cômodo ficar vazio, e o atributo `nao_identificado` diz o mesmo.
+  Bicho ou objeto confundido com rosto não conta, e com alguém com nome no cômodo o texto não muda.
+- O log mostra, em cada passagem, a nitidez, a velocidade e a semelhança de cada leitura do rosto e por que ela começou, para
+  descobrir por que quem passa andando não é reconhecido. São só números: nenhuma imagem é guardada, e o reconhecimento não
+  mudou.
+
 ## 1.3.46
 
 - **Juntar amostras com nota mínima**: quem já tem 15 amostras ou mais naquela luz não recebe mais rosto com nota abaixo de

@@ -26,8 +26,8 @@ from .guided import Guided
 from .log import error_text, log
 from .models import face_embedding
 from .passages import (
-    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, angle_label, angle_text, light_text,
-    short_name, signed, summarize,
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, Reading, angle_label, angle_text, light_text,
+    readings_text, short_name, signed, summarize,
 )
 from .pace import DetectionPace
 from .photo_swap import PhotoSwap
@@ -38,7 +38,7 @@ from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness,
 from .vision.dual import refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.compact import CompactImage, around_face
-from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, too_close
+from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, sharpness_of, too_close
 
 __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
 
@@ -491,7 +491,7 @@ class Engine:
         for track in self.tracker.tracks:
             self._finish_passage(track)
         self.tracker.tracks = []
-        self.presence.seen.clear()
+        self.presence.clear()
         self.confirmer.reset()
 
     def take_passages(self) -> list[dict]:
@@ -519,6 +519,8 @@ class Engine:
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
         log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}')
+        if p.readings:
+            log(f'[{self.camera.room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}')
 
     def _process_face(self, frame, face, now: float, exposure_stable: bool,
                       faces_in_frame: int, synced: bool) -> tuple[FaceView, Track]:
@@ -537,7 +539,19 @@ class Engine:
             p.lookalike[m.name] += 1
         if not view.known:
             p.photo_score = max(p.photo_score, track.photo_score)
+            if self._someone(track):
+                self.presence.mark_unidentified(now)
         return view, track
+
+    @staticmethod
+    def _someone(track: Track) -> bool:
+        """É o rosto de alguém, mesmo sem nome: visto mais de uma vez e bom em algum quadro, ou parecido com um cadastrado.
+
+        Um bicho ou um objeto que o detector confunde com rosto não passa disso (ver _update_ignored).
+        """
+        p = track.passage
+        return (not track.ignored and p.frames >= MIN_FRAMES
+                and (p.good_frames > 0 or max(p.best.values(), default=0.0) >= IGNORE_MAX_SIM))
 
     def _record_face_light(self, frame, face, track: Track, now: float) -> float:
         """Luz no rosto (brilho, lados, contraste e, a cada QUALITY_EVERY s, a nota de qualidade); devolve o brilho.
@@ -633,6 +647,7 @@ class Engine:
         # a média dos quadros do mesmo rosto cancela o ruído de cada quadro ruim, e os nítidos pesam mais
         mean = track.recognition_embedding() if len(track.embs) >= 3 else None
         m = self.gallery.evaluate(emb if mean is None else mean)
+        track.passage.add_reading(Reading(now, face_side(face), sharpness_of(frame, face), norm, track.speed(face, now), m.sim))
 
         known = self._is_known(m)
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
