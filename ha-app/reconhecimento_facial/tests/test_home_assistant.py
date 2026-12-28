@@ -568,6 +568,52 @@ class SupervisorTest(base.TempDataTest):
             self.assertIsNone(supervisor.migrate_options({'threshold'}))  # segue com as que recebeu
 
 
+class StateChangesTest(unittest.TestCase):
+    """Avisos do HA pelo WebSocket, com um HA de mentira."""
+
+    def setUp(self):
+        mock.patch.dict('os.environ', SUPERVISOR_TOKEN='segredo').start()
+        self.ws = mock.Mock()
+        mock.patch.object(supervisor.websocket, 'create_connection', return_value=self.ws).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def play(self, *answers):
+        """Os estados recebidos até o HA de mentira acabar, e o erro que encerrou."""
+        self.ws.recv.side_effect = [a if isinstance(a, Exception) else json.dumps(a) for a in answers]
+        got = []
+        try:
+            for states in supervisor.ha_state_changes(['x', 'y']):
+                got.append(states)
+        except Exception as e:  # noqa: BLE001
+            self.ws.close.assert_called_once()
+            return got, type(e)
+        self.fail('devia terminar com erro')
+
+    def sent(self):
+        return [json.loads(call.args[0]) for call in self.ws.send.call_args_list]
+
+    LOGIN = ({'type': 'auth_required'}, {'type': 'auth_ok'}, {'id': 1, 'type': 'result', 'success': True})
+    QUIET = supervisor.websocket.WebSocketTimeoutException('quieto')
+
+    def test_current_states_then_changes(self):
+        event = lambda **e: {'id': 1, 'type': 'event', 'event': e}  # noqa: E731
+        got, _ = self.play(*self.LOGIN, event(a={'x': {'s': 'off', 'a': {}}}), event(c={'x': {'+': {'s': 'on'}}}),
+                           event(c={'x': {'+': {'a': {'bateria': 1}}}}), event(r=['x']), ConnectionResetError())
+        self.assertEqual(got, [{'x': 'off'}, {'x': 'on'}, {'x': None}])  # só o atributo mudou: nada a dizer
+        self.assertEqual(self.sent(), [{'type': 'auth', 'access_token': 'segredo'},
+                                       {'id': 1, 'type': 'subscribe_entities', 'entity_ids': ['x', 'y']}])
+
+    def test_quiet_connection_is_checked(self):
+        got, error = self.play(*self.LOGIN, self.QUIET, {'id': 2, 'type': 'pong'}, self.QUIET, self.QUIET)
+        self.assertEqual((got, error), ([], supervisor.websocket.WebSocketTimeoutException))  # sem resposta: caiu
+        self.assertEqual(self.sent()[2:], [{'id': 2, 'type': 'ping'}, {'id': 3, 'type': 'ping'}])
+
+    def test_refused(self):
+        self.assertEqual(self.play({'type': 'auth_required'}, {'type': 'auth_invalid'}), ([], ConnectionError))
+        self.ws.close.reset_mock()
+        self.assertEqual(self.play(*self.LOGIN[:2], {'type': 'result', 'success': False}), ([], ConnectionError))
+
+
 class MotionSensorTest(unittest.TestCase):
     def setUp(self):
         self.logged = []
@@ -588,10 +634,48 @@ class MotionSensorTest(unittest.TestCase):
         self.assertEqual(seen, [True, False, None, None, True, None])
         self.assertEqual(sum('indisponível' in line for line in self.logged), 2)  # uma vez por queda
         self.assertIsNone(sensor.moving('outra'))
-        with mock.patch.object(sensor, 'poll_once') as poll, \
-                mock.patch.object(motion.time, 'sleep', side_effect=[None, base.Stop]), self.assertRaises(base.Stop):
+
+    def sensor(self, changes, read=lambda _e: 'off'):
+        with mock.patch.object(motion.threading, 'Thread'):
+            return motion.CameraMotion(['a', 'b'], read=read, changes=changes)
+
+    def test_the_ha_tells_every_change_without_polling(self):
+        seen, asked = [], []
+
+        def changes(entities):
+            asked.append(entities)
+            for states in ({'a': 'on'}, {'a': 'off'}, {'a': None}, {'b': 'on', 'outra': 'on'}):
+                yield states
+                seen.append((sensor.moving('a'), sensor.moving('b')))
+            raise base.Stop
+
+        sensor = self.sensor(changes, read=mock.Mock(side_effect=AssertionError('não devia perguntar')))
+        with self.assertRaises(base.Stop):
             sensor._loop()
-        self.assertEqual(poll.call_count, 2)
+        self.assertEqual(asked, [['a', 'b']])
+        self.assertEqual(seen, [(True, None), (False, None), (None, None), (None, True)])
+        self.assertIsNone(sensor.moving('outra'))
+        self.assertEqual(sum('sensor' in line.lower() and 'b indisponível' in line for line in self.logged), 1)
+
+    def test_without_the_events_it_polls_and_tries_again(self):
+        clock, calls = [0.0], []
+
+        def changes(_entities):
+            calls.append(clock[0])
+            if len(calls) == 3:
+                yield {'a': 'on', 'b': 'off'}
+                self.assertTrue(sensor.moving('a'))
+                raise base.Stop
+            raise OSError('fora do ar')
+
+        sensor = self.sensor(changes)
+        sleep = lambda s: clock.__setitem__(0, clock[0] + s)  # noqa: E731
+        with mock.patch.object(motion.time, 'sleep', sleep), \
+                mock.patch.object(motion.time, 'monotonic', lambda: clock[0]), self.assertRaises(base.Stop):
+            sensor._loop()
+        self.assertEqual(calls, [0.0, motion.EVENTS_RETRY, 2 * motion.EVENTS_RETRY])
+        self.assertFalse(sensor.moving('b'))  # lido enquanto isso
+        self.assertEqual(sum('sem os avisos' in line for line in self.logged), 1)  # uma vez por queda
 
 
 class PanelImageTest(unittest.TestCase):

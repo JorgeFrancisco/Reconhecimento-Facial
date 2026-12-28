@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.41
+
+- **Menos CPU com o sensor de movimento das câmeras**: o App perguntava ao Home Assistant o estado de cada sensor a cada 0,5 s,
+  o que gastava 2,2% de um núcleo com duas câmeras. Agora o Home Assistant avisa quando o sensor muda.
+- Se os avisos falharem (por exemplo, com o Home Assistant reiniciando), o App volta a perguntar e tenta de novo a cada 30 s.
+
 ## 1.3.40
 
 - **Menos CPU para ler o vídeo**: o ffmpeg calculava uma soma de verificação de todos os pixels de cada imagem, que o App não

@@ -1,16 +1,22 @@
-"""Conversa com o Supervisor do HA: credenciais do MQTT e migração das opções do App."""
+"""Conversa com o Supervisor do HA: credenciais do MQTT, sensores do HA e migração das opções do App."""
 
 from __future__ import annotations
 
+import json
 import os
 import time
+from collections.abc import Iterator
 
 import requests
+import websocket
 
 from facerec.config import has_legacy_options, migrate_option_keys
 from facerec.log import log
 
 SUPERVISOR = 'http://supervisor'
+HA_EVENTS = 'ws://supervisor/core/websocket'
+EVENTS_ANSWER = 10  # s de espera por uma resposta do HA
+EVENTS_QUIET = 30  # s sem nenhum aviso até perguntar ao HA se a conexão ainda vale
 MQTT_RETRY = 10  # s entre tentativas de achar o broker MQTT
 
 
@@ -25,6 +31,51 @@ def ha_state(entity_id: str) -> str | None:
         return answer.json().get('state') if answer.ok else None
     except Exception:  # noqa: BLE001 - sem resposta, a câmera segue sem o sensor (como antes)
         return None
+
+
+def ha_state_changes(entities: list[str]) -> Iterator[dict[str, str | None]]:
+    """Estados dessas entidades: primeiro os de agora, depois só os que mudarem, assim que o HA avisar.
+
+    Dá erro quando a conexão cai ou o HA recusa: quem chama decide quando tentar de novo.
+    """
+    ws = websocket.create_connection(HA_EVENTS, timeout=EVENTS_ANSWER)
+    try:
+        _expect(ws, 'auth_required')
+        ws.send(json.dumps({'type': 'auth', 'access_token': os.environ['SUPERVISOR_TOKEN']}))
+        _expect(ws, 'auth_ok')
+        ws.send(json.dumps({'id': 1, 'type': 'subscribe_entities', 'entity_ids': entities}))
+        if not _expect(ws, 'result').get('success'):
+            raise ConnectionError('o HA recusou o pedido de avisos')
+        last_id, waiting = 1, False
+        while True:
+            ws.settimeout(EVENTS_ANSWER if waiting else EVENTS_QUIET)
+            try:
+                message = json.loads(ws.recv())
+            except websocket.WebSocketTimeoutException:
+                if waiting:
+                    raise
+                last_id, waiting = last_id + 1, True
+                ws.send(json.dumps({'id': last_id, 'type': 'ping'}))
+                continue
+            waiting = False
+            if message.get('type') == 'event' and (states := _states(message['event'])):
+                yield states
+    finally:
+        ws.close()
+
+
+def _expect(ws, kind: str) -> dict:
+    message = json.loads(ws.recv())
+    if message.get('type') != kind:
+        raise ConnectionError(f'o HA respondeu {message.get("type")} em vez de {kind}')
+    return message
+
+
+def _states(event: dict) -> dict[str, str | None]:
+    """Do formato compacto do HA: "a" são os estados inteiros, "c" as mudanças e "r" as entidades removidas."""
+    states = {entity: new.get('s') for entity, new in event.get('a', {}).items()}
+    states |= {entity: change['+']['s'] for entity, change in event.get('c', {}).items() if 's' in change.get('+', {})}
+    return states | {entity: None for entity in event.get('r', [])}
 
 
 def mqtt_service() -> dict:
