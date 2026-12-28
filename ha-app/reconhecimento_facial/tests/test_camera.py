@@ -56,7 +56,7 @@ class CommandTest(unittest.TestCase):
     def test_processor_fallback_uses_the_plain_scaler(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5, hardware=False)
         self.assertNotIn('-hwaccel', cmd)
-        self.assertEqual(cmd[cmd.index('-vf') + 1], c.pick_frames(5) + ',scale=w=min(iw\\,1920):h=-2,showinfo')
+        self.assertEqual(cmd[cmd.index('-vf') + 1], c.pick_frames(5) + ',scale=w=min(iw\\,1920):h=-2,' + c.times_filter())
         self.assertEqual(cmd[cmd.index('-fps_mode') + 1], 'passthrough')  # sem segurar nem repetir quadros
 
     def test_frames_are_picked_without_holding_them(self):
@@ -68,7 +68,19 @@ class CommandTest(unittest.TestCase):
         # nv12 direto para BGR tingia a imagem do infravermelho (cor 2,0 em vez de 0)
         for gpu_scale in (False, True):
             cmd = c.ffmpeg_command('rtsp://cam/x', 5, gpu_scale=gpu_scale)
-            self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',format=yuv420p,showinfo'))
+            self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',format=yuv420p,' + c.times_filter()))
+
+    def test_checksum_is_only_turned_off_when_ffmpeg_has_the_option(self):
+        has = '  checksum          <boolean>    ..FV....... calculate checksums (default true)\n'
+        for text, expected in ((has, 'showinfo=checksum=0'), ('Filter showinfo\n', 'showinfo'), (OSError(), 'showinfo')):
+            c.times_filter.cache_clear()
+            answer = {'side_effect': text} if isinstance(text, OSError) else {'return_value': mock.Mock(stdout=text)}
+            with self.subTest(expected=expected), mock.patch.object(c.subprocess, 'run', **answer):
+                self.assertEqual(c.times_filter(), expected)
+                cmd = c.ffmpeg_command('rtsp://cam/x', 5)
+                self.assertTrue(cmd[cmd.index('-vf') + 1].endswith(',' + expected))
+        c.times_filter.cache_clear()
+        c.times_filter()  # de volta à resposta de verdade
 
     def test_rtsp_goes_over_tcp(self):
         cmd = c.ffmpeg_command('rtsp://cam/x', 5)

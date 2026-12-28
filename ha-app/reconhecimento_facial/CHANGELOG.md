@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.40
+
+- **Menos CPU para ler o vídeo**: o ffmpeg calculava uma soma de verificação de todos os pixels de cada imagem, que o App não
+  usa. Num notebook, sem ela cada imagem 1920x1080 gastou cerca de um terço a menos; no servidor ainda não foi medido.
+- **CPU de cada parte do App no log**: a cada minuto, a linha `[CPU do App por parte]` mostra quanto foi para procurar rostos,
+  reconhecer, qualidade, receber as imagens, painel e o resto.
+
 ## 1.3.39
 
 - **Novo modelo para procurar rostos, com opção de voltar ao anterior**: em **Modelo que procura rostos**, `scrfd` é o novo

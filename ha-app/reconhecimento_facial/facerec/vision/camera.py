@@ -129,21 +129,37 @@ def ffmpeg_command(source: str, fps: float, max_width: int = MAX_WIDTH, hardware
         cmd += ['-rtsp_transport', 'tcp', '-timeout', str(READ_TIMEOUT_MS * 1000), '-fpsprobesize', '0']
     cmd += ['-flags', 'low_delay']
     width = f'min(iw\\,{max_width})'  # nunca aumenta a imagem (a vírgula escapada é do filtro)
-    keep = pick_frames(fps)
+    keep, times = pick_frames(fps), times_filter()
     if hardware:
         cmd += ['-hwaccel', 'vaapi', '-hwaccel_device', device, '-hwaccel_output_format', 'vaapi']
         if gpu_scale:
-            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,{TRUE_COLOR},showinfo'
+            video = f'{keep},scale_vaapi=w={width}:h=-2:format=nv12,hwdownload,format=nv12,{TRUE_COLOR},{times}'
         else:
-            video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,{TRUE_COLOR},showinfo'
+            video = f'{keep},hwdownload,format=nv12,scale=w={width}:h=-2,{TRUE_COLOR},{times}'
     else:
-        video = f'{keep},scale=w={width}:h=-2,showinfo'
+        video = f'{keep},scale=w={width}:h=-2,{times}'
     # passthrough: cada quadro escolhido sai na hora, sem o ffmpeg repetir ou segurar quadros
     return cmd + ['-i', source, '-an', '-vf', video, '-fps_mode', 'passthrough',
                   '-pix_fmt', 'bgr24', '-f', 'rawvideo', 'pipe:1']
 
 
 TRUE_COLOR = 'format=yuv420p'  # nv12 direto para BGR tinge a imagem cinza (veja ffmpeg_command)
+
+
+@functools.lru_cache(maxsize=1)
+def times_filter() -> str:
+    """Filtro que escreve o número e o horário de cada imagem, sem a soma de verificação dos pixels.
+
+    A soma vem ligada, percorre a imagem inteira e não serve para nada aqui: cerca de 1 dos 2,9 ms de CPU
+    de cada imagem 1920x1080, medido num notebook. Um ffmpeg que não tenha a opção se recusaria a abrir o
+    vídeo, então ela só entra se ele disser que tem.
+    """
+    try:
+        text = subprocess.run(['ffmpeg', '-hide_banner', '-h', 'filter=showinfo'], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, errors='replace', timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        text = ''
+    return 'showinfo=checksum=0' if re.search(r'^\s*checksum\s', text, re.MULTILINE) else 'showinfo'
 
 
 def pick_frames(fps: float) -> str:
@@ -279,7 +295,7 @@ class Camera:
         self.running = True
         if not self.is_webcam:
             os.environ.setdefault('OPENCV_FFMPEG_CAPTURE_OPTIONS', 'rtsp_transport;tcp')
-        threading.Thread(target=self._loop, daemon=True).start()
+        threading.Thread(target=self._loop, name='receber imagens', daemon=True).start()
 
     def _open(self) -> cv2.VideoCapture | None:
         if self.is_webcam:
@@ -390,7 +406,7 @@ class Camera:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self._proc = proc
         messages = _FfmpegMessages()
-        threading.Thread(target=messages.drain, args=(proc.stderr,), daemon=True).start()
+        threading.Thread(target=messages.drain, args=(proc.stderr,), name='horários das imagens', daemon=True).start()
         last_ok = [time.monotonic()]  # nunca o relógio do sistema, que o NTP adianta ou atrasa
 
         def watchdog() -> None:  # câmera travada sem fechar a conexão: fecha e reconecta

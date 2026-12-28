@@ -20,6 +20,7 @@ import numpy as np
 from .engine import DETAIL_IDLE, FrameResult
 from .log import log
 from .presence import PresenceState
+from .cpu_parts import CpuParts
 from .vision.camera import Camera, process_cpu_seconds
 from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
@@ -211,8 +212,9 @@ class RoomVideo:
 class MinuteReport:
     """Resumo de cada minuto no log: o do motor de cada cômodo, a CPU e o atraso de cada stream."""
 
-    def __init__(self) -> None:
+    def __init__(self, cpu_parts: CpuParts | None = None) -> None:
         self._cpu_mark: tuple | None = None
+        self.cpu_parts = cpu_parts
 
     def run(self, rooms: list[RoomVideo]) -> None:
         reported = False
@@ -238,6 +240,10 @@ class MinuteReport:
                     parts.append(f'ffmpeg {name} {cpu:.0f}%')
         if parts:
             log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
+        inside = self.cpu_parts.take() if self.cpu_parts is not None else None
+        if inside and mark is not None:
+            share = sorted(((100 * v / (now - mark[1]), name) for name, v in inside.items()), reverse=True)
+            log('[CPU do App por parte] ' + ', '.join(f'{name} {v:.1f}%' for v, name in share if v >= 0.05))
         delays = []
         for room in rooms:
             for name, video in room.videos():

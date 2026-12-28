@@ -27,6 +27,7 @@ from . import storage
 os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
 
 from facerec.confirm import Confirmation  # noqa: E402
+from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
@@ -51,6 +52,13 @@ LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na 
 # uma imagem quando chega a seguinte, e um cartão aberto depois do último envio (painel aberto
 # agora, ou cartão que aparece quando o reconhecimento é religado) ficaria em branco.
 LIST_RESEND = 5.0
+
+
+def cpu_part(what: str) -> str:
+    """Em que parte da CPU do resumo de minuto entra uma etapa do laço."""
+    if what.startswith('análise'):
+        return 'análise sem modelo'
+    return 'gravar' if what.startswith(('gravar', 'cópia', 'exportar')) else 'painel e comandos'
 
 
 def load_settings() -> Settings:
@@ -117,6 +125,7 @@ class RoomRuntime(RoomVideo):
 
 class HomeAssistantApp:
     def __init__(self) -> None:
+        self.cpu_parts = cpu = CpuParts()  # CPU de cada parte, no resumo de minuto
         self.settings = s = load_settings()
         s.cameras = accepted_cameras(s.cameras)  # sem cômodos com entidades de mesmo identificador no HA
         if not s.cameras:
@@ -127,13 +136,21 @@ class HomeAssistantApp:
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
+        cpu.model(detector, 'procurar rostos', 'detect')
+        cpu.model(recognizer, 'reconhecer', 'get_embedding')
+        if refiner is not None:
+            cpu.model(refiner, 'rosto no recorte', 'detect')
+        quality = QualityModels()
+        cpu.model(quality, 'qualidade', 'face_quality', 'learn_check', 'photo_score', 'covered')
+        cpu.model(quality, 'ângulo', 'angles')
+        cpu.model(quality, 'prova de vida', 'live')
         self.gallery = open_gallery(s)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
-        self.hub = Hub(s, self.gallery, detector, recognizer, QualityModels(), storage.load_light_days(), refiner)
+        self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
-        self.report = MinuteReport()
+        self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
         for line in video_card_report():
@@ -186,7 +203,8 @@ class HomeAssistantApp:
 
         Devolve o que a etapa devolveu (None se ela falhou)."""
         try:
-            return action(*args)
+            with self.cpu_parts.part(cpu_part(what)):
+                return action(*args)
         except Exception as e:  # noqa: BLE001
             if (text := error_text(what, e)) is not None:
                 log(text)
