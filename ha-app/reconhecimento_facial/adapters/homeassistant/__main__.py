@@ -31,7 +31,7 @@ from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
-from facerec.gallery.sample import info_of, rooms_text, sample_rows  # noqa: E402
+from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
@@ -47,6 +47,7 @@ from .mqtt import Publisher, accepted_cameras  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
+CHOSEN_ROWS = 85  # amostras na tabela do painel, as mais novas: acima de 16384 bytes o HA não grava no histórico
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
 # Com alguém na lista, ela é reenviada de tempos em tempos: o cartão "ao vivo" do HA só desenha
 # uma imagem quando chega a seguinte, e um cartão aberto depois do último envio (painel aberto
@@ -531,9 +532,11 @@ class HomeAssistantApp:
         if signature == self.last_chosen:
             return
         rows = sample_rows(normal, night)
-        total = len(normal) + len(night)
+        total, known = len(normal) + len(night), len(rows)
+        rows = rows[:CHOSEN_ROWS]
         self.pub.chosen_samples(total, {
-            'pessoa': name, 'id': chosen or None, 'origem_desconhecida': total - len(rows), 'amostras': rows,
+            'pessoa': name, 'id': chosen or None, 'origem_desconhecida': total - known,
+            'por_angulo': sides_count(normal + night), 'fora_da_lista': known - len(rows), 'amostras': rows,
         })
         self.last_chosen = signature
 

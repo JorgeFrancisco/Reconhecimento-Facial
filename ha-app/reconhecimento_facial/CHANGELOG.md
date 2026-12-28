@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.44
+
+- **Amostra melhor toma o lugar da pior**: com o cadastro cheio, saía a amostra mais repetida, sem olhar a qualidade, e uma
+  ruim podia tirar uma boa. Agora, das duas mais parecidas, sai a de pior qualidade.
+- **Três conjuntos por ângulo** em cada luz: de frente (até 20° para cada lado), virado para a esquerda e virado para a
+  direita, com até 45 amostras cada. Uma de lado não disputa mais lugar com uma de frente.
+- As amostras atuais continuam. As de antes da 1.3.33, sem ângulo, ocupam só o espaço que sobra e são as primeiras a sair.
+- Em 48 mil rostos de fotos, contando só os que o App aceita guardar, o acerto foi de 83% para 89%. Nas câmeras ainda não
+  foi medido.
+- **Juntar amostras** guarda as melhores de cada ângulo, e não as primeiras que apareceram, e o resultado mostra quantas
+  foram aceitas, trocadas e recusadas, com o motivo, e quantos rostos foram descartados.
+- **Correção:** ao parar antes do fim, o resultado do Juntar amostras mostrava o tempo escolhido, e não o que passou.
+
 ## 1.3.43
 
 - **Apagar um ID pelo Home Assistant, sem reiniciar o App**: escolha em **ID para editar** e aperte **Apagar ID**. Para quem

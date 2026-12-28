@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -11,14 +12,29 @@ import numpy as np
 from ..config import clean_name
 from ..log import error_text, log
 from .photos import PhotoStore
-from .sample import ENROLLED, GUIDED, LEARNED, VISITOR, came_by, info_of, merge_info, pack, unpack, with_info
+from .sample import (
+    ENROLLED,
+    GUIDED,
+    LEARNED,
+    SIDES,
+    UNMEASURED,
+    VISITOR,
+    came_by,
+    info_of,
+    merge_info,
+    pack,
+    quality_of,
+    side_of,
+    unpack,
+    with_info,
+)
 from .store import GalleryStore
 from .suspects import Strong, fingerprint, screen_entry
 from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample, SuspendedStore
 
-MAX_PROTOTYPES = 45  # amostras guardadas por pessoa em cada conjunto (luz normal e pouca luz)
+MAX_PROTOTYPES = 45  # amostras por pessoa em cada conjunto de ângulo (frente e dois lados), em cada luz
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
-VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas amostras variadas
+VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas variadas de cada ângulo
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
 PHOTO_SCORE_VERSION = 5  # versão da fórmula da nota da foto
 OLD_PHOTO_SCORE_WEIGHT: dict[int | None, float] = {5: 1.0, 4: 0.6, 3: 0.35}  # notas de fórmulas antigas valem menos
@@ -34,25 +50,49 @@ def normalize(v: np.ndarray) -> np.ndarray:
     return v / n if n > 0 else v
 
 
-def fit_prototypes(prototypes: list[np.ndarray], maximum: int = MAX_PROTOTYPES) -> list[np.ndarray]:
-    """Deixa no máximo `maximum` amostras, tirando as mais repetidas (não as mais antigas).
+def fit_prototypes(prototypes: list[np.ndarray], maximum: int = MAX_PROTOTYPES,
+                   reserved: Counter[str] | None = None) -> list[np.ndarray]:
+    """Deixa no máximo `maximum` amostras em cada conjunto de ângulo (frente e os dois lados).
 
-    Cada amostra mostra a pessoa num ângulo, numa luz e numa câmera. Passando do limite, sai a
-    amostra mais parecida com outra que fica (a mais antiga das duas), e assim ângulos e câmeras
-    diferentes continuam juntos. A primeira (a do cadastro) fica sempre.
+    Passando do limite, das duas amostras mais parecidas do conjunto sai a de pior qualidade (empate: a mais
+    antiga). Assim uma ruim nunca tira o lugar de uma boa, e uma de lado não disputa com uma de frente.
+    As sem ângulo medido (de antes da 1.3.33) ficam só no espaço que sobra e são as primeiras a sair.
+    A primeira (a do cadastro) fica sempre. `reserved`: lugares guardados para as suspensas, por conjunto.
     """
-    kept = list(prototypes)
-    if len(kept) <= maximum:
+    kept, reserved = list(prototypes), reserved or Counter()
+    if len(kept) <= maximum - sum(reserved.values()):
         return kept
-    sims = np.stack(kept) @ np.stack(kept).T
+    groups: dict[str, list[int]] = {side: [] for side in (*SIDES, UNMEASURED)}
+    for i, sample in enumerate(kept):
+        groups[side_of(sample)].append(i)
+    stay: list[int] = []
+    for side in SIDES:
+        stay += _trim(kept, groups[side], maximum - reserved[side])
+    free = len(SIDES) * maximum - len(stay) - sum(reserved[side] for side in SIDES)
+    stay += _trim(kept, groups[UNMEASURED], min(maximum, free) - reserved[UNMEASURED])
+    return [kept[i] for i in sorted(stay)]
+
+
+def _trim(samples: list[np.ndarray], group: list[int], limit: int) -> list[int]:
+    """Tira as repetidas de um conjunto (posições em `samples`) até caber em `limit`; a posição 0 nunca sai."""
+    group = list(group)
+    if len(group) <= max(limit, 0):
+        return group
+    block = np.stack([samples[i] for i in group])
+    sims = block @ block.T
     np.fill_diagonal(sims, -np.inf)
-    while len(kept) > maximum:
-        nearest = sims.max(axis=1)
-        nearest[0] = -np.inf  # a amostra do cadastro nunca sai
-        i = int(np.argmax(nearest))  # empate: a mais antiga
-        kept.pop(i)
-        sims = np.delete(np.delete(sims, i, axis=0), i, axis=1)
-    return kept
+    quality = [quality_of(samples[i]) for i in group]
+    while len(group) > max(limit, 0) and group != [0]:
+        a, b = sorted(int(n) for n in np.unravel_index(int(np.argmax(sims)), sims.shape))
+        out = b if group[a] == 0 or quality[b] < quality[a] else a
+        group.pop(out)
+        quality.pop(out)
+        sims = np.delete(np.delete(sims, out, axis=0), out, axis=1)
+    return group
+
+
+def _holds(identity: Identity, sample: np.ndarray) -> bool:
+    return any(e is sample for e in identity.all_prototypes)
 
 
 def unknown_label(identity_id: str) -> str:
@@ -157,6 +197,7 @@ class Gallery:
         # (pessoa, amostras que ela tinha, amostras que chegaram): o que entrou em cadastro que já existia, para
         # o SuspectWatch conferir. Só leitura: não muda o que é guardado
         self.entries: list[tuple[Identity, list[np.ndarray], list[np.ndarray]]] = []
+        self.outranked = 0  # do último Juntar amostras: recusadas por serem piores que as parecidas
         self.protect = False  # suspender sozinho as amostras de outra pessoa (o Hub liga, pela opção do App)
         self.quarantine = SuspendedStore(store.path.with_name('suspended.json'))
         self.blocked: list[SuspendedSample] = []  # as barradas na última entrada de amostras
@@ -242,15 +283,15 @@ class Gallery:
         return float(np.max(np.stack(identity.all_prototypes) @ emb))
 
     def _add(self, identity: Identity, new: list[np.ndarray], night: bool) -> None:
-        """Soma amostras ao conjunto da luz em que foram vistas (cada conjunto com seu limite).
+        """Soma amostras à gaveta da luz em que foram vistas (cada conjunto de ângulo com seu limite).
 
         O lugar das suspensas fica reservado: restaurar nunca tira outra amostra.
         """
-        maximum = MAX_PROTOTYPES - len(self.quarantine.of(identity.id, FROM_GALLERY, night))
+        reserved = Counter(side_of(s.vector) for s in self.quarantine.of(identity.id, FROM_GALLERY, night))
         if night:
-            identity.night_prototypes = fit_prototypes(identity.night_prototypes + new, maximum)
+            identity.night_prototypes = fit_prototypes(identity.night_prototypes + new, reserved=reserved)
         else:
-            identity.prototypes = fit_prototypes(identity.prototypes + new, maximum)
+            identity.prototypes = fit_prototypes(identity.prototypes + new, reserved=reserved)
 
     def count_recognition(self, identity: Identity) -> None:
         identity.recognitions += 1
@@ -268,22 +309,29 @@ class Gallery:
 
     def learn(self, identity: Identity, emb: np.ndarray, sim: float, learn_threshold: float,
               night: bool = False) -> bool:
-        """Guarda amostra nova só quando o reconhecimento é bem seguro (evita misturar pessoas)."""
+        """Guarda amostra nova só quando o reconhecimento é bem seguro (evita misturar pessoas).
+
+        Devolve se ela ficou: com o conjunto cheio, a pior que as parecidas não entra.
+        """
         if not learn_threshold <= sim < NEAR_DUPLICATE or self.belongs_to_other(identity, emb):
             return False
-        self._add(identity, [came_by(emb, LEARNED)], night)
+        sample = came_by(emb, LEARNED)
+        self._add(identity, [sample], night)
+        if not _holds(identity, sample):
+            return False
         self._dirty = True
         return True
 
     @staticmethod
     def select_prototypes(embs: list[np.ndarray], maximum: int = VARIED_PER_CAPTURE) -> list[np.ndarray]:
-        """Média + amostras variadas (ângulos diferentes), sem repetir as quase iguais."""
+        """Média + até `maximum` amostras variadas de cada ângulo, as melhores primeiro, sem as quase iguais."""
         chosen: list[np.ndarray] = [with_info(normalize(np.mean(embs, axis=0)), merge_info(embs))]
-        for e in embs:
-            if len(chosen) >= maximum:
-                break
-            if float(np.max(np.stack(chosen) @ e)) < NEAR_DUPLICATE:
+        count = Counter([side_of(chosen[0])])
+        for e in sorted(embs, key=quality_of, reverse=True):
+            side = side_of(e)
+            if count[side] < maximum and float(np.max(np.stack(chosen) @ e)) < NEAR_DUPLICATE:
                 chosen.append(e)
+                count[side] += 1
         return chosen
 
     # ------------------------------------------------------------- edição ---
@@ -358,12 +406,14 @@ class Gallery:
     def add_samples(self, identity: Identity, embs: list[np.ndarray], night: bool = False) -> int:
         """Soma amostras novas a um ID (cadastro guiado), no conjunto da luz em que foram vistas.
 
-        Devolve quantas entraram.
+        Devolve quantas entraram. `self.outranked`: quantas não ficaram, por serem piores que as parecidas.
         """
         new: list[np.ndarray] = [came_by(e, GUIDED) for e in self.select_prototypes(embs)
                if not identity.all_prototypes or self.similarity(identity, e) < NEAR_DUPLICATE]
         before = identity.all_prototypes
-        new = self._admit(identity, [(new, night)])
+        admitted = self._admit(identity, [(new, night)])
+        new = [e for e in admitted if _holds(identity, e)]
+        self.outranked = len(admitted) - len(new)
         self.entries.append((identity, before, new))
         self._dirty = True
         self.save(force=True)

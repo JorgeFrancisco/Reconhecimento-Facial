@@ -8,6 +8,9 @@ import numpy as np
 
 from facerec.config import Settings, migrate_option_keys
 from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
+from facerec.gallery.gallery import VARIED_PER_CAPTURE, fit_prototypes
+from facerec.gallery.sample import FRONT, LEFT, RIGHT, UNMEASURED, SampleInfo, side_of, sides_count, sides_text, with_info
+from facerec.gallery.suspects import Strong
 
 from tests.helpers import random_person, sample_of, with_similarity
 
@@ -133,6 +136,87 @@ class GalleryTest(unittest.TestCase):
         self.gallery.save(force=True)
         again = make_gallery(self.dir)
         self.assertEqual([(i.id, i.name, round(i.photo_score)) for i in again.identities], [(ana.id, 'Ana', 300)])
+
+
+def measured(person, yaw: float, quality: float):
+    return with_info(with_similarity(person, 0.7), SampleInfo('Sala', 1e9, yaw=yaw, quality=quality))
+
+
+class AngleSetsTest(unittest.TestCase):
+    """Frente e os dois lados: cada conjunto com seu limite, e a pior das parecidas é a que sai."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.gallery = make_gallery(Path(self.tmp.name))
+        self.person = random_person()
+        self.ana = self.gallery.enroll([sample_of(self.person, 0.05)], 'Ana')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def many(self, yaw: float, quality: float, n: int = MAX_PROTOTYPES) -> list:
+        return [measured(self.person, yaw, quality) for _ in range(n)]
+
+    def test_sides(self):
+        self.assertEqual([side_of(measured(self.person, y, 0.5)) for y in (-20, 0, 20, 21, -21)],
+                         [FRONT, FRONT, FRONT, LEFT, RIGHT])
+        self.assertEqual(side_of(self.person), UNMEASURED)
+        self.assertEqual(sides_text([*self.many(0, 1, 3), *self.many(30, 1, 1), *self.many(-30, 1, 1), self.person]),
+                         '3 de frente, 2 de lado e 1 sem ângulo')
+
+    def test_each_angle_has_its_own_limit(self):
+        self.ana.prototypes += self.many(0, 0.5) + self.many(40, 0.1) + self.many(-40, 0.1)
+        for _ in range(5):
+            self.gallery.learn(self.ana, measured(self.person, 0, 0.9), 0.7, 0.6)
+        count = sides_count(self.ana.prototypes)
+        self.assertEqual([count[s] for s in (FRONT, LEFT, RIGHT)], [MAX_PROTOTYPES] * 3)
+
+    def test_with_the_set_full_a_worse_sample_is_refused_and_a_better_one_replaces(self):
+        good = self.many(0, 0.5)
+        self.ana.prototypes += good
+        twins = [with_info(sample_of(g, 0.02), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.1)) for g in good[:3]]
+        for twin in twins:  # a mais parecida com uma boa é a pior das duas: não entra
+            self.assertFalse(self.gallery.learn(self.ana, twin, 0.7, 0.6))
+        self.assertTrue(all(any(p is g for p in self.ana.prototypes) for g in good))
+        better = with_info(sample_of(good[0], 0.02), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.9))
+        self.assertTrue(self.gallery.learn(self.ana, better, 0.7, 0.6))
+        self.assertFalse(any(p is good[0] for p in self.ana.prototypes))
+
+    def test_with_room_even_a_weak_sample_enters(self):
+        self.assertEqual(self.gallery.add_samples(self.ana, self.many(0, 0.01, 1)), 1)
+        self.assertEqual(self.gallery.outranked, 0)
+
+    def test_guided_counts_only_what_stayed(self):
+        good = self.many(0, 0.5)
+        self.ana.prototypes += good
+        near = [with_info(with_similarity(g, 0.8), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.1)) for g in good[:4]]
+        added = self.gallery.add_samples(self.ana, near)
+        stayed = sum(any(p is n for p in self.ana.prototypes) for n in near)
+        self.assertGreater(self.gallery.outranked, 0)
+        self.assertGreaterEqual(added, stayed)  # a média dos rostos também é candidata
+        self.assertEqual(len(self.gallery.entries[-1][2]), added)
+
+    def test_old_samples_without_angle_only_use_the_free_space(self):
+        old = [with_similarity(self.person, 0.7) for _ in range(MAX_PROTOTYPES)]
+        kept = fit_prototypes(old + self.many(0, 0.1) + self.many(40, 0.1))
+        self.assertEqual(sides_count(kept)[UNMEASURED], MAX_PROTOTYPES)  # ainda cabem
+        kept = fit_prototypes(old + self.many(0, 0.1) + self.many(40, 0.1) + self.many(-40, 0.1, 30))
+        self.assertEqual(sides_count(kept)[UNMEASURED], 15)
+        kept = fit_prototypes(old + self.many(0, 0.1) + self.many(40, 0.1) + self.many(-40, 0.1))
+        self.assertTrue(any(k is old[0] for k in kept))  # a do cadastro nunca sai
+
+    def test_the_place_of_a_suspended_sample_is_kept(self):
+        self.ana.prototypes += self.many(0, 0.5)
+        out = self.ana.prototypes[5]
+        self.gallery.suspend([(self.ana.id, False, out, Strong('', 'Bia', ('teste',)))])
+        self.gallery.learn(self.ana, measured(self.person, 0, 0.9), 0.7, 0.6)
+        self.assertEqual(sides_count(self.ana.prototypes)[FRONT], MAX_PROTOTYPES - 1)
+
+    def test_capture_keeps_the_best_of_each_angle(self):
+        faces = self.many(0, 0.1, 30) + self.many(0, 0.8, 10) + self.many(40, 0.1, 5)
+        chosen = self.gallery.select_prototypes(faces)
+        self.assertTrue(all(any(c is f for c in chosen) for f in faces[30:]))
+        self.assertLessEqual(max(sides_count(chosen).values()), VARIED_PER_CAPTURE)
 
 
 class OptionsTest(unittest.TestCase):

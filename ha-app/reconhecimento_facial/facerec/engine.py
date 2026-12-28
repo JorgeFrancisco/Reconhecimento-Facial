@@ -815,5 +815,7 @@ class Engine:
         self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
         mean = self._measured(with_info(mean, merge_info(track.good_embs)), frame, face, now)
         if not self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night):
-            return 'outra_pessoa (parece mais outra pessoa cadastrada)'
+            if self.gallery.belongs_to_other(identity, mean):
+                return 'outra_pessoa (parece mais outra pessoa cadastrada)'
+            return 'pior (o conjunto deste ângulo está cheio de amostras melhores)'
         return None

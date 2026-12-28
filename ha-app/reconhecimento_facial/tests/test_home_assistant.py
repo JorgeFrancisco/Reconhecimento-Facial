@@ -121,16 +121,18 @@ class ChosenSamplesTest(base.AppTest):
         self.assertEqual(app.pub.cli.publish.call_args.args[1], str(old + 2))
         app.pub.edit_id = ''
         app.publish_chosen_samples()
-        self.assertEqual(self.sent()[-1], {'pessoa': None, 'id': None, 'origem_desconhecida': 0, 'amostras': []})
+        self.assertEqual(self.sent()[-1], {'pessoa': None, 'id': None, 'origem_desconhecida': 0, 'por_angulo': {},
+                                          'fora_da_lista': 0, 'amostras': []})
 
     def test_full_registration_fits_the_history_of_home_assistant(self):
         ana = self.app.gallery.identities[0]
         self.app.pub.cli, self.app.pub.edit_id = mock.Mock(), f'Ana ({ana.id})'
         info = SampleInfo('Escritório', 1e9, 'juntar amostras', 40, 1000.0, -45.0, -25.0, 200.0, 0.88)
-        ana.prototypes = [with_info(random_person(), info) for _ in range(MAX_PROTOTYPES)]
+        ana.prototypes = [with_info(random_person(), info) for _ in range(3 * MAX_PROTOTYPES)]
         ana.night_prototypes = list(ana.prototypes)
         self.app.publish_chosen_samples()
         text = next(c.args[1] for c in self.app.pub.cli.publish.call_args_list if c.args[0].endswith('atributos'))
+        self.assertEqual(json.loads(text)['fora_da_lista'], 6 * MAX_PROTOTYPES - len(json.loads(text)['amostras']))
         self.assertLess(len(text.encode()), 15500)  # o HA não grava no histórico atributos acima de 16384 bytes
 
     def test_missing_measures(self):

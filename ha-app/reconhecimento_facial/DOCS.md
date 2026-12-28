@@ -181,6 +181,10 @@ primeiro rosto bom define a pessoa (outros rostos e outras câmeras são ignorad
 reconhecido como outra pessoa cadastrada é ignorado e, no fim, amostras que destoam da média
 são descartadas. Com menos de 4 rostos bons nada é guardado.
 
+O resultado mostra, para cada luz, quantas amostras foram aceitas, quantas entraram no lugar de piores ou repetidas e
+quantas foram recusadas, com o motivo. A média dos rostos também é candidata, por isso a soma dá um a mais que os rostos
+bons. No fim aparecem os rostos descartados antes disso: ruins, com mais de uma pessoa na imagem ou de outra pessoa.
+
 Se alguém já cadastrado aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era
 essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 
@@ -249,7 +253,8 @@ Desde a 1.3.33, cada amostra nova guarda, dentro da galeria, a câmera, a data, 
 amostras ou aprendizado), o tamanho do rosto, o ângulo, o brilho e a qualidade. Nenhuma imagem é guardada. O sensor
 **Pessoas cadastradas** mostra quantas vieram de cada cômodo (`amostras_por_comodo`); as mais antigas aparecem como
 "origem desconhecida". O sensor **Amostras do ID escolhido** traz os dados de cada amostra da pessoa escolhida em **ID
-para editar**. Esses dados são só registro: não mudam o reconhecimento.
+para editar** (as 85 mais novas) e quantas há em cada ângulo (`por_angulo`). O ângulo e a qualidade decidem que amostra
+sai quando um conjunto enche.
 
 Na primeira abertura, a galeria é convertida para o formato novo, com as mesmas amostras, e a antiga fica 30 dias em
 `/data/gallery.json.formato3` (quem for apagado sai dela também). As versões até a 1.3.32 não abrem o formato novo: para
@@ -316,14 +321,19 @@ As novidades de cada versão aparecem no aviso de atualização do HA (arquivo `
 
 ## Amostras de luz normal e de pouca luz
 
-Cada pessoa tem dois conjuntos de amostras, cada um com até 45: **luz normal** e **pouca luz**
+Cada pessoa tem duas gavetas de amostras: **luz normal** e **pouca luz**
 (imagem escura, ou câmera no infravermelho, quando a imagem fica sem cor). Para o
 reconhecimento, a mesma pessoa no escuro é quase outra pessoa, então o App guarda cada amostra
-no conjunto da luz em que ela foi vista e compara o rosto com os dois. Com um conjunto cheio,
-sai a amostra mais parecida com outra que fica; a do cadastro original nunca sai.
+na gaveta da luz em que ela foi vista e compara o rosto com as duas.
+
+Cada gaveta tem três conjuntos, com até 45 amostras cada: **de frente** (até 20° para cada lado), **virado para a
+esquerda** e **virado para a direita** (da imagem). Enquanto há espaço, todo rosto bom entra. Com o conjunto cheio, das
+duas amostras mais parecidas sai a de pior qualidade, então uma ruim não tira o lugar de uma boa. A nota de qualidade já
+cai com rosto pequeno, borrado, escuro ou virado. As amostras de antes da 1.3.33 não têm ângulo: ficam no espaço que
+sobra e são as primeiras a sair. A do cadastro original nunca sai.
 
 Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
-pouca luz: as amostras vão para o conjunto de pouca luz e não apagam as de luz normal.
+pouca luz: as amostras vão para a gaveta de pouca luz e não apagam as de luz normal.
 
 O sensor **Luz na Sala** (um por cômodo) mostra a luz que a câmera vê: **Luz normal**, **Pouca
 luz** (imagem colorida, mas escura) ou **Infravermelho** (imagem sem cor). Ele só muda depois de

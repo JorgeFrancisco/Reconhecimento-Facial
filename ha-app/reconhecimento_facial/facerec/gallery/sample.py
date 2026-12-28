@@ -16,6 +16,11 @@ import numpy as np
 
 # como a amostra entrou na galeria
 ENROLLED, VISITOR, GUIDED, LEARNED = 'cadastro', 'visitante', 'juntar amostras', 'aprendizado'
+# conjuntos por ângulo: amostra só disputa lugar com outra do mesmo conjunto. O lado é o da imagem: com
+# `yaw` positivo o nariz aponta para a esquerda dela
+FRONT, LEFT, RIGHT, UNMEASURED = 'de frente', 'virado para a esquerda', 'virado para a direita', 'sem ângulo'
+SIDES = (FRONT, LEFT, RIGHT)
+FRONT_LIMIT = 20.0  # graus para cada lado que ainda contam como de frente
 UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
 
 
@@ -56,6 +61,30 @@ def info_of(vector) -> SampleInfo | None:
     return getattr(vector, 'info', None)
 
 
+def side_of(vector) -> str:
+    """Conjunto da amostra pelo ângulo lateral (as de antes da 1.3.33 não têm ângulo)."""
+    info = info_of(vector)
+    if info is None or info.yaw is None:
+        return UNMEASURED
+    if abs(info.yaw) <= FRONT_LIMIT:
+        return FRONT
+    return LEFT if info.yaw > 0 else RIGHT
+
+
+def quality_of(vector) -> float:
+    """Nota de qualidade; sem medida vale menos que qualquer nota."""
+    info = info_of(vector)
+    return -np.inf if info is None or info.quality is None else info.quality
+
+
+def sides_text(samples: list) -> str:
+    """Ex.: '3 de frente e 2 de lado'."""
+    sides = Counter(map(side_of, samples))
+    turned, unknown = sides[LEFT] + sides[RIGHT], sides[UNMEASURED]
+    parts = [f'{n} {what}' for n, what in ((sides[FRONT], 'de frente'), (turned, 'de lado'), (unknown, 'sem ângulo')) if n]
+    return ' e '.join([', '.join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
 def came_by(vector: np.ndarray, how: str) -> Sample:
     return with_info(vector, replace(info_of(vector) or SampleInfo(), how=how))
 
@@ -84,6 +113,11 @@ def unpack(raw) -> Sample:
     """Do arquivo: o registro atual ou só a lista de números (formato 3)."""
     values, found = (raw['v'], {k: raw[k] for k in INFO_FIELDS if k in raw}) if isinstance(raw, dict) else (raw, {})
     return with_info(np.asarray(values, np.float32), SampleInfo(**found) if found else None)
+
+
+def sides_count(samples: list) -> dict[str, int]:
+    """Quantas amostras há em cada conjunto de ângulo, para o painel."""
+    return dict(Counter(map(side_of, samples)).most_common())
 
 
 def rooms_text(samples: list) -> dict[str, int]:

@@ -710,7 +710,7 @@ class EngineTest(unittest.TestCase):
             if msg:
                 messages.append(msg)
         self.assertFalse(self.hub.guided.active)
-        self.assertRegex(messages[-1], r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
+        self.assertRegex(messages[-1], r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIsNone(self.hub.enrollment.candidate)  # não virou oferta de pessoa nova
         self.now += 6
@@ -888,7 +888,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertTrue(self.hub.guided.active)
-        self.assertRegex(self.hub.stop_guided(), r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
+        self.assertRegex(self.hub.stop_guided(), r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
         self.assertFalse(self.hub.guided.active)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIn('Nenhum', self.hub.stop_guided())
@@ -925,10 +925,31 @@ class EngineTest(unittest.TestCase):
         for i in range(12):  # metade na parte clara, metade no corredor escuro
             guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'na Sala', i % 2 == 1, self.now)
         message = guided.stop()
-        self.assertIn('Luz normal: 6 rostos', message)
-        self.assertIn('Pouca luz: 6 rostos', message)
+        self.assertIn('Luz normal: 6 amostras aceitas (6 sem ângulo)', message)
+        self.assertIn('Pouca luz: 6 amostras aceitas', message)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
+
+    def test_guided_capture_explains_the_time_and_what_was_refused(self):
+        weak, _seen_here = self.guided_setup()
+        guided, track = self.hub.guided, self.guided_track(1)
+        guided.set_duration(120)
+        guided.start(weak, self.now)
+        guided.tick(self.now + 14)
+        message = guided.stop()  # parou antes do tempo: vale o que passou, não os 120 s escolhidos
+        self.assertIn('0 rostos bons em 14 s (mínimo 4), nada guardado. Nenhum rosto apareceu na câmera.', message)
+        guided.start(weak, self.now)
+        emb = random_person()
+        guided.offer(track, emb, False, 1, None, 'na Sala', now=self.now)
+        guided.offer(track, emb, True, 1, None, 'na Sala', now=self.now)
+        guided.offer(track, emb, False, 1, None, 'na Sala', now=self.now)
+        guided.offer(track, emb, True, 2, None, 'na Sala', now=self.now)
+        guided.offer(track, emb, True, 1, 'Ana', 'na Sala', now=self.now)
+        guided.offer(track, emb, True, 1, None, 'no Escritório', now=self.now)  # outra câmera não conta
+        message = guided.stop()
+        self.assertIn('1 rosto bom em', message)
+        self.assertIn('Rostos descartados: 2 ruins (pequenos, borrados ou de lado), 1 com mais de um rosto na imagem, '
+                      '1 de outra pessoa cadastrada.', message)
 
     def test_guided_capture_takes_any_track_recognized_as_the_person(self):
         weak, _seen_here = self.guided_setup()
@@ -949,7 +970,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertFalse(self.hub.guided.active)
-        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
         self.hub.guided.set_duration(999)
         self.assertEqual(self.hub.guided.duration, 180)
 
@@ -1229,7 +1250,7 @@ class TwoRoomsTest(unittest.TestCase):
         self.assertEqual(self.hub.guided.capture.samples, [])
         for _ in range(130):
             frame(self.sala, sample_of(seen_here, 0.02))
-        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons\. Luz normal: .*\+\d+ amostra')
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
         self.assertTrue(all(float(normalize(p) @ normalize(stranger)) < 0.5 for p in cleo.prototypes))
 
     def test_guided_capture_refuses_an_unknown_camera(self):
