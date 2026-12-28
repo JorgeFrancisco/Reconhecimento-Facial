@@ -110,7 +110,7 @@ class AppTest(TempDataTest):
         self.recognizer.embeddings = {100 + 120 * 0.3: self.ana}
         settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Quarto', 'b', 'o')], steady_interval=0.0)
         for name, value in (('load_settings', lambda: settings), ('limit_cpu', lambda n: None),
-                            ('load_detector', lambda *a: self.detector), ('load_recognizer', lambda: self.recognizer),
+                            ('load_detector', lambda *a, **k: self.detector), ('load_recognizer', lambda: self.recognizer),
                             ('QualityModels', FakeQuality), ('video_card_report', lambda: [])):
             mock.patch.object(app_module, name, value).start()
         mock.patch.object(room_module, 'Camera', FakeCamera).start()

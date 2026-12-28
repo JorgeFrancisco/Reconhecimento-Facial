@@ -26,7 +26,7 @@ import numpy as np
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore
-from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
+from facerec.models import DETECTORS, REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
 from facerec.render import LIVE_CROP, square_crop
 from facerec.room import MinuteReport, RoomVideo
 from facerec.suspect_watch import SuspectWatch
@@ -96,6 +96,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--threshold', type=float, help=f'semelhança mínima para dar o nome (padrão {d.threshold})')
     ap.add_argument('--margin', type=float, help=f'margem sobre a segunda pessoa mais parecida (padrão {d.margin})')
     ap.add_argument('--learn-threshold', type=float, help=f'semelhança mínima para aprender (padrão {d.learn_threshold})')
+    ap.add_argument('--detector', choices=DETECTORS, help=f'modelo que procura rostos (padrão {d.detector}, como no HA)')
     ap.add_argument('--threads', type=int, help=f'núcleos de CPU por modelo (padrão {d.threads}, como no HA)')
     ap.add_argument('--face', action='store_true', help='abre com o painel do rosto ligado (tecla 1)')
     ap.add_argument('--mesh', action='store_true', help='abre com a malha ligada (tecla 2)')
@@ -129,7 +130,7 @@ def load_settings(args, source: Source) -> Settings:
     raw = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     settings = Settings.from_options({k: v for k, v in raw.items() if k != 'cameras'})
     for name, value in (('threshold', args.threshold), ('margin', args.margin),
-                        ('learn_threshold', args.learn_threshold), ('threads', args.threads)):
+                        ('learn_threshold', args.learn_threshold), ('threads', args.threads), ('detector', args.detector)):
         if value is not None:
             setattr(settings, name, value)
     settings.detector_size = args.det_size or (320 if source.is_webcam else settings.detector_size)
@@ -147,9 +148,9 @@ def load_detectors(settings: Settings, source: Source, cache: dict) -> tuple:
     aspect = 1.0 if source.is_webcam else WIDE
     key = (settings.detector_size, aspect)
     if key not in cache:
-        cache[key] = load_detector(*key)
+        cache[key] = load_detector(*key, settings.detector)
     if source.detect_source and 'refiner' not in cache:
-        cache['refiner'] = load_detector(REFINE_SIZE)
+        cache['refiner'] = load_detector(REFINE_SIZE, model=settings.detector)
     return cache[key], cache.get('refiner') if source.detect_source else None
 
 

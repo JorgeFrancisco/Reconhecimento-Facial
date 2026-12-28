@@ -28,7 +28,7 @@ DEFAULT_SOURCE = 'rtsp://172.30.32.1:8554/sala_ia'
 SINGLE_CAMERA_KEYS = ('source', 'room')
 OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
-    'threads',
+    'detector', 'threads',
     'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
     'confirm_people', 'suspend_samples',
 }
@@ -138,7 +138,8 @@ class Settings:
     suspend_samples: bool = True
     export_gallery: bool = False
     delete_ids: list[str] = field(default_factory=list)
-    detector_size: int = 640  # entrada do RetinaFace em px
+    detector: str = 'scrfd'  # modelo que procura rostos (models.DETECTORS): 'scrfd' ou 'retinaface'
+    detector_size: int = 640  # entrada dele em px
 
     @classmethod
     def from_options(cls, raw: dict) -> Settings:

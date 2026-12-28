@@ -99,7 +99,7 @@ class DesktopTest(unittest.TestCase):
         mock.patch.object(WebcamFinder, 'search', lambda finder, in_use=None: finder._run(in_use)).start()  # sem thread
         self.ana, self.detector, self.recognizer = random_person(), FakeDetector(), FakeRecognizer()
         self.recognizer.embeddings = {100 + 120 * 0.3: self.ana}
-        self.load_detector = mock.patch.object(desktop, 'load_detector', side_effect=lambda *a: self.detector).start()
+        self.load_detector = mock.patch.object(desktop, 'load_detector', side_effect=lambda *a, **k: self.detector).start()
         self.shown, self.keys, self.visible = [], [], True
         self.show = mock.patch.object(cv2, 'imshow', lambda name, img: self.shown.append(img.copy())).start()
         mock.patch.object(cv2, 'waitKey', self.wait_key).start()
@@ -134,16 +134,16 @@ class SettingsTest(DesktopTest):
         settings = desktop.load_settings(self.args(), Source('Webcam 0', '0'))
         self.assertEqual(settings.detector_size, 320)
         desktop.load_detectors(settings, Source('Webcam 0', '0'), {})
-        self.load_detector.assert_called_once_with(320, 1.0)
+        self.load_detector.assert_called_once_with(320, 1.0, 'scrfd')
 
     def test_app_options_are_used_and_the_command_line_wins(self):
         self.data.mkdir()
         (self.data / 'options.json').write_text(json.dumps(
             {'threshold': 0.41, 'margin': 0.09, 'detector_size': 640, 'cameras': [{'room': 'Sala', 'source': 'x'}]}))
         source = Source('Sala', NET, SUB)
-        settings = desktop.load_settings(self.args('--threshold', '0.6', '--threads', '3'), source)
+        settings = desktop.load_settings(self.args('--threshold', '0.6', '--threads', '3', '--detector', 'retinaface'), source)
         self.assertEqual((settings.threshold, settings.margin, settings.threads), (0.6, 0.09, 3))
-        self.assertEqual(settings.detector_size, 640)
+        self.assertEqual((settings.detector_size, settings.detector), (640, 'retinaface'))
         self.assertEqual([(c.source, c.detect_source) for c in settings.cameras], [(NET, SUB)])  # não as do HA
 
     def test_two_streams_load_the_crop_detector_only_once(self):

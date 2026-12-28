@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.39
+
+- **Novo modelo para procurar rostos, com opção de voltar ao anterior**: em **Modelo que procura rostos**, `scrfd` é o novo
+  padrão e `retinaface` é o usado até a 1.3.38. Em 6.054 fotos, com a mesma quantidade de alarmes falsos, o SCRFD achou 95,8%
+  dos rostos (antes 93,5%) e 84,8% dos de perfil (antes 74,5%). Gastou cerca de 20% menos CPU por procura em um notebook;
+  no servidor ainda não foi medido.
+- A galeria não muda: as amostras servem para os dois modelos.
+- Se o modelo novo não puder ser baixado, o App avisa no log e usa o anterior.
+
 ## 1.3.38
 
 - **Menos CPU com alguém parado de lado para a câmera**: o App reconhecia de novo o mesmo rosto em toda detecção até ter

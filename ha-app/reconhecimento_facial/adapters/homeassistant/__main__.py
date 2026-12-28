@@ -124,9 +124,9 @@ class HomeAssistantApp:
             raise SystemExit(1)
         limit_cpu(s.threads)
         # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
-        detector, recognizer = load_detector(s.detector_size, WIDE), load_recognizer()
+        detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
-        refiner = load_detector(REFINE_SIZE) if any(c.detect_source for c in s.cameras) else None
+        refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
         self.gallery = open_gallery(s)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)

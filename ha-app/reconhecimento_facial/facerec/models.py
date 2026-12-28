@@ -12,6 +12,7 @@ import cv2
 import onnxruntime as ort
 
 from .gallery import EmbeddingModel
+from .log import error_text, log
 
 _ORIGINAL_SESSION_OPTIONS = ort.SessionOptions
 
@@ -37,6 +38,11 @@ def limit_cpu(threads: int) -> None:
 
 
 REFINE_SIZE = 320  # entrada do detector do recorte do principal: o rosto ocupa boa parte dele
+DETECTORS = ('scrfd', 'retinaface')  # opção `detector`
+MIN_CONFIDENCE = 0.6  # na escala do RetinaFace
+# Nota do SCRFD -> nota do RetinaFace com a mesma quantidade de alarmes falsos (6.054 fotos). As regras do
+# App (mínimo para analisar, cadastrar...) são uma só, nesta escala; um modelo novo precisa da tabela dele.
+SCRFD_SCALE = ((0.0, 0.358, 0.398, 0.442, 0.492, 0.528, 0.59, 1.0), (0.0, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.0))
 WIDE = 16 / 9  # proporção das câmeras de rede (o principal e o secundário esticado)
 
 
@@ -51,7 +57,45 @@ def detector_shape(input_size: int, aspect: float = 1.0) -> tuple[int, int]:
     return input_size, height
 
 
-def load_detector(input_size: int, aspect: float = 1.0):
+class ScaledDetector:
+    """Detector com a confiança convertida para a escala que o App usa."""
+
+    def __init__(self, detector, scale: tuple) -> None:
+        self.detector, self.scale = detector, scale
+
+    def detect(self, image: np.ndarray) -> list:
+        faces = self.detector.detect(image)
+        for face in faces:
+            face.confidence = float(np.interp(face.confidence, *self.scale))
+        return faces
+
+
+def load_detector(input_size: int, aspect: float = 1.0, model: str = DETECTORS[0]):
+    """O modelo escolhido. Se o SCRFD não carregar (é baixado na primeira vez), vale o RetinaFace."""
+    if model == 'retinaface':
+        return load_retinaface(input_size, aspect)
+    if model != 'scrfd':
+        log(f'Modelo de detecção "{model}" não existe: usando scrfd')
+    try:
+        return load_scrfd(input_size, aspect)
+    except Exception as e:  # noqa: BLE001 - sem o modelo novo, o App segue com o anterior
+        if (text := error_text('carregar o detector SCRFD, usando o RetinaFace', e)) is not None:
+            log(text)
+        return load_retinaface(input_size, aspect)
+
+
+def load_scrfd(input_size: int, aspect: float = 1.0) -> ScaledDetector:
+    """SCRFD 500M: acha mais rostos de perfil que o RetinaFace, com um pouco menos de CPU."""
+    from uniface import SCRFD
+    from uniface.constants import SCRFDWeights
+
+    minimum = float(np.interp(MIN_CONFIDENCE, SCRFD_SCALE[1], SCRFD_SCALE[0]))
+    detector = SCRFD(model_name=SCRFDWeights.SCRFD_500M_KPS, input_size=detector_shape(input_size, aspect),
+                     confidence_threshold=minimum)
+    return ScaledDetector(detector, SCRFD_SCALE)
+
+
+def load_retinaface(input_size: int, aspect: float = 1.0):
     """RetinaFace MNET_025: 320 px leva ~7 ms (webcam); 640 px acha rostos pequenos (sala inteira).
 
     Com `aspect` > 1 (câmera 16:9), a entrada é retangular (640x384): os mesmos rostos com ~40%
@@ -62,7 +106,8 @@ def load_detector(input_size: int, aspect: float = 1.0):
     from uniface.constants import RetinaFaceWeights
 
     width, height = detector_shape(input_size, aspect)
-    detector = RetinaFace(model_name=RetinaFaceWeights.MNET_025, input_size=(width, height), confidence_threshold=0.6)
+    detector = RetinaFace(model_name=RetinaFaceWeights.MNET_025, input_size=(width, height),
+                          confidence_threshold=MIN_CONFIDENCE)
     if width != height:
         # a biblioteca gera as âncoras com largura e altura trocadas (só aparece fora do quadrado:
         # rostos repetidos e caixas no lugar errado); aqui vão na ordem que ela de fato usa

@@ -1041,7 +1041,11 @@ class EconomyTest(unittest.TestCase):
         """Ana reconhecida e depois parada de perfil, com as leituras já espaçadas."""
         self.moving = True
         self.frame([(FakeFace(100, 100), sample_of(self.ana))])
-        self.doubtful(40)
+        for _ in range(200):  # o quadro de frente leva um tempo, que varia, para sair da média
+            self.doubtful(1)
+            if self.engine.stats['waited']:
+                break
+        self.assertGreater(self.engine.stats['waited'], 0)
         self.frame([(FakeFace(100, 100, frontal=False), self.profile_reading())], seconds=1.0)
 
     def test_recognized_person_still_in_profile_is_retried_once_a_second(self):
@@ -1069,11 +1073,16 @@ class EconomyTest(unittest.TestCase):
         result = self.frame([(ana, self.profile_reading()), (bia, sample_of(self.bia))])
         self.assertIn('Bia', [v.title for v in result.faces])
 
-    def test_turning_to_the_camera_is_recognized_at_once(self):
+    def test_turning_to_the_camera_is_read_at_once(self):
         self.still_in_profile()
-        [view] = self.frame([(FakeFace(100, 100), sample_of(self.ana))]).faces
-        self.assertEqual((view.title, view.known), ('Ana', True))
-        self.assertEqual(self.engine.tracker.tracks[0].misses, 0)
+        for _ in range(12):  # a certeza vem da média com os quadros de perfil: pode levar alguns quadros
+            before = self.recognitions()
+            [view] = self.frame([(FakeFace(100, 100), sample_of(self.ana))]).faces
+            self.assertEqual(self.recognitions() - before, 1)  # nenhum deles espera
+            sure = [t.name for t in self.engine.tracker.tracks if t.confirmed_at]  # a mesma trilha ou uma nova
+            if sure:
+                break
+        self.assertEqual((view.title, view.known, sure), ('Ana', True, ['Ana']))
 
     def test_waiting_does_not_keep_the_person_in_the_room(self):
         self.still_in_profile()

@@ -23,6 +23,9 @@ configuration:
   fps:
     name: Quadros por segundo
     description: Quantos quadros analisar por segundo quando há alguém na sala.
+  detector:
+    name: Modelo que procura rostos
+    description: scrfd (padrão) acha mais rostos de perfil e gasta um pouco menos de CPU. retinaface é o modelo usado até a versão 1.3.38. A galeria serve para os dois.
   threads:
     name: Núcleos de CPU
     description: Quantos núcleos cada modelo pode usar.

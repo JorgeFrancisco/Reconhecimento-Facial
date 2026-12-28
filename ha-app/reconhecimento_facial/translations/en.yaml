@@ -23,6 +23,9 @@ configuration:
   fps:
     name: Frames per second
     description: How many frames to analyze per second when someone is in the room.
+  detector:
+    name: Face detection model
+    description: scrfd (default) finds more faces in profile and uses slightly less CPU. retinaface is the model used up to version 1.3.38. The gallery works with both.
   threads:
     name: CPU cores
     description: How many cores each model may use.

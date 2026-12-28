@@ -6,6 +6,7 @@ import sys
 import types
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 import cv2
@@ -14,7 +15,7 @@ import numpy as np
 from facerec import log as log_module
 from facerec import models, render
 from facerec import room as room_module
-from facerec.config import CameraConfig
+from facerec.config import OPTION_KEYS, CameraConfig, Settings
 from facerec.vision import camera, quality
 
 from tests.helpers import RNG, FakeFace
@@ -38,12 +39,42 @@ class ModelsTest(PatchedTest):
 
     def test_wide_detector_gets_its_own_anchors(self):
         retina = mock.patch('uniface.RetinaFace').start()
-        square = models.load_detector(320)
+        square = models.load_detector(320, model='retinaface')
         self.assertEqual(retina.call_args.kwargs['input_size'], (320, 320))
         self.assertIsInstance(square._priors, mock.Mock)  # quadrado: as da biblioteca
-        wide = models.load_detector(640, models.WIDE)
+        wide = models.load_detector(640, models.WIDE, 'retinaface')
         self.assertEqual(retina.call_args.kwargs['input_size'], (640, 384))
         self.assertEqual(wide._priors.shape, (2 * (80 * 48 + 40 * 24 + 20 * 12), 4))
+
+    def test_scrfd_is_the_default_and_speaks_the_scale_of_the_app(self):
+        scrfd, retina = mock.patch('uniface.SCRFD').start(), mock.patch('uniface.RetinaFace').start()
+        detector = models.load_detector(640, models.WIDE)
+        self.assertEqual(scrfd.call_args.kwargs['input_size'], (640, 384))
+        self.assertAlmostEqual(scrfd.call_args.kwargs['confidence_threshold'], 0.358)
+        raw = (0.358, 0.398, 0.42, 0.442, 0.492, 1.0)
+        scrfd.return_value.detect.return_value = [FakeFace(0, 0, confidence=c) for c in raw]
+        faces = detector.detect(None)
+        np.testing.assert_allclose([f.confidence for f in faces], [0.6, 0.7, 0.75, 0.8, 0.9, 1.0])
+        retina.assert_not_called()
+
+    def test_scale_only_grows(self):
+        for side in models.SCRFD_SCALE:
+            self.assertTrue(np.all(np.diff(side) > 0))
+
+    def test_without_the_new_model_the_previous_one_is_used(self):
+        mock.patch('uniface.SCRFD', side_effect=RuntimeError('sem internet')).start()
+        retina = mock.patch('uniface.RetinaFace').start()
+        with redirect_stdout(io.StringIO()) as out, mock.patch.dict(log_module._reported, clear=True):
+            self.assertIs(models.load_detector(320), retina.return_value)
+        self.assertIn('usando o RetinaFace', out.getvalue())
+
+    def test_option_reaches_the_settings(self):
+        self.assertEqual((Settings().detector, Settings.from_options({'detector': 'retinaface'}).detector),
+                         ('scrfd', 'retinaface'))
+        self.assertIn('detector', OPTION_KEYS)
+        config = (Path(models.__file__).parent.parent / 'config.yaml').read_text(encoding='utf-8')
+        self.assertIn(f'  detector: list({"|".join(models.DETECTORS)})\n', config)
+        self.assertIn(f'  detector: {Settings().detector}\n', config)
 
     def test_recognizer_and_mesh(self):
         arcface, mesh = mock.patch('uniface.ArcFace').start(), mock.patch('uniface.FaceMesh').start()
