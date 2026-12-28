@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -15,6 +16,11 @@ from .gallery import normalize
 from .passages import PassageLog
 
 TRACK_VALIDITY = 2.0  # s sem ver o rosto até a trilha ser considerada outra pessoa
+# Pessoa já reconhecida que ficou parada de perfil: depois de tantas leituras seguidas sem certeza, a mesma imagem só
+# é reconhecida de novo a cada RETRY_STILL s. Quem ainda não tem nome, se mexe ou vira o rosto nunca espera.
+MISSES_TO_WAIT = 8
+RETRY_STILL = 1.0
+STILL_SHIFT = 0.12  # quanto um ponto do rosto pode andar (fração do lado do rosto) e ele ainda contar como parado
 TRACK_FORGET = 5.0  # s sem ver o rosto até a trilha ser descartada
 FRAMES_AVERAGE = 8  # últimos quadros usados na média do reconhecimento
 # Peso do quadro na média do reconhecimento: o tamanho do vetor que o modelo (ArcFace MNET) devolve, antes de
@@ -59,6 +65,24 @@ class Track:
     confirmed_at: float = 0.0
     confirmed_id: str | None = None  # ID reconhecido nessa conferência
     confirmed_sim: float = 0.0
+    misses: int = 0  # leituras seguidas que não reconheceram a pessoa com certeza
+    tried_at: float = 0.0  # última leitura, os pontos do rosto nela e o que ela mostrou (FaceView)
+    tried_points: np.ndarray | None = None
+    tried_view: Any = None
+
+    def tried(self, face, view, now: float) -> None:
+        """Guarda a leitura deste quadro, para saber se o próximo é a mesma imagem."""
+        self.misses = 0 if self.confirmed_at else self.misses + 1
+        self.tried_at, self.tried_view = now, view
+        self.tried_points = np.array(face.landmarks, dtype=np.float32)
+
+    def still(self, face) -> bool:
+        """O rosto está no mesmo lugar, tamanho e ângulo da última leitura."""
+        if self.tried_points is None:
+            return False
+        x1, y1, x2, y2 = box_of(face)
+        shift = np.abs(np.asarray(face.landmarks) - self.tried_points).max()
+        return bool(shift <= STILL_SHIFT * max(x2 - x1, y2 - y1))
 
     def add_sample(self, emb: np.ndarray, quality: float) -> None:
         """Amostra de pessoa nova, com a qualidade do rosto (só as boas entram no cadastro)."""
@@ -166,6 +190,19 @@ class Tracker:
             self.miss = 'tamanho'
             return None
         return track
+
+    def waiting_at(self, face, now: float) -> Track | None:
+        """Trilha de quem já foi reconhecido e está parado, com as últimas leituras sem certeza: ler a mesma
+        imagem de novo agora daria o mesmo resultado (ver MISSES_TO_WAIT). None: reconhecer já."""
+        box = box_of(face)
+        nearby = [t for t in self.tracks if t.id not in self._used and now - t.seen < TRACK_VALIDITY
+                  and same_place(t.box, box)]
+        if len(nearby) != 1:
+            return None
+        track = nearby[0]
+        wait = (track.name and not track.confirmed_at and track.misses >= MISSES_TO_WAIT
+                and now - track.tried_at < RETRY_STILL and track.still(face))
+        return track if wait else None
 
     def near(self, face, now: float) -> Track | None:
         """Trilha válida mais perto deste rosto, pela posição (sem olhar o reconhecimento)."""

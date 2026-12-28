@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.38
+
+- **Menos CPU com alguém parado de lado para a câmera**: o App reconhecia de novo o mesmo rosto em toda detecção até ter
+  certeza. Agora, quem já foi reconhecido e está parado de perfil é conferido 1 vez por segundo. Quem ainda não foi
+  reconhecido, está andando, se mexe ou vira o rosto continua sendo analisado em toda detecção.
+- O resumo de minuto do log mostra quantos rostos esperaram (`esperaram=`).
+
 ## 1.3.37
 
 - **O vídeo das câmeras abre mais rápido**: o App não espera mais o ffmpeg estimar o ritmo do vídeo antes da primeira

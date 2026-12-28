@@ -1024,6 +1024,71 @@ class EconomyTest(unittest.TestCase):
         [passage] = self.leave()
         self.assertEqual((passage['resultado'], passage['quadros']), ('Ana', 6))
 
+    def profile_reading(self):
+        """Ana de perfil: sempre a mesma leitura (com um sorteio por quadro, a média dos quadros acertaria o nome)."""
+        if not hasattr(self, 'reading'):
+            self.reading = with_similarity(self.ana, 0.4)
+        return self.reading
+
+    def doubtful(self, quadros, x=lambda i: 100):
+        """Quadros de perfil, sem certeza de quem é; devolve quantos foram reconhecidos."""
+        before = self.recognitions()
+        for i in range(quadros):
+            self.frame([(FakeFace(x(i), 100, frontal=False), self.profile_reading())])
+        return self.recognitions() - before
+
+    def still_in_profile(self):
+        """Ana reconhecida e depois parada de perfil, com as leituras já espaçadas."""
+        self.moving = True
+        self.frame([(FakeFace(100, 100), sample_of(self.ana))])
+        self.doubtful(40)
+        self.frame([(FakeFace(100, 100, frontal=False), self.profile_reading())], seconds=1.0)
+
+    def test_recognized_person_still_in_profile_is_retried_once_a_second(self):
+        self.still_in_profile()
+        self.assertEqual(self.doubtful(40), 10)  # 10 s: antes eram 40
+        self.assertEqual(self.engine.stats['detections'], self.engine.stats['frames'])  # a procura não diminui
+
+    def test_person_walking_in_profile_is_never_delayed(self):
+        # passa andando sem olhar para a câmera, ainda sem nome: toda detecção tenta reconhecer
+        self.moving = True
+        self.assertEqual(self.doubtful(24, x=lambda i: 100 + 40 * i), 24)
+        self.assertEqual(self.engine.stats['waited'], 0)
+
+    def test_unrecognized_person_still_in_profile_is_never_delayed(self):
+        self.moving = True
+        self.assertEqual(self.doubtful(24), 24)
+
+    def test_recognized_person_who_starts_walking_is_not_delayed(self):
+        self.still_in_profile()
+        self.assertEqual(self.doubtful(12, x=lambda i: 130 + 30 * i), 12)
+
+    def test_someone_else_walking_by_is_recognized_at_once(self):
+        self.still_in_profile()
+        ana, bia = FakeFace(100, 100, frontal=False), FakeFace(500, 100, frontal=False)
+        result = self.frame([(ana, self.profile_reading()), (bia, sample_of(self.bia))])
+        self.assertIn('Bia', [v.title for v in result.faces])
+
+    def test_turning_to_the_camera_is_recognized_at_once(self):
+        self.still_in_profile()
+        [view] = self.frame([(FakeFace(100, 100), sample_of(self.ana))]).faces
+        self.assertEqual((view.title, view.known), ('Ana', True))
+        self.assertEqual(self.engine.tracker.tracks[0].misses, 0)
+
+    def test_waiting_does_not_keep_the_person_in_the_room(self):
+        self.still_in_profile()
+        self.doubtful(40)  # passa o prazo do nome herdado (10 s)
+        seen = dict(self.engine.presence.seen)
+        self.doubtful(12)
+        self.assertGreater(self.engine.stats['waited'], 0)
+        self.assertEqual(self.engine.presence.seen, seen)
+
+    def test_guided_capture_never_waits(self):
+        self.still_in_profile()
+        self.engine.guided.start(self.gallery.identities[0], self.now, self.engine.camera.in_room)
+        self.assertEqual(self.doubtful(8), 8)
+        self.engine.guided.cancel()
+
     def test_new_person_beside_a_recognized_one_is_recognized_at_once(self):
         ana, bia = FakeFace(100, 100), FakeFace(400, 100)
         self.frame([(ana, sample_of(self.ana))])

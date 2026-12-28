@@ -150,7 +150,7 @@ class Engine:
     # ------------------------------------------------------------ apoio ---
     def _reset_stats(self, now: float) -> None:
         self.stats: dict[str, Any] = {'frames': 0, 'detections': 0, 'ms_det': 0.0, 'faces': 0, 'ms_rec': 0.0, 'followed': 0,
-                      'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
+                      'waited': 0, 'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
                       'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
                       'unsynced': 0, 'refine_miss': 0, 'no_detail': 0}
@@ -172,7 +172,8 @@ class Engine:
         line = (
             f"[{self.camera.room}] [1 min] quadros={s['frames']} detecções={s['detections']} "
             f"({s['ms_det'] / max(s['detections'], 1):.0f} ms cada) rostos={s['faces']} "
-            f"({s['ms_rec'] / max(s['faces'], 1):.0f} ms cada) acompanhados={s['followed']} ignorados={s['ignored']} incertos={s['uncertain']} "
+            f"({s['ms_rec'] / max(s['faces'], 1):.0f} ms cada) acompanhados={s['followed']} "
+            f"esperaram={s['waited']} ignorados={s['ignored']} incertos={s['uncertain']} "
             f"aprendeu={s['learned']} recusou_aprender={refused}{f' ({reasons})' if reasons else ''} "
             f"movimento_max={self.motion.max_motion:.4f} cor={s['color'] / max(s['frames'], 1):.1f} "
             f"brilho={s['brightness'] / max(s['frames'], 1):.0f} "
@@ -293,6 +294,9 @@ class Engine:
         if track is not None and now - track.checked_at < IGNORE_RECHECK:
             self.tracker.touch(track, face, now)  # rosto ignorado: nem calcula o reconhecimento
             return None, None
+        waiting = self._waiting(face, now)
+        if waiting is not None:
+            return self._wait(face, waiting, now), face
         followable = self._followable(face, now)
         if followable is not None:
             return self._follow(face, *followable, now), face  # já reconhecida: só acompanha
@@ -307,6 +311,7 @@ class Engine:
             # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
             # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
             track.box = box_of(seen)
+        track.tried(seen, view, now)
         return (None, None) if track.ignored else (view, face)
 
     def _refine(self, face, source: _Source, now: float):
@@ -406,6 +411,28 @@ class Engine:
             self.follow_misses['sem_id'] += 1
             return None
         return track, identity
+
+    def _waiting(self, face, now: float) -> Track | None:
+        """Trilha de quem está parado de perfil e sem certeza, se ainda não é hora de tentar de novo.
+
+        Cada falha fazia reconhecer em toda detecção até acertar: com alguém trabalhando de lado para a câmera eram
+        220 de 222 rostos num minuto. De frente, no *Juntar amostras* e na confirmação, reconhece sempre.
+        """
+        if (self.settings.recheck_interval <= 0 or is_frontal(face) or self._guided_here()
+                or self.confirmer.running(now)):
+            return None
+        return self.tracker.waiting_at(face, now)
+
+    def _wait(self, face, track: Track, now: float) -> FaceView:
+        """Mesma imagem da última leitura: repete o que ela mostrou. Não conta como a pessoa vista de novo."""
+        self.tracker.touch(track, face, now)
+        self.stats['waited'] += 1
+        view, p = track.tried_view, track.passage
+        p.add(face_side(face), False, {})
+        p.outcomes[view.outcome] += 1
+        if view.outcome == RECOGNIZED and track.name:
+            p.recognized[track.name] += 1
+        return replace(view, face=face)
 
     def _follow(self, face, track: Track, identity: Identity, now: float) -> FaceView:
         """Rosto de quem já foi reconhecido: segue a trilha sem calcular o reconhecimento."""
