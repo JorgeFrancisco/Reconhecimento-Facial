@@ -1,6 +1,7 @@
 """Motor: trilhas que não trocam de pessoa e aprendizado só com rosto bom."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -920,6 +921,8 @@ class EngineTest(unittest.TestCase):
     def test_the_minute_log_feeds_the_day_reference_without_infrared(self):
         self.detector.faces = []
         self.assertIsNone(self.engine.light_reference.value)
+        # meio-dia: com a hora de agora, os 31 minutos passavam da meia-noite e se dividiam em dois dias
+        self.engine._stats_since = time.mktime((2026, 6, 15, 12, 0, 0, 0, 0, -1))
         for minute in range(31):
             for _ in range(4):
                 self.now += 0.25
