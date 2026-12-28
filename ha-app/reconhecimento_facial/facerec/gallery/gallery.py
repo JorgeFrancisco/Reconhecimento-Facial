@@ -302,15 +302,17 @@ class Gallery:
 
     def delete(self, ids: list[str]) -> None:
         """Apaga IDs (amostras e foto)."""
-        targets = {i.strip().upper() for i in ids if i.strip()}
+        targets, removed = {i.strip().upper() for i in ids if i.strip()}, False
         for identity in [i for i in self.identities if i.id in targets]:
             self._photo_done(self.photos.delete, identity.id)
             self.identities.remove(identity)
             self.quarantine.forget(identity.id)
             self.store.forget(identity.id)
-            self._dirty = True
+            self._dirty = removed = True
             log(f'ID apagado: {identity.id} ({self.display_name(identity)})')
         self.save(force=True)
+        if removed and not self.unsaved:
+            self.mark_dirty()  # a segunda gravação tira os dados também do .bak
 
     def name_visitor(self, identity: Identity, name: str, embs: list[np.ndarray], night: bool = False) -> Identity:
         """Dá nome a um visitante; se o nome já existe, junta o visitante a essa pessoa."""

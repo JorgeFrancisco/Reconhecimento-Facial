@@ -76,6 +76,18 @@ class Track:
         self.tried_at, self.tried_view = now, view
         self.tried_points = np.array(face.landmarks, dtype=np.float32)
 
+    def forget_identity(self, identity_id: str, name: str | None, person: str | None) -> None:
+        """O ID foi apagado. `name`: nome que sai com ele (None: outro ID tem o mesmo); `person`: quem era de fato."""
+        if self.confirmed_id == identity_id:
+            self.confirmed_at, self.confirmed_id, self.confirmed_sim = 0.0, None, 0.0
+            self.tried_points = self.tried_view = None  # a próxima leitura é feita de novo
+        if name is None:
+            return
+        if self.name == name:
+            self.name = person
+            self.clear_samples()
+        self.passage.forget(name, person)
+
     def still(self, face) -> bool:
         """O rosto está no mesmo lugar, tamanho e ângulo da última leitura."""
         if self.tried_points is None:

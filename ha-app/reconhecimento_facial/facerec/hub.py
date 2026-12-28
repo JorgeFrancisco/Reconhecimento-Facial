@@ -14,7 +14,7 @@ import numpy as np
 from .config import Settings, clean_name, reserved_name
 from .engine import Engine
 from .enrollment import Enrollment
-from .gallery import Gallery
+from .gallery import Gallery, Identity
 from .guided import Guided
 from .log import log
 from .photo_swap import PhotoSwap
@@ -229,3 +229,44 @@ class Hub:
             engine.photos_version += 1
         log(f'{identity.id} renomeado: {old} -> {new_name}')
         return f'{identity.id} agora se chama {new_name}'
+
+    def delete(self, identity_id: str, typed_name: str = '') -> str:
+        """Botão "Apagar ID". Quem tem nome só sai com ele digitado: não tem volta. Devolve a mensagem."""
+        identity = self.gallery.get(identity_id) if identity_id else None
+        if identity is None:
+            return 'Escolha um ID na lista antes de apagar'
+        name = self.gallery.display_name(identity)
+        if self.gallery.has_name(identity):
+            if clean_name(typed_name).casefold() != name.casefold():
+                return f'Nada foi apagado. Para apagar {name}, digite esse nome em "Nome para confirmar" e aperte de novo'
+            return self._remove(identity, None, f'{name} ({identity.id}): ID apagado, com amostras e foto')
+        return self._remove(identity, None, f'Visitante {identity.id} apagado, com amostras e foto')
+
+    def was_person(self, visitor_id: str, person_id: str) -> str:
+        """Botão "É esta pessoa": o visitante era alguém já cadastrado. Sai sem passar amostras nem foto."""
+        visitor = self.gallery.get(visitor_id) if visitor_id else None
+        if visitor is None or self.gallery.has_name(visitor):
+            return 'Escolha na lista de IDs um visitante sem nome'
+        person = self.gallery.get(person_id) if person_id else None
+        if person is None or not self.gallery.has_name(person):
+            return 'Escolha a pessoa certa na lista'
+        name = self.gallery.display_name(person)
+        return self._remove(visitor, name, f'Visitante {visitor.id} era {name}: apagado, sem passar amostras nem foto')
+
+    def _remove(self, identity: Identity, person: str | None, message: str) -> str:
+        """Apaga o ID com o App ligado. `person`: nome de quem ele era de fato, se o usuário disse."""
+        name = self.gallery.display_name(identity)
+        shared = self.gallery.by_name(name, exclude=identity) is not None
+        if self.guided.capture is not None and self.guided.capture.identity is identity:
+            self.guided.cancel()
+        if self.photo_swap.swap is not None and self.photo_swap.swap.identity is identity:
+            self.photo_swap.swap = None
+        self.enrollment.forget_visitor(identity)
+        self.gallery.delete([identity.id])
+        self.suspects.forget(identity.id)
+        for engine in self.engines:
+            engine.forget_identity(identity.id, name, shared, person)
+        log(message)
+        if self.gallery.unsaved or self.gallery.has_photo(identity):
+            return f'ATENÇÃO: ainda não gravado no disco (cheio?), veja o log do App. {message}'
+        return message

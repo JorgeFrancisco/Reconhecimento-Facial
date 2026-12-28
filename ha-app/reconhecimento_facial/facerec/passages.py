@@ -58,6 +58,7 @@ class PassageLog:
     qualities: list = field(default_factory=list)  # nota de qualidade (eDifFIQA), no máximo a cada 2 s
     angles: list = field(default_factory=list)  # (vertical, lateral) da cabeça em graus, no máximo 2 por segundo
     lights: Counter = field(default_factory=Counter)  # luz do cômodo nos quadros analisados
+    id_deleted: bool = False  # o ID com que o rosto se parecia foi apagado durante a passagem
 
     def add_light(self, bright: float, sides: float, contrast: float, room_light: str | None,
                   frontal: bool = True) -> None:
@@ -110,6 +111,20 @@ class PassageLog:
             'de_25_a_50': len(yaws) - front - profile,
             'mais_de_50': profile,
         }
+
+    def forget(self, name: str, person: str | None) -> None:
+        """O ID de `name` foi apagado; os quadros dele passam para `person`, se o usuário disse quem era."""
+        self.best.pop(name, None)
+        if self.guided == name:
+            self.guided = ''
+        for counter in (self.recognized, self.lookalike):
+            frames = counter.pop(name, 0)
+            if frames and person:
+                counter[person] += frames
+            self.id_deleted |= bool(frames) and not person
+        for pair in [p for p in self.uncertain if name in p.split(' ou ')]:
+            del self.uncertain[pair]
+            self.id_deleted = True
 
     def add(self, side: float, good: bool, scores: dict) -> None:
         self.frames += 1
@@ -196,6 +211,8 @@ def angle_text(passage: dict) -> str:
 
 def _why_unknown(log: PassageLog, min_samples: int) -> str:
     """Motivo mais frequente entre os quadros (o que impediu o reconhecimento)."""
+    if log.id_deleted:
+        return 'o ID com que se parecia foi apagado'
     reason, _count = log.outcomes.most_common(1)[0]
     if reason in (BAD_FACE, NOT_LIVE):
         return f'{reason} em {log.outcomes[reason]} de {log.frames} quadros'

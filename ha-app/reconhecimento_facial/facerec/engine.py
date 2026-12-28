@@ -196,6 +196,15 @@ class Engine:
         self._reset_stats(now)
         return line
 
+    def forget_identity(self, identity_id: str, name: str, shared: bool, person: str | None) -> None:
+        """O ID foi apagado: sai de quem está à vista. `shared`: outro ID tem o mesmo nome, que continua valendo."""
+        for track in self.tracker.tracks:
+            track.forget_identity(identity_id, None if shared else name, person)
+        if not shared:
+            self.presence.replace(name, person)
+        self.confirmer.forget(identity_id)
+        self.photos_version += 1
+
     def _identity_by_name(self, name: str) -> Identity | None:
         return next((i for i in self.gallery.identities if self.gallery.display_name(i) == name), None)
 

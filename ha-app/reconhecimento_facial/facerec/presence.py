@@ -43,6 +43,12 @@ class Presence:
         if old in self.seen:
             self.seen[new] = self.seen.pop(old)
 
+    def replace(self, old: str, new: str | None) -> None:
+        """O nome `old` deixou de existir; quem estava com ele era `new` (None: não se sabe quem)."""
+        seen = self.seen.pop(old, None)
+        if seen is not None and new:
+            self.seen[new] = max(seen, self.seen.get(new, seen))
+
     def extend(self, seconds: float, now: float) -> None:
         """Tempo sem conseguir ver o cômodo (análise com erro, câmera sem imagem) não conta como ausência."""
         self.seen = {name: min(seen + seconds, now) for name, seen in self.seen.items()}

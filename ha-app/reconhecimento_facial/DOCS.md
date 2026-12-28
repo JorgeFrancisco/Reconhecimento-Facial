@@ -273,7 +273,13 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
   foto** encerra e volta a foto de antes da troca, mesmo se veio uma nova. O andamento e o resultado aparecem em
   **Trocar foto - resultado**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
   mas o App nem sempre percebe a mão.
-- Para apagar IDs: coloque-os na opção **Apagar IDs** (um por linha) e reinicie o App.
+- Para apagar um ID: escolha em **ID para editar** e aperte **Apagar ID**. Quem tem nome só é apagado com esse nome
+  digitado em **Nome para confirmar**. Saem as amostras, a foto e a cópia de segurança; não tem volta. O resultado aparece em
+  **Apagar ID - resultado**.
+- Se um visitante era alguém já cadastrado, escolha o visitante em **ID para editar**, a pessoa em **Pessoa certa** e aperte
+  **É esta pessoa**: o visitante é apagado, sem passar amostras nem foto para ela. Quem era fica anotado no log.
+- Os botões não pedem outra confirmação: no painel, vale pôr uma (`confirmation`) neles.
+- Também dá para apagar pela opção **Apagar IDs** (um por linha), reiniciando o App.
 
 ## Aprendizado
 

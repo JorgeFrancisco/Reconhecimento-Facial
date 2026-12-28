@@ -40,6 +40,8 @@ RESTORE_HINT = 'Escolha a amostra suspensa e aperte Restaurar'
 NO_PAIR, CHOOSE_PAIR = 'Nenhum par parecido', 'Escolha um par'
 PAIR_HINT = 'Se os dois do par são pessoas diferentes, escolha o par e confirme'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
+DELETE_HINT = 'Escolha o ID e aperte Apagar ID. Não tem volta'
+CHOOSE_PERSON = 'Escolha a pessoa'
 PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
 PREFIX = 'reconhecimento_facial'
@@ -60,7 +62,7 @@ SHARED_SUFFIXES = (
     '_galeria', '_editar_nome', '_renomear', '_juntar_amostras', '_edicao', '_juntar_resultado', '_editar_id',
     '_juntar_tempo', '_juntar_cancelar', '_juntar_camera', '_juntar_parar', '_juntar_falta', '_trocar_foto',
     '_trocar_foto_tempo', '_trocar_foto_falta', '_trocar_foto_resultado', '_trocar_foto_camera', '_trocar_foto_parar',
-    '_trocar_foto_cancelar',
+    '_trocar_foto_cancelar', '_apagar', '_apagar_nome', '_apagar_resultado', '_era', '_era_escolha',
 )
 
 
@@ -364,6 +366,12 @@ class Publisher:
         self.undo_different_requested = False  # botão "Desfazer pessoas diferentes" apertado
         self._last_pair = ''
         self.rename_requested = False  # botão "Renomear ID" apertado
+        self.delete_requested = False  # botão "Apagar ID" apertado
+        self.delete_name = ''  # campo "Nome para confirmar" (exigido para apagar quem tem nome)
+        self.was_person_requested = False  # botão "É esta pessoa" apertado
+        self.person_options: list[str] = []  # lista "Pessoa certa" (só quem tem nome)
+        self.person_choice = CHOOSE_PERSON
+        self._last_delete = ''
         self.photo_reset_requested = False  # botão "Trocar foto do ID" apertado
         self.photo_stop_requested = False  # botão "Parar Trocar foto" apertado
         self.photo_cancel_requested = False  # botão "Cancelar e voltar foto" apertado
@@ -509,6 +517,21 @@ class Publisher:
         self._shared(cli, 'button', '_renomear', {
             'name': 'Renomear ID', 'command_topic': f'{b}/editar/renomear', 'icon': 'mdi:account-check',
         })
+        self._shared(cli, 'text', '_apagar_nome', {
+            'name': 'Nome para confirmar', 'command_topic': f'{b}/editar/apagar/nome/set',
+            'state_topic': f'{b}/editar/apagar/nome', 'min': 0, 'max': 40, 'icon': 'mdi:form-textbox',
+        }, 'text.reconhecimento_facial_nome_para_apagar')
+        self._shared(cli, 'button', '_apagar', {
+            'name': 'Apagar ID', 'command_topic': f'{b}/editar/apagar', 'icon': 'mdi:account-remove',
+        }, 'button.reconhecimento_facial_apagar_id')
+        self._announce_people(cli)
+        self._shared(cli, 'button', '_era', {
+            # o visitante escolhido em "ID para editar" era a pessoa da lista: sai sem passar nada a ela
+            'name': 'É esta pessoa', 'command_topic': f'{b}/editar/era', 'icon': 'mdi:account-arrow-right',
+        }, 'button.reconhecimento_facial_e_esta_pessoa')
+        self._shared(cli, 'sensor', '_apagar_resultado', {
+            'name': 'Apagar ID - resultado', 'state_topic': f'{b}/editar/apagar/status', 'icon': 'mdi:account-remove',
+        }, 'sensor.reconhecimento_facial_apagar_id_resultado')
         self._shared(cli, 'button', '_trocar_foto', {
             # a foto atual fica até chegar uma aceitável (ex.: mão na frente do rosto que o App não viu)
             'name': 'Trocar foto do ID', 'command_topic': f'{b}/editar/trocar_foto', 'icon': 'mdi:camera-retake',
@@ -584,13 +607,17 @@ class Publisher:
                       'editar/juntar/camera/set', 'editar/id', 'editar/trocar_foto', 'editar/trocar_foto/tempo/set',
                       'editar/trocar_foto/camera/set', 'editar/trocar_foto/parar',
                       'editar/trocar_foto/cancelar', 'editar/restaurar', 'editar/restaurar/escolha/set',
-                      'editar/par/escolha/set', 'editar/par/diferentes', 'editar/par/desfazer'):
+                      'editar/par/escolha/set', 'editar/par/diferentes', 'editar/par/desfazer',
+                      'editar/apagar', 'editar/apagar/nome/set', 'editar/era', 'editar/era/escolha/set'):
             cli.subscribe(f'{b}/{topic}')
         cli.subscribe('homeassistant/status')  # HA reiniciou: republica as imagens (não são retidas)
         cli.publish(f'{b}/geral/estado', 'ON' if self.all_on else 'OFF', retain=True)
         cli.publish(f'{b}/cadastro/nome', self.enroll_name, retain=True)
         cli.publish(f'{b}/editar/nome', self.edit_name, retain=True)
         cli.publish(f'{b}/editar/status', self._last_edit or EDIT_HINT, retain=True)
+        cli.publish(f'{b}/editar/apagar/nome', self.delete_name, retain=True)
+        cli.publish(f'{b}/editar/apagar/status', self._last_delete or DELETE_HINT, retain=True)
+        cli.publish(f'{b}/editar/era/escolha', self.person_choice, retain=True)
         cli.publish(f'{b}/editar/juntar/status', guided_payload(self._last_guided or GUIDED_HINT), retain=True)
         cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
@@ -620,6 +647,13 @@ class Publisher:
             'state_topic': f'{self.base}/editar/par/escolha', 'icon': 'mdi:account-multiple',
             'options': [CHOOSE_PAIR, *self.pair_options] if self.pair_options else [NO_PAIR],
         }, 'select.reconhecimento_facial_par_parecido')
+
+    def _announce_people(self, cli) -> None:
+        self._shared(cli, 'select', '_era_escolha', {
+            'name': 'Pessoa certa', 'command_topic': f'{self.base}/editar/era/escolha/set',
+            'state_topic': f'{self.base}/editar/era/escolha', 'options': [CHOOSE_PERSON, *self.person_options],
+            'icon': 'mdi:account-question',
+        }, 'select.reconhecimento_facial_pessoa_certa')
 
     def _announce_id_list(self, cli) -> None:
         self._shared(cli, 'select', '_editar_id', {
@@ -676,6 +710,16 @@ class Publisher:
         current = text.rsplit(' (', 1)[0] if text.endswith(')') else ''
         self.edit_name = '' if current == 'Visitante' else current  # já vem com o nome atual
         cli.publish(f'{self.base}/editar/nome', self.edit_name, retain=True)
+        self._set_delete_name(cli, '')  # a confirmação digitada valia só para o ID de antes
+
+    def _set_delete_name(self, cli, text: str) -> None:
+        self.delete_name = text[:40]
+        cli.publish(f'{self.base}/editar/apagar/nome', self.delete_name, retain=True)
+
+    def _choose_person(self, cli, text: str) -> None:
+        if text in [CHOOSE_PERSON, *self.person_options]:
+            self.person_choice = text
+        cli.publish(f'{self.base}/editar/era/escolha', self.person_choice, retain=True)
 
     def _restore_id(self, _cli, text: str) -> None:
         """Escolha guardada (retida) de antes de o App reiniciar: o HA continua mostrando esse ID na lista,
@@ -732,6 +776,8 @@ class Publisher:
     REQUESTS = {
         'cadastro/iniciar': 'enroll_requested',
         'editar/renomear': 'rename_requested',
+        'editar/apagar': 'delete_requested',
+        'editar/era': 'was_person_requested',
         'editar/restaurar': 'restore_requested',
         'editar/par/diferentes': 'different_requested',
         'editar/par/desfazer': 'undo_different_requested',
@@ -748,6 +794,8 @@ class Publisher:
         'editar/id/set': _choose_id,
         'editar/id': _restore_id,
         'editar/nome/set': _set_edit_name,
+        'editar/apagar/nome/set': _set_delete_name,
+        'editar/era/escolha/set': _choose_person,
         'editar/restaurar/escolha/set': _choose_suspended,
         'editar/par/escolha/set': _choose_pair,
         'editar/trocar_foto/camera/set': _set_photo_room,
@@ -758,7 +806,15 @@ class Publisher:
 
     def selected_id(self) -> str:
         """ID escolhido na lista "Nome (FACE-XXXXXXXX)"."""
-        return self.edit_id.rsplit('(', 1)[-1].rstrip(')') if self.edit_id.endswith(')') else ''
+        return self._id_in(self.edit_id)
+
+    def chosen_person(self) -> str:
+        """ID escolhido na lista "Pessoa certa"."""
+        return self._id_in(self.person_choice)
+
+    @staticmethod
+    def _id_in(option: str) -> str:
+        return option.rsplit('(', 1)[-1].rstrip(')') if option.endswith(')') else ''
 
     # ---------------------------------------------------------- publicar ---
     def enroll_status(self, msg: str, force: bool = False) -> None:
@@ -830,6 +886,24 @@ class Publisher:
             if self.edit_id and self.edit_id not in options:
                 self.edit_id = ''
                 self.cli.publish(f'{self.base}/editar/id', '', retain=True)
+
+    def people(self, options: list[str]) -> None:
+        """Atualiza a lista "Pessoa certa". Ninguém vem escolhido."""
+        if options != self.person_options:
+            self.person_options = options
+            self._announce_people(self.cli)
+            if self.person_choice not in options:
+                self._choose_person(self.cli, CHOOSE_PERSON)
+
+    def delete_status(self, msg: str) -> None:
+        """Resultado do Apagar ID e do É esta pessoa."""
+        self._last_delete = msg = msg[:STATE_MAX]
+        self.cli.publish(f'{self.base}/editar/apagar/status', msg, retain=True)
+
+    def deleted(self) -> None:
+        """Um ID saiu: a confirmação e a pessoa escolhidas para ele não valem para o próximo."""
+        self._set_delete_name(self.cli, '')
+        self._choose_person(self.cli, CHOOSE_PERSON)
 
     def edit_status(self, msg: str) -> None:
         """Resultado do Renomear."""

@@ -192,6 +192,16 @@ class SuspectWatch:
         every = {f'Todas de {who}': samples for who, samples in people.items() if len(samples) > 1}
         return every | {s.label: [s] for samples in people.values() for s in samples}
 
+    def forget(self, identity_id: str) -> None:
+        """O ID foi apagado: o registro dele sai agora, e a conferência recomeça sem ele."""
+        self.gallery.entries = [e for e in self.gallery.entries if e[0].id != identity_id]
+        self.alerts = {k: a for k, a in self.alerts.items() if identity_id not in (a['id'], a.get('parece_id'))}
+        self.history = [a for a in self.history if a['id'] != identity_id]
+        self._seen = self._work = None
+        self._next_check = 0.0
+        self.version += 1
+        self._save()
+
     # -------------------------------------------- pessoas diferentes ---
     def _similar(self) -> list[tuple[tuple[str, str], float | None, bool]]:
         """Pares parecidos demais e pares já confirmados: (IDs, semelhança, confirmado?). Os sem resposta primeiro."""

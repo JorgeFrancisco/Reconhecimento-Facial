@@ -322,6 +322,9 @@ class HomeAssistantApp:
         self._button('enroll_requested', 'Cadastrar pessoa', self._enroll, self._enroll_failed)
         self._button('rename_requested', 'Renomear ID', lambda: hub.rename(pub.selected_id(), pub.edit_name),
                      pub.edit_status)
+        self._button('delete_requested', 'Apagar ID', lambda: self._delete(hub.delete, pub.delete_name), pub.delete_status)
+        self._button('was_person_requested', 'É esta pessoa', lambda: self._delete(hub.was_person, pub.chosen_person()),
+                     pub.delete_status)
         self._button('restore_requested', 'Restaurar amostra suspensa', lambda: hub.restore_suspended(pub.restore_choice),
                      pub.restore_status)
         self._button('different_requested', 'São pessoas diferentes', lambda: hub.set_different(pub.pair_choice, True),
@@ -348,6 +351,19 @@ class HomeAssistantApp:
             message = hide_password(f'{name}: não deu certo ({type(e).__name__}: {e}). Veja o log do App')
         if message:
             status(message)
+
+    def _delete(self, action, confirmation: str) -> str:
+        """Apaga o ID escolhido; o Juntar amostras e o Trocar foto dele, se estavam em andamento, avisam no painel."""
+        pub, hub, ident = self.pub, self.hub, self.pub.selected_id()
+        guided, swap = hub.guided.active, hub.photo_swap.active
+        message = action(ident, confirmation)
+        if ident and self.gallery.get(ident) is None:
+            pub.deleted()
+        if guided and not hub.guided.active:
+            pub.guided_status(hub.guided.status)
+        if swap and not hub.photo_swap.active:
+            pub.photo_status('Troca encerrada: o ID foi apagado')
+        return message
 
     def _enroll(self) -> None:
         if self.hub.enroll(self.pub.enroll_name):  # o resultado sai no status da oferta (publish_enrollment)
@@ -559,6 +575,7 @@ class HomeAssistantApp:
             for i in order
         ]
         pub.id_list([f'{"Visitante" if d["nome"].startswith("Desconhecido (") else d["nome"]} ({d["id"]})' for d in items])
+        pub.people([f'{d["nome"]} ({d["id"]})' for i, d in zip(order, items) if gallery.has_name(i)])
         pub.gallery(items, gallery_panel([(gallery.display_name(i), i.id, photos[i.id]) for i in order]))
         self.last_gallery, pub.gallery_pending, self.gallery_sent_at = signature, False, time.monotonic()
 

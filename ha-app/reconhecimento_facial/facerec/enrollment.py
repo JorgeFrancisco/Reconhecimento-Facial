@@ -129,6 +129,14 @@ class Enrollment:
         self.notice = ''
         self.status = msg
 
+    def forget_visitor(self, identity: Identity) -> None:
+        """O ID foi apagado: a oferta de cadastro dele encerra."""
+        c = self.candidate
+        if c is not None and c.identity is identity:
+            c.presence.forget(NEW_PERSON)
+            self.close(READY)
+        self.photos_version += 1
+
     def shift_clock(self, seconds: float) -> None:
         """O relógio andou `seconds` (negativo: para trás): os prazos em andamento acompanham."""
         self.notice_until += seconds

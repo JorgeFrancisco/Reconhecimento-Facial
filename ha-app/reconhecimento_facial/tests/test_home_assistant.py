@@ -167,7 +167,7 @@ class CommandsTest(base.AppTest):
 
     def test_renaming_from_the_panel(self):
         self.assertEqual(self.send('editar/id/set', f'Ana ({self.ident})'),
-                         {'editar/id': f'Ana ({self.ident})', 'editar/nome': 'Ana'})
+                         {'editar/id': f'Ana ({self.ident})', 'editar/nome': 'Ana', 'editar/apagar/nome': ''})
         self.assertEqual(self.send('editar/nome/set', 'Bia' + 'x' * 60)['editar/nome'], 'Bia' + 'x' * 37)
         self.send('editar/nome/set', 'Bia')
         self.send('editar/renomear')

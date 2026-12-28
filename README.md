@@ -200,6 +200,9 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 | `sensor.reconhecimento_facial_pessoas_cadastradas` | Quantos IDs há na galeria; o atributo `cadastrados` traz nome, ID, amostras, foto e data de cada um |
 | `camera.reconhecimento_facial_galeria_de_cadastrados` | Grade com a foto, o nome e o ID de cada cadastrado |
 | `select.reconhecimento_facial_id_para_editar`, `text.reconhecimento_facial_novo_nome_do_id`, `button.reconhecimento_facial_renomear_id` | Troca o nome de um ID pelo HA (o ID continua o mesmo) |
+| `button.reconhecimento_facial_apagar_id`, `text.reconhecimento_facial_nome_para_apagar` | Apaga o ID escolhido, sem reiniciar o App (quem tem nome só sai com ele digitado) |
+| `select.reconhecimento_facial_pessoa_certa`, `button.reconhecimento_facial_e_esta_pessoa` | O visitante escolhido era essa pessoa: apaga o visitante, sem passar nada para ela |
+| `sensor.reconhecimento_facial_apagar_id_resultado` | Resultado dos dois botões acima |
 | `sensor.reconhecimento_facial_edicao_de_nomes` | Resultado da última troca de nome |
 | `sensor.reconhecimento_facial_juntar_amostras_resultado` | Andamento e resultado do *Juntar amostras do ID* (cadastro guiado) |
 

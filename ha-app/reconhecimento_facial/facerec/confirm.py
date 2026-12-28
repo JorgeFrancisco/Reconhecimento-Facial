@@ -98,6 +98,14 @@ class Confirmer:
         """Câmera desligada ou relógio que voltou: nada em andamento continua valendo."""
         self._sequences, self._confirmed, self._waiting = {}, {}, []
 
+    def forget(self, identity_id: str) -> None:
+        """O ID foi apagado: nada dele continua confirmado nem em andamento."""
+        self._sequences = {t: s for t, s in self._sequences.items() if s.identity_id != identity_id}
+        self._confirmed.pop(identity_id, None)
+        self._waiting = [c for c in self._waiting if c.identity_id != identity_id]
+        if self.last is not None and self.last.identity_id == identity_id:
+            self.last = None
+
     def running(self, now: float, track_id: int | None = None) -> bool:
         """Há sequência em andamento (nesta trilha): reconhecer em toda imagem, sem só acompanhar."""
         return any(now - s.last <= MAX_GAP for t, s in self._sequences.items() if track_id in (None, t))

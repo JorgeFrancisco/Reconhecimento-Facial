@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.43
+
+- **Apagar um ID pelo Home Assistant, sem reiniciar o App**: escolha em **ID para editar** e aperte **Apagar ID**. Para quem
+  tem nome, é preciso digitá-lo antes em **Nome para confirmar**. Não tem volta.
+- **É esta pessoa**: quando um visitante era alguém já cadastrado (por exemplo, num ângulo ruim), escolha a pessoa em
+  **Pessoa certa**. O visitante é apagado e nenhuma amostra ou foto dele passa para ela.
+- Ao apagar, o ID sai na hora de quem está à vista, da oferta de cadastro e das conferências, e também da cópia de segurança
+  da galeria (`gallery.json.bak`), que antes guardava os dados até a gravação seguinte.
+
 ## 1.3.42
 
 - **Menos CPU com o vídeo principal aberto**: a imagem 1920x1080 chega como sai da placa de vídeo, com metade do tamanho e a
