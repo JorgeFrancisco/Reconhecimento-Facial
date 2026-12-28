@@ -74,7 +74,8 @@ def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
     "Escritorio") ou slug igual ao de outro cômodo com um sufixo ("Sala Luz" e a "Luz na Sala").
     O primeiro cômodo aceito é o dono das entidades comuns.
     """
-    accepted, owner = [], {}  # unique_id -> quem já usa
+    accepted: list[CameraConfig] = []
+    owner: dict[str, str] = {}  # unique_id -> quem já usa
     for camera in cameras:
         slug = camera.slug
         if not slug.strip('_'):

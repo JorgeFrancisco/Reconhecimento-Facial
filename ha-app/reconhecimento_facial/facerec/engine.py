@@ -69,7 +69,7 @@ IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado
 class FaceView:
     """Um rosto do quadro já interpretado, para desenhar (malha no HA, janela no computador)."""
 
-    face: object
+    face: Any  # rosto do detector (bbox, confidence, landmarks)
     title: str  # nome, "Incerto", "Desconhecido", "Pessoa nova"
     detail: str
     sim: float

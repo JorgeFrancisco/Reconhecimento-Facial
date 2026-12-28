@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -227,7 +228,7 @@ class MinuteReport:
         self._cpu_mark: tuple | None = None
         self.cpu_parts = cpu_parts
 
-    def run(self, rooms: list[RoomVideo]) -> None:
+    def run(self, rooms: Sequence[RoomVideo]) -> None:
         reported = False
         for room in rooms:
             report = room.engine.stats_report(time.time())
@@ -237,7 +238,7 @@ class MinuteReport:
         if reported:
             self.log_cpu(rooms)
 
-    def log_cpu(self, rooms: list[RoomVideo]) -> None:
+    def log_cpu(self, rooms: Sequence[RoomVideo]) -> None:
         """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada stream."""
         spent, now = process_cpu_seconds(), time.time()
         mark, self._cpu_mark = self._cpu_mark, (spent, now)

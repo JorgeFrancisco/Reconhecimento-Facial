@@ -6,6 +6,7 @@ Não fazem parte do reconhecimento: servem para experimentar o que o uniface ofe
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
@@ -45,7 +46,7 @@ class _View:
     """O rosto e os painéis onde os modelos desenham."""
 
     frame: np.ndarray
-    face: object
+    face: Any  # rosto do detector (bbox, confidence, landmarks)
     panels: list
     x0: int
     y0: int
@@ -60,7 +61,7 @@ class Lab:
     def __init__(self, enabled: dict[str, bool]) -> None:
         self.enabled = enabled  # opção -> ligado
         self.models: dict = {}
-        self.eye_history = {'esq': [], 'dir': []}
+        self.eye_history: dict[str, list[float]] = {'esq': [], 'dir': []}
         # imagem espelhada (webcam): o olho direito da pessoa aparece à direita da tela; numa câmera
         # de rede (sem espelho) aparece à esquerda. Os olhos são nomeados pelo lado da pessoa.
         self.mirrored = True

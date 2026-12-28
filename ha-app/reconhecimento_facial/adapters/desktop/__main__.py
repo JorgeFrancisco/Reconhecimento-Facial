@@ -19,6 +19,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -44,7 +45,7 @@ DEFAULT_DATA = Path(__file__).resolve().parents[4] / 'data'  # pasta data/ na ra
 MESSAGE_SECONDS = 6.0
 NOTEBOOK_FPS = 15.0  # modo notebook: analisa toda imagem da câmera (as iM4 mandam 15 por segundo)
 # modos da tecla "r": nome, explicação e os ajustes de ritmo que mudam (None = os do HA)
-MODES = [
+MODES: list[tuple[str, str, dict[str, float] | None]] = [
     ('HA', 'mesmo ritmo e ajustes do App no HA (padrão)', None),
     ('notebook', 'analisa toda imagem, sem economia (vídeo mais fluido)',
      {'fps': NOTEBOOK_FPS, 'idle_interval': 0.0, 'quiet_interval': 0.0, 'steady_interval': 0.0}),
@@ -161,10 +162,10 @@ def samples_command(args: argparse.Namespace, gallery: Gallery) -> bool:
         print(SuspectWatch(gallery).note_restored(done) if done else f'Amostra {args.restore} não restaurada: não está suspensa, ou o disco está cheio')
         return True
     if args.different or args.undo_different:
-        pair = [gallery.get(i) for i in args.different or args.undo_different]
-        if None in pair or pair[0] is pair[1] or not all(gallery.has_name(i) for i in pair):
+        one, other = (gallery.get(i) for i in args.different or args.undo_different)
+        if one is None or other is None or one is other or not (gallery.has_name(one) and gallery.has_name(other)):
             raise SystemExit('Informe dois IDs diferentes, os dois com nome')
-        print(SuspectWatch(gallery).set_different((pair[0].id, pair[1].id), bool(args.different)))
+        print(SuspectWatch(gallery).set_different((one.id, other.id), bool(args.different)))
         return True
     if args.suspects:
         watch = SuspectWatch(gallery)
@@ -234,7 +235,7 @@ class DesktopApp:
         self.finder.search(int(self.source.source) if self.source.is_webcam else None)
         self.picker: list[Source] | None = None  # lista aberta pela tecla "c"
         self.mode, self.mode_picker = 0, False  # modo da tecla "r" (0 = HA)
-        self.ha_pace = {k: getattr(settings, k) for k in MODES[1][2]}  # ritmo do HA, para voltar
+        self.ha_pace = {k: getattr(settings, k) for k in MODES[1][2] or {}}  # ritmo do HA, para voltar
         self.lab = Lab({option: getattr(args, option) for _, option, _ in LAB_KEYS})
         self.lab.set_mirrored(self.source.is_webcam)  # a webcam é mostrada espelhada
         # tudo desligado ao abrir (só o painel de informações): liga pelas teclas o que quiser ver
@@ -244,7 +245,8 @@ class DesktopApp:
         # análise que o HA não gasta, e de lado ele confunde o rosto com coberto
         self.show_covered = args.covered
         self.mesh_mode = 0
-        self.mesher = self.draw_mesh = None
+        self.mesher: Any = None
+        self.draw_mesh: Any = None
         self.events = None if args.no_events or args.snapshot else EventLog(args.data)
         self.typing: dict | None = None  # {'prompt', 'text', 'action', 'id'} enquanto digita um nome
         self.message, self.message_until = '', 0.0
@@ -309,6 +311,8 @@ class DesktopApp:
         screen.live = room.faces_in_view(time.monotonic())
         video = self.video_frame(screen.size)
         frame = room.frame if room.frame is not None else video
+        if frame is None:  # o vídeo fechou no meio da análise: fica a tela anterior
+            return
         screen.canvas = self.draw(frame, screen.live, video, screen.marks, screen.mark_views, screen.size)
 
     def refresh_video(self, screen: _Screen) -> None:
@@ -332,6 +336,9 @@ class DesktopApp:
 
     def save_snapshot(self, screen: _Screen) -> None:
         path = self.args.snapshot
+        if screen.canvas is None:
+            print('snapshot não salvo: a câmera não mandou nenhuma imagem')
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(path), screen.canvas)
         print(f'snapshot salvo em {path} | rostos: {[v.title for v in screen.mark_views]}')
@@ -365,7 +372,7 @@ class DesktopApp:
         """A imagem do stream que dita o ritmo (o vídeo do painel), na proporção do principal."""
         pacing = self.room.pacing
         frame = pacing.read()[0] if pacing is not None else None
-        if frame is None:
+        if not isinstance(frame, np.ndarray):  # sem imagem (só o principal vem no formato compacto, e ele não dita o ritmo)
             return None
         if self.room.mirror and self.room.detect is None:
             return cv2.flip(frame, 1)
@@ -521,15 +528,18 @@ class DesktopApp:
 
     def picker_key(self, key: int) -> None:
         """Lista de câmeras aberta: o número escolhe, Esc (ou c) fecha."""
+        cameras = self.picker or []
         if key in (ESC, ord('c')):
             self.picker = None
-        elif ord('1') <= key <= ord('9') and key - ord('1') < len(self.picker):
-            src = self.picker[key - ord('1')]
+        elif ord('1') <= key <= ord('9') and key - ord('1') < len(cameras):
+            src = cameras[key - ord('1')]
             self.picker = None
             self.switch_camera(src)
 
     def typing_key(self, key: int) -> None:
         """Digitando o nome: as teclas viram texto (letras sem acento, números, espaço e hífen)."""
+        if self.typing is None:
+            return
         text = self.typing['text']
         if key == ESC:
             self.typing = None
@@ -576,6 +586,8 @@ class DesktopApp:
 
     def finish_typing(self) -> None:
         typing, self.typing = self.typing, None
+        if typing is None:
+            return
         if typing['action'] == 'enroll':
             self.hub.enroll_name = typing['text']
             self.hub.enroll(typing['text'])

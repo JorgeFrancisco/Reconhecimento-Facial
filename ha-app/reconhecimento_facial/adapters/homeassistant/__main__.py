@@ -21,6 +21,7 @@ import os
 import signal
 import sys
 import time
+from typing import Any
 
 from . import storage
 
@@ -29,6 +30,7 @@ os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de impo
 from facerec.confirm import Confirmation  # noqa: E402
 from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
+from facerec.engine import FaceView  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
@@ -158,7 +160,8 @@ class HomeAssistantApp:
             log(f'Placa de vídeo, driver {line}')
         log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
             f'(qualidade mínima {s.learn_min_quality})')
-        self.mesher = self.draw_mesh = None  # FaceMesh só é carregado quando alguma malha é ligada
+        self.mesher: Any = None
+        self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
         self.last_gallery: list | None = None
         self.last_chosen: tuple | None = None  # amostras do ID escolhido já publicadas
@@ -444,9 +447,10 @@ class HomeAssistantApp:
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
         room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
 
-    def _faces_by_person(self, faces: list) -> tuple[dict[str, object], list]:
+    def _faces_by_person(self, faces: list) -> tuple[dict[str, FaceView], list[FaceView]]:
         """Rostos na imagem por nome da presença, e os que ainda não têm nome (incerto, desconhecido)."""
-        by_person, loose = {}, []
+        by_person: dict[str, FaceView] = {}
+        loose: list[FaceView] = []
         for view in faces:
             identity = self.gallery.get(view.identity_id) if view.known and view.identity_id else None
             if identity is not None:
@@ -457,11 +461,11 @@ class HomeAssistantApp:
                 loose.append(view)
         return by_person, loose
 
-    def _list_rows(self, room: RoomRuntime, presence, now: float, tick: float) -> list[tuple[Row, object]]:
+    def _list_rows(self, room: RoomRuntime, presence, now: float, tick: float) -> list[tuple[Row, FaceView | None]]:
         """As linhas da lista, cada uma com o rosto que está na imagem agora (ou None)."""
         mesh_on, enrollment = room.entities.mesh_on, self.hub.enrollment
         by_person, loose = self._faces_by_person(room.faces_in_view(tick))
-        rows = []
+        rows: list[tuple[Row, FaceView | None]] = []
         for name in presence.known + presence.unknown:
             view = by_person.get(name)
             if name == NEW_PERSON and not enrollment.active:
@@ -488,12 +492,12 @@ class HomeAssistantApp:
         return Row('Visitante' if visitor else name, identity.id if identity else '',
                    self.gallery.best_photo(name), status, known=not visitor)
 
-    def _draw_live(self, room: RoomRuntime, rows: list[tuple[Row, object]]) -> None:
+    def _draw_live(self, room: RoomRuntime, rows: list[tuple[Row, FaceView | None]]) -> None:
         """Põe o rosto ao vivo, com a malha, nas linhas de quem está na imagem."""
         if self.mesher is None:
             self.mesher, self.draw_mesh = load_mesher()  # FaceMesh só é carregado com a malha ligada
         for row, view in rows:
-            if view is not None:
+            if view is not None and room.frame is not None:
                 row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
                 x1, y1, x2, y2 = view.face.bbox[:4]
                 row.extra = f'semelhanca {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
@@ -557,7 +561,7 @@ class HomeAssistantApp:
             key=lambda i: (gallery.display_name(i).startswith('Desconhecido ('), gallery.display_name(i), i.created_at),
         )
         photos = {i.id: gallery.photo(i) for i in order}
-        items = [
+        items: list[dict[str, Any]] = [
             {
                 'id': i.id,
                 'nome': gallery.display_name(i),

@@ -53,7 +53,9 @@ def whole_frame(frame: np.ndarray, msg: str) -> np.ndarray:
 
 
 def _key_rows(keys: list[tuple], width: int) -> list[list[tuple]]:
-    rows, row, x = [], [], 8
+    rows: list[list[tuple]] = []
+    row: list[tuple] = []
+    x = 8
     for key, label, flag in keys:
         w = 18 + cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)[0][0] + 10
         if x + w > width - 8 and row:
