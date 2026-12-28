@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.49
+
+- **Correção:** a lista podia continuar com o nome de quem já saiu, com o cartão dizendo que o cômodo está vazio. A lista
+  vazia só era enviada na hora em que mudava; agora é reenviada a cada 5 s, como a lista com alguém.
+- **Correção:** quando o nome de alguém vencia, "Alguém não identificado" podia aparecer por alguns segundos, por causa dos
+  últimos rostos dessa mesma pessoa.
+
 ## 1.3.48
 
 - **Correção:** com um rosto sem nome no cômodo, o sensor mudava para "Alguém não identificado", mas a imagem da lista

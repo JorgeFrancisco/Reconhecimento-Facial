@@ -565,6 +565,13 @@ class EngineTest(unittest.TestCase):
         self.engine.presence.mark_unidentified(self.now)
         state = self.engine.presence.update(self.now)
         self.assertEqual((state.text, state.unidentified), ('Ana', False))
+        self.now += self.engine.presence.timeout - 1
+        self.engine.presence.mark_unidentified(self.now)  # rosto da própria Ana, num quadro ruim
+        self.assertEqual(self.room_text(), 'Ana')
+        self.now += 2
+        self.assertEqual(self.room_text(), 'Ninguém')  # o nome dela venceu: aquele rosto não vira outra pessoa
+        self.engine.presence.mark_unidentified(self.now)
+        self.assertEqual(self.room_text(), 'Alguém não identificado')
 
     def test_bad_face_like_nobody_is_not_someone(self):
         for _ in range(5):  # bicho ou objeto que o detector confunde com rosto

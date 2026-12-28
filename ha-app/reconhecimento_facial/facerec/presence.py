@@ -80,12 +80,13 @@ class Presence:
         present = sorted(self.seen)
         known = [n for n in present if not is_unknown(n)]
         unknown = [n for n in present if is_unknown(n)]
-        # com alguém com nome no cômodo, o rosto sem nome costuma ser dessa mesma pessoa num quadro ruim
-        unidentified = not present and self.unidentified_at is not None
+        if present:  # o rosto sem nome costuma ser dessa mesma pessoa num quadro ruim: não vale depois que ela sai
+            self.unidentified_at = None
+        unidentified = self.unidentified_at is not None
         text = UNIDENTIFIED if unidentified else join_names(known + (['Desconhecido'] if unknown else []))
-        times = [*self.seen.values(), *([] if self.unidentified_at is None else [self.unidentified_at])]
-        if times:
-            unseen = now - max(times)
+        last = max(self.seen.values(), default=self.unidentified_at)
+        if last is not None:
+            unseen = now - last
             if unseen < 1.5:
                 countdown = 'agora'  # rosto aparecendo agora
             else:

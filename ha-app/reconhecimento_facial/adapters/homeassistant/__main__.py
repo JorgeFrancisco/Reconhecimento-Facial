@@ -51,9 +51,9 @@ from .supervisor import migrate_options  # noqa: E402
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
 CHOSEN_ROWS = 85  # amostras na tabela do painel, as mais novas: acima de 16384 bytes o HA não grava no histórico
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
-# Com alguém na lista, ela é reenviada de tempos em tempos: o cartão "ao vivo" do HA só desenha
-# uma imagem quando chega a seguinte, e um cartão aberto depois do último envio (painel aberto
-# agora, ou cartão que aparece quando o reconhecimento é religado) ficaria em branco.
+# A lista é reenviada de tempos em tempos, mesmo vazia: o cartão "ao vivo" do HA só desenha uma imagem
+# quando chega a seguinte. Um cartão aberto depois do último envio ficaria em branco, e um celular que
+# perdesse o envio da lista vazia continuaria mostrando quem já saiu.
 LIST_RESEND = 5.0
 
 
@@ -439,7 +439,7 @@ class HomeAssistantApp:
             tuple((r.name, r.ident, r.status) for r, _ in rows), '' if rows else empty, mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
-        due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or (rows and tick - room.list_sent_at >= LIST_RESEND)
+        due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or tick - room.list_sent_at >= LIST_RESEND
         if key == room.list_key and not entities.photos_pending and not due:
             return
         if live and tick >= self.mesh_retry_at:  # sem a malha, a lista sai só com as fotos

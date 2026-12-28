@@ -446,6 +446,15 @@ class ListTest(base.AppTest):
         self.assertEqual(self.sent.call_count, 2)  # a vazia e a do rosto, uma vez cada
         self.assertEqual(self.panel.call_args.args[2], 'Rosto visto, sem identificar')
 
+    def test_empty_list_is_sent_again_from_time_to_time(self):
+        self.publish()
+        nobody = types.SimpleNamespace(known=[], unknown=[], unidentified=False)
+        self.app.publish_list(self.room, nobody)
+        self.assertEqual(self.sent.call_count, 1)
+        self.room.list_sent_at -= app_module.LIST_RESEND  # um celular que perdeu o envio ainda mostraria quem saiu
+        self.app.publish_list(self.room, nobody)
+        self.assertEqual(self.sent.call_count, 2)
+
     def test_text_of_an_empty_list(self):
         self.assertIn('Sala', self.publish()[2])
         seen = types.SimpleNamespace(known=[], unknown=[], unidentified=True)
