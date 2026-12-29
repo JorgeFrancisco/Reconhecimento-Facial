@@ -14,6 +14,7 @@ from facerec.log import error_text, log
 
 DATA = Path('/data')
 GALLERY = DATA / 'gallery.json'
+SECOND = DATA / 'gallery_second.json'  # amostras do segundo modelo (opção second_model)
 LEGACY_GALLERY = DATA / 'galeria.json'  # nome usado até a versão 0.6
 PHOTOS = DATA / 'photos'
 SUSPENDED = DATA / 'suspended.json'  # amostras suspensas (ver facerec/gallery/suspended.py)

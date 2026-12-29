@@ -25,7 +25,7 @@ from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import Guided
 from .log import error_text, log
-from .models import face_embedding
+from .models import face_crop, face_embedding
 from .passages import (
     BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, Reading, angle_label, angle_text, light_text,
     readings_text, short_name, signed, summarize,
@@ -34,6 +34,7 @@ from .pace import DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
+from .second_opinion import SecondOpinion
 from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import refine_face, scale_face, stretch
@@ -142,6 +143,7 @@ class Engine:
         self.motion = MotionGate(settings.motion_sensitivity)
         self.photos_version = 0  # muda quando a foto de alguém deste ambiente muda
         self.photo_swap: PhotoSwap | None = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
+        self.second: SecondOpinion | None = None  # segundo modelo, para os rostos em dúvida (o Hub liga, pela opção)
         self.pace = DetectionPace(settings)
         self._last_frame = 0.0
         self.detail_watch = DetailWatch(time.time())
@@ -160,7 +162,7 @@ class Engine:
                       'waited': 0, 'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
                       'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
-                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0}
+                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0, 'second_named': 0}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -193,6 +195,7 @@ class Engine:
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
                f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
+            + (f" segundo_modelo={s['second_named']}" if self.second is not None else '')
             + (f" nao_confirmou=({', '.join(f'{r} {n}' for r, n in self.confirmer.refused.most_common())})"
                if self.confirmer.refused else '')
             + (f" nao_acompanhou=({', '.join(f'{r} {n}' for r, n in self.follow_misses.most_common())})"
@@ -257,6 +260,7 @@ class Engine:
             self.stats['quiet_frames'] += 1
         faces = self._detect(frame, detail_size if dual else None) if detected else []
 
+        self._hear_second(now)
         for track in self.tracker.begin_frame(now):
             self._finish_passage(track)
         source = _Source(frame, detail, dual, detail_synced, exposure_stable, self._people(faces, now))
@@ -285,6 +289,41 @@ class Engine:
         """Os rostos que contam como pessoa: sem os fracos ou pequenos demais, os ignorados e os objetos."""
         return [f for f in faces if f.confidence >= MIN_DETECTION_CONFIDENCE and face_side(f) >= MIN_FACE_SIDE
                 and self.tracker.ignored_at(f, now) is None and not self.false_faces.is_object(box_of(f), now)]
+
+    def _hear_second(self, now: float) -> None:
+        """Respostas do segundo modelo para as trilhas em dúvida, mesmo de quem acabou de sair da imagem."""
+        if self.second is None:
+            return
+        for track in self.tracker.tracks:
+            found = self.second.advance(track.doubt, now)
+            if found is None:
+                continue
+            (identity, sim), name = found, self.gallery.display_name(found[0])
+            if track.ignored or track.name not in (None, name) and track.seen - track.named_at < NAME_INHERITANCE:
+                continue  # enquanto ele calculava, o modelo de sempre reconheceu outra pessoa nesta trilha
+            # vale para quando o rosto foi visto, não para agora; não ensina a galeria nem confirma a pessoa
+            track.name, track.named_at = name, track.seen
+            track.clear_samples()
+            self.presence.mark(name, max(track.seen, self.presence.seen.get(name, 0.0)))
+            self.gallery.mark_seen(identity, track.seen, self.camera.room)
+            track.passage.recognized[name] += 1
+            track.passage.outcomes[RECOGNIZED] += 1
+            self.stats['second_named'] += 1
+            log(f'[{self.camera.room}] Segundo modelo: {name} (semelhança {sim:.2f})')
+
+    def _keep_crop(self, emb, frame, face, reliable: bool) -> None:
+        """Guarda o rosto junto: se virar amostra da galeria, o segundo modelo faz o par dela."""
+        if self.second is not None and reliable:
+            emb.crop = face_crop(frame, face.landmarks)
+
+    def _ask_second(self, frame, face, track: Track, m: Match, norm: float, known: bool, now: float) -> None:
+        """Se o modelo de sempre não deu o nome, este rosto pode ir para o segundo modelo."""
+        if known:
+            track.doubt.clear(now)
+            return
+        if self.second is None or self.room_light.infrared or track.not_live.startswith('foto'):
+            return
+        self.second.reading(track.doubt, m, norm, lambda: face_crop(frame, face.landmarks))
 
     def _measure_light(self, frame: np.ndarray, now: float) -> None:
         """Luz do ambiente neste quadro, somada no resumo do minuto."""
@@ -667,6 +706,7 @@ class Engine:
         bright = self._record_face_light(frame, face, track, now)
         emb = with_info(emb, SampleInfo(self.camera.room, round(now, 1), frames=1, size=round(face_side(face)),
                                         bright=round(bright, 1)))
+        self._keep_crop(emb, frame, face, reliable)
         track.confirmed_at = 0.0  # volta a valer só se este quadro reconhecer a pessoa com certeza
         if reliable:
             self._check_live(frame, face, track)
@@ -677,6 +717,7 @@ class Engine:
         track.passage.add_reading(Reading(now, face_side(face), sharpness_of(frame, face), norm, track.speed(face, now), m.sim))
 
         known = self._is_known(m)
+        self._ask_second(frame, face, track, m, norm, known, now)
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
         capture = self.guided.capture
         if capture is not None and self.guided.offer(
@@ -856,7 +897,9 @@ class Engine:
         repeated = f'quase_igual ({sim:.2f}, já tem amostra assim)'
         if self.gallery.alike(identity, mean, night) is None:
             return repeated  # sem medir o ângulo à toa
-        mean = self._measured(with_info(mean, merge_info(track.good_embs)), frame, face, now)
+        mean = with_info(mean, merge_info(track.good_embs))
+        mean.crop = getattr(track.good_embs[-1], 'crop', None)
+        mean = self._measured(mean, frame, face, now)
         if self.gallery.twins(identity, mean, night) is None:
             return repeated
         if not self.gallery.learn(identity, mean, sim, self.settings.learn_threshold, night):

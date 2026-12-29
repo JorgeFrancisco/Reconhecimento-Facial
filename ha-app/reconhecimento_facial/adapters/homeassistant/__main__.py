@@ -36,11 +36,12 @@ from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
-from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model  # noqa: E402
+from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
+from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
 
@@ -89,6 +90,15 @@ def open_gallery(settings: Settings) -> Gallery:
         gallery.delete(settings.delete_ids)
     storage.restore_samples_from_share(gallery)
     return gallery
+
+
+def open_second(settings: Settings, gallery: Gallery) -> SecondOpinion | None:
+    """Segundo modelo, para os rostos em dúvida. Ele só é carregado (e baixado) quando for usado."""
+    if not settings.second_model:
+        return None
+    log('Segundo modelo: ligado, só para os rostos em dúvida')
+    return SecondOpinion(gallery, settings.threshold, settings.margin, second_recognizer_model(), storage.SECOND,
+                         Worker(functools.partial(load_second_recognizer, settings.threads)))
 
 
 def camera_text(c) -> str:
@@ -166,7 +176,8 @@ class HomeAssistantApp:
         self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.video_note = ('', 0.0)  # resultado do botão Apagar vídeo e até quando ele aparece no sensor
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
-        self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner)
+        self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
+                       open_second(s, self.gallery))
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.report = MinuteReport(cpu)
@@ -189,6 +200,8 @@ class HomeAssistantApp:
             self.loop()
         finally:  # App parando: grava o que ainda esperava o próximo intervalo
             self.guarded('gravar a galeria', self.gallery.save, True)
+            if self.hub.second is not None:
+                self.guarded('gravar o segundo modelo', self.hub.second.save, True)
             self.guarded('vídeo do Juntar amostras', self.video.stop)
 
     def loop(self) -> None:

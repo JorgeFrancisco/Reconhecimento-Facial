@@ -53,12 +53,13 @@ MEASURES = ('size', 'yaw', 'pitch', 'bright', 'quality')
 
 class Sample(np.ndarray):
     info: SampleInfo | None = None  # na classe: as contas criam vetores sem dados, e sem custo
+    crop: np.ndarray | None = None  # o rosto, para o segundo modelo (só na memória; ver second_opinion.py)
 
 
 def with_info(vector: np.ndarray, info: SampleInfo | None) -> Sample:
-    """A mesma amostra (os mesmos números, sem copiar), com estes dados."""
+    """A mesma amostra (os mesmos números, sem copiar, e o mesmo rosto), com estes dados."""
     sample = np.asarray(vector).view(Sample)
-    sample.info = info
+    sample.info, sample.crop = info, getattr(vector, 'crop', None)
     return sample
 
 

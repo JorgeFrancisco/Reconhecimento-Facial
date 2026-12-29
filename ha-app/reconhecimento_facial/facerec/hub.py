@@ -18,6 +18,7 @@ from .gallery import Gallery, Identity
 from .guided import Guided
 from .log import log
 from .photo_swap import PhotoSwap
+from .second_opinion import SecondOpinion
 from .suspect_watch import SuspectWatch
 from .vision.light import LightReference
 from .vision.quality import COVERED, QualityModels
@@ -25,8 +26,11 @@ from .vision.quality import COVERED, QualityModels
 
 class Hub:
     def __init__(self, settings: Settings, gallery: Gallery, detector, recognizer, quality: QualityModels,
-                 light_days: dict | None = None, refiner=None) -> None:
-        """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do ambiente."""
+                 light_days: dict | None = None, refiner=None, second: SecondOpinion | None = None) -> None:
+        """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do ambiente.
+
+        `second`: segundo modelo, para os rostos em dúvida (None: desligado).
+        """
         self.settings, self.gallery = settings, gallery
         gallery.protect = settings.suspend_samples
         self.enrollment = Enrollment(gallery, settings.learn_min_quality)
@@ -44,7 +48,8 @@ class Hub:
         self.enroll_name = ''  # campo "Nome para cadastrar" (entra no status da oferta)
         self._suggested = ''  # nome que a oferta sugeriu no campo (sai quando a oferta encerra)
         for engine in self.engines:
-            engine.photo_swap = self.photo_swap
+            engine.photo_swap, engine.second = self.photo_swap, second
+        self.second = second
         self.recheck_photos(detector, quality)
 
     def recheck_photos(self, detector, quality: QualityModels) -> None:
@@ -86,6 +91,8 @@ class Hub:
         self._last_tick = now
         self.enrollment.tick(self.enroll_name, now)
         guided = self.guided.tick(now)
+        if self.second is not None:
+            self.second.tick()
         warning = self.suspects.tick()
         return f'{warning}. {guided}' if guided and warning else guided
 

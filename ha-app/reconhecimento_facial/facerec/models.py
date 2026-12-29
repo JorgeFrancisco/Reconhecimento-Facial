@@ -130,6 +130,44 @@ def load_recognizer():
     return ArcFace(model_name=ArcFaceWeights.MNET)
 
 
+def face_crop(frame: np.ndarray, landmarks) -> np.ndarray:
+    """O rosto alinhado, do jeito que os modelos de reconhecimento recebem (112x112)."""
+    from uniface.face_utils import face_alignment
+
+    return face_alignment(frame, landmarks, image_size=(112, 112))[0]
+
+
+def second_recognizer_model() -> EmbeddingModel:
+    from uniface.constants import MODEL_REGISTRY, ArcFaceWeights
+
+    weights = ArcFaceWeights.RESNET
+    return EmbeddingModel(f'{weights.value}:{MODEL_REGISTRY[weights].sha256[:12]}', 512)
+
+
+def load_second_recognizer(threads: int):
+    """ArcFace ResNet-50 (174 MB, baixado na primeira vez): função que recebe o `face_crop` e devolve o embedding.
+
+    Pelo OpenVINO: num Celeron J4125, 1,0 s por rosto, contra 2,5 s no onnxruntime.
+    """
+    import openvino as ov
+    from uniface.constants import ArcFaceWeights
+    from uniface.model_store import verify_model_weights
+
+    core = ov.Core()
+    model = core.read_model(verify_model_weights(ArcFaceWeights.RESNET))
+    model.reshape([1, 3, 112, 112])
+    request = core.compile_model(model, 'CPU', {'PERFORMANCE_HINT': 'LATENCY',
+                                                'INFERENCE_NUM_THREADS': threads}).create_infer_request()
+
+    def embed(crop: np.ndarray) -> np.ndarray:
+        rgb = np.ascontiguousarray(crop[:, :, ::-1], np.float32)
+        request.infer({0: ((rgb - 127.5) / 127.5).transpose(2, 0, 1)[None]})
+        raw = np.array(request.get_output_tensor(0).data, np.float32).ravel()
+        return raw / max(float(np.linalg.norm(raw)), 1e-9)
+
+    return embed
+
+
 def face_embedding(recognizer, frame: np.ndarray, landmarks) -> tuple[np.ndarray, float]:
     """Embedding normalizado do rosto e o tamanho do vetor antes disso (cai quando o rosto está borrado)."""
     raw = np.asarray(recognizer.get_embedding(frame, landmarks)).ravel()

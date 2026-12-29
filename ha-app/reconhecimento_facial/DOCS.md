@@ -322,6 +322,25 @@ existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras 
 com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
 `quase_igual`, `foto_ou_tela`, `perto_demais`), e cada passagem diz o que houve em cada tentativa.
 
+## Segundo modelo na dúvida
+
+Com a opção **Segundo modelo na dúvida** (vem desligada), o App usa também um modelo de reconhecimento maior, que acerta
+mais com rosto escuro, borrado ou pequeno, mas é bem mais lento. Por isso ele não olha todos os rostos:
+
+- O modelo de sempre continua em todas as leituras. Se ele tem certeza, nada muda.
+- Se ele acha alguém parecido, mas até 0,10 abaixo do **Limiar de reconhecimento**, o maior confere os melhores rostos
+  daquela passagem, no máximo dois, e pode **confirmar** o nome, cerca de 1 segundo depois. Ele nunca dá o nome de outra pessoa.
+- As câmeras não esperam por ele. Com a câmera no infravermelho ou diante de foto ou tela, ele não é usado.
+- O nome dado por ele vale para a presença e as passagens, mas não ensina a galeria nem conta como pessoa confirmada.
+
+O maior precisa das próprias amostras, feitas da imagem. O App não guarda imagens das amostras, então **as antigas não servem**:
+depois de ligar a opção, use **Juntar amostras** com cada pessoa. O que o App aprende sozinho também conta. Ele só ajuda quem
+tem 10 ou mais; o log mostra quantas cada um tem. Apagar uma pessoa ou uma amostra apaga também a do segundo modelo. Essas
+amostras não entram na cópia do **Exportar galeria**, só no backup do HA.
+
+Na primeira vez, ele baixa 174 MB. Enquanto a opção está ligada, o App usa mais memória e, por cerca de 1 segundo a cada
+conferência ou amostra nova, mais processador.
+
 ## Duas pessoas se cruzando
 
 Cada rosto é acompanhado entre quadros e mantém o nome por alguns segundos em quadros

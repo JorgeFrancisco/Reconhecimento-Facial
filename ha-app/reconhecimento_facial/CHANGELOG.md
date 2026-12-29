@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.60
+
+- Nova opção **Segundo modelo na dúvida**, que vem **desligada**. Quando o reconhecimento acha alguém parecido, mas sem certeza
+  (rosto escuro, borrado ou pequeno), um modelo maior confere os melhores rostos da passagem e pode confirmar o nome, cerca de
+  1 segundo depois. Ele nunca dá o nome de outra pessoa, não ensina a galeria e não conta como pessoa confirmada.
+- Ele precisa de amostras próprias: depois de ligar, use **Juntar amostras** com cada pessoa. Ele só ajuda quem tem 10 ou mais.
+- Ligada, a opção baixa 174 MB na primeira vez e usa mais memória e processador. Desligada, o reconhecimento não muda.
+- O App fica maior para instalar, por causa da biblioteca OpenVINO.
+
 ## 1.3.59
 
 - Corrige uma lentidão da 1.3.58 com poucas câmeras: cada modelo usava só um núcleo, mesmo com núcleos sobrando, e a procura por
