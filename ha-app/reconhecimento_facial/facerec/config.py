@@ -28,7 +28,7 @@ DEFAULT_SOURCE = 'rtsp://172.30.32.1:8554/sala_ia'
 SINGLE_CAMERA_KEYS = ('source', 'room')
 OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
-    'detector', 'threads',
+    'detector', 'threads', 'parallel_cameras',
     'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
     'confirm_people', 'suspend_samples',
 }
@@ -120,6 +120,8 @@ class Settings:
     presence_timeout: float = 20  # s que a pessoa continua "no ambiente" depois de vista
     fps: float = 4  # quadros analisados por segundo
     threads: int = 2  # núcleos de CPU por modelo
+    # várias câmeras analisadas ao mesmo tempo (ver together.py), cada uma com um núcleo por modelo; False: em fila
+    parallel_cameras: bool = True
     min_enroll_face_size: int = 30  # px mínimos do rosto para amostra de pessoa nova
     motion_sensitivity: float = 0.04  # fração da imagem que precisa mudar para detectar na hora
     idle_interval: float = 0.5  # s entre detecções com o ambiente vazio

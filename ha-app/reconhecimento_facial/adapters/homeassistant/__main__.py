@@ -16,6 +16,7 @@ Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria d
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import signal
@@ -40,7 +41,8 @@ from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
-from facerec.vision.quality import QualityModels, photo_label  # noqa: E402
+from facerec.together import Together, cameras_at_once  # noqa: E402
+from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
 
 from .export import ExportedCopy  # noqa: E402
 from .guided_video import GuidedVideo  # noqa: E402
@@ -136,7 +138,10 @@ class HomeAssistantApp:
         if not s.cameras:
             log('App parado: nenhum ambiente válido na opção "cameras"')
             raise SystemExit(1)
-        limit_cpu(s.threads)
+        at_once = cameras_at_once(s.parallel_cameras, len(s.cameras))
+        limit_cpu(1 if at_once > 1 else s.threads)  # em paralelo, cada câmera já ocupa um núcleo
+        self.together = Together(at_once, cpu.join)
+        log(f'Análise das câmeras: {at_once} ao mesmo tempo' if at_once > 1 else 'Análise das câmeras: em fila')
         # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
@@ -145,10 +150,15 @@ class HomeAssistantApp:
         cpu.model(recognizer, 'reconhecer', 'get_embedding')
         if refiner is not None:
             cpu.model(refiner, 'rosto no recorte', 'detect')
+        self.together.model(detector, 'detect')
+        self.together.model(recognizer, 'get_embedding')
+        if refiner is not None:
+            self.together.model(refiner, 'detect')
         quality = QualityModels()
         cpu.model(quality, 'qualidade', 'face_quality', 'learn_check', 'photo_score', 'covered')
         cpu.model(quality, 'ângulo', 'angles')
         cpu.model(quality, 'prova de vida', 'live')
+        self.together.model(quality, *MODEL_METHODS)
         self.gallery = open_gallery(s)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
@@ -188,8 +198,10 @@ class HomeAssistantApp:
             self.hub.enroll_name = clean_name(self.pub.enroll_name)
             for room in self.rooms:
                 self.guarded(f'vídeo {room.camera.of_room}', self.sync_room, room)
-            for room in self.rooms:  # um quadro de cada câmera por volta
-                self.guarded(f'análise {room.camera.of_room}', self.process_room, room)
+            # um quadro de cada câmera por volta
+            self.together.run([functools.partial(self.guarded, f'análise {room.camera.of_room}', self.process_room, room)
+                               for room in self.rooms])
+            for room in self.rooms:
                 self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
                 self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)

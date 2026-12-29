@@ -64,8 +64,26 @@ class CpuPartsTest(unittest.TestCase):
         thread = threading.Thread(target=other)
         thread.start()
         thread.join()
-        self.assertEqual(self.parts._open, [])
-        self.assertNotIn('b', self.parts._spent)
+        steps, = self.parts._steps.values()
+        self.assertEqual(steps.open, [])
+        self.assertNotIn('b', steps.spent)
+
+    def test_an_analysis_thread_that_joined_is_measured(self):
+        tid = []
+
+        def analysis():
+            self.parts.join()
+            tid.append(threading.get_native_id())
+            with self.parts.part('reconhecer'):
+                self.spend(4)
+        thread = threading.Thread(target=analysis)
+        thread.start()
+        thread.join()
+        with self.parts.part('reconhecer'):
+            self.spend(1)
+        self.threads = {self.me: 2.0, tid[0]: 4.5}
+        self.total = 6.5
+        self.assertEqual(self.parts.take(), {'reconhecer': 5, c.LOOP: 1.5, c.OTHERS: 0})
 
     def test_nothing_outside_linux(self):
         self.threads = {}

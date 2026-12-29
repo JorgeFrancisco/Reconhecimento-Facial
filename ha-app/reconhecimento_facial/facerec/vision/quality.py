@@ -22,6 +22,8 @@ LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção l
 MIN_LIVE = 0.8  # probabilidade (MiniFASNet) a partir da qual é rosto de verdade, não foto ou tela
 MIN_SURROUNDINGS = 1.8  # imagem / rosto: com menos que isso, a borda do celular fica de fora e a tela passa por rosto
 LIVE_RETRY = 600.0  # s até tentar carregar a prova de vida de novo, se falhou (ex.: sem internet para baixar)
+# métodos do QualityModels que rodam modelos (podem rodar em várias câmeras ao mesmo tempo, ver together.py)
+MODEL_METHODS = ('angles', 'live', 'is_child', 'covered', 'photo_score', 'face_quality', 'learn_check')
 COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta como coberto (máscara, mão na boca)
 
 
@@ -142,31 +144,35 @@ class QualityModels:
         self._spoofer_loading: threading.Thread | None = None
         self._spoofer_retry_at = 0.0
         self._age: FairFace | None = None
+        self._loading = threading.Lock()  # duas câmeras precisando do mesmo modelo: ele é carregado uma vez
 
     @property
     def head_pose(self):
-        if self._head_pose is None:
-            from uniface import HeadPose
-            from uniface.constants import HeadPoseWeights
+        with self._loading:
+            if self._head_pose is None:
+                from uniface import HeadPose
+                from uniface.constants import HeadPoseWeights
 
-            self._head_pose = HeadPose(model_name=HeadPoseWeights.MOBILENET_V2)
-        return self._head_pose
+                self._head_pose = HeadPose(model_name=HeadPoseWeights.MOBILENET_V2)
+            return self._head_pose
 
     @property
     def quality(self):
-        if self._quality is None:
-            from uniface import EDifFIQA
+        with self._loading:
+            if self._quality is None:
+                from uniface import EDifFIQA
 
-            self._quality = EDifFIQA()  # variante T (a menor): ~15 ms
-        return self._quality
+                self._quality = EDifFIQA()  # variante T (a menor): ~15 ms
+            return self._quality
 
     @property
     def attributes(self):
-        if self._attributes is None:
-            from uniface import FaceAttribNet
+        with self._loading:
+            if self._attributes is None:
+                from uniface import FaceAttribNet
 
-            self._attributes = FaceAttribNet()  # olhos abertos, óculos escuros, máscara
-        return self._attributes
+                self._attributes = FaceAttribNet()  # olhos abertos, óculos escuros, máscara
+            return self._attributes
 
     def angles(self, frame: np.ndarray, face) -> tuple[float, float]:
         """Ângulo da cabeça em relação à câmera, em graus: (vertical, lateral)."""
@@ -188,21 +194,23 @@ class QualityModels:
         Ele carrega numa thread: na primeira vez é baixado, e uma internet lenta pararia as câmeras.
         """
         if self._spoofer is None:
-            now = time.monotonic()
-            if self._spoofer_loading is None or (not self._spoofer_loading.is_alive() and now >= self._spoofer_retry_at):
-                self._spoofer_retry_at = now + LIVE_RETRY
-                self._spoofer_loading = threading.Thread(target=self._load_spoofer, daemon=True)
-                self._spoofer_loading.start()
+            with self._loading:
+                now = time.monotonic()
+                if self._spoofer_loading is None or (not self._spoofer_loading.is_alive() and now >= self._spoofer_retry_at):
+                    self._spoofer_retry_at = now + LIVE_RETRY
+                    self._spoofer_loading = threading.Thread(target=self._load_spoofer, daemon=True)
+                    self._spoofer_loading.start()
             return None
         result = self._spoofer.predict(frame, face.bbox)
         return float(result.confidence) if result.is_real else 0.0
 
     def is_child(self, frame: np.ndarray, face) -> bool:
         """Parece ter menos de 10 anos (FairFace). A idade exata do AgeGender erra muito em criança."""
-        if self._age is None:
-            from uniface import FairFace
+        with self._loading:
+            if self._age is None:
+                from uniface import FairFace
 
-            self._age = FairFace()
+                self._age = FairFace()
         return self._age.predict(frame, face).age_group in ('0-2', '3-9')
 
     def covered(self, frame: np.ndarray, face) -> float:

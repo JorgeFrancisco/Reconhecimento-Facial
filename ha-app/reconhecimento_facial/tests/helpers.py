@@ -81,6 +81,9 @@ class FakeRecognizer:
 
 
 class FakeQuality:
+    def is_child(self, _frame, _face):
+        return False
+
     def __init__(self, learn_ok: bool = True) -> None:
         self.learn_ok = learn_ok
         self.learn_checks = 0

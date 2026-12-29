@@ -1,6 +1,7 @@
 """CPU de cada parte do App no último minuto, para saber o que vale otimizar.
 
-O laço principal mede as etapas dele (cada modelo, análise, painel) pelo CPU da própria thread. As
+O laço principal e as threads de análise (ver together.py) medem as etapas deles (cada modelo, análise,
+painel) pelo CPU da própria thread. As
 threads dos modelos (onnxruntime e OpenCV) não têm nome no Python: o gasto delas é dividido entre os
 modelos na proporção do que cada um gastou no laço. O que sobra do total do processo aparece em "outras".
 """
@@ -28,35 +29,48 @@ def thread_cpu_seconds() -> dict[int, float]:
     return {tid: spent for tid, spent in found.items() if spent is not None}
 
 
-class CpuParts:
-    """Criado na thread do laço principal; só o que roda nela é medido por etapa."""
+class _Steps:
+    """Etapas de uma thread."""
 
     def __init__(self) -> None:
-        self._owner, self._owner_tid = threading.get_ident(), threading.get_native_id()
-        self._spent: dict[str, float] = {}
-        self._models: set[str] = set()
-        self._open: list[str] = []  # etapas abertas, uma dentro da outra: o tempo vai só para a de dentro
-        self._since = 0.0
-        self._mark: tuple[dict[int, float], float] | None = None  # (CPU por thread, CPU do processo)
+        self.tid = threading.get_native_id()
+        self.spent: dict[str, float] = {}
+        self.open: list[str] = []  # etapas abertas, uma dentro da outra: o tempo vai só para a de dentro
+        self.since = 0.0
 
-    def _charge(self) -> None:
+    def charge(self) -> None:
         now = time.thread_time()
-        if self._open:
-            self._spent[self._open[-1]] = self._spent.get(self._open[-1], 0.0) + now - self._since
-        self._since = now
+        if self.open:
+            self.spent[self.open[-1]] = self.spent.get(self.open[-1], 0.0) + now - self.since
+        self.since = now
+
+
+class CpuParts:
+    """Criado na thread do laço principal; só o que roda nela e nas que chamaram `join` é medido por etapa."""
+
+    def __init__(self) -> None:
+        self._models: set[str] = set()
+        self._mark: tuple[dict[int, float], float] | None = None  # (CPU por thread, CPU do processo)
+        self._steps: dict[int, _Steps] = {}
+        self.join()
+
+    def join(self) -> None:
+        """Mede também as etapas desta thread. Quem chama `take` garante que ela está parada nessa hora."""
+        self._steps[threading.get_ident()] = _Steps()
 
     @contextmanager
     def part(self, name: str):
-        if threading.get_ident() != self._owner:
+        steps = self._steps.get(threading.get_ident())
+        if steps is None:
             yield
             return
-        self._charge()
-        self._open.append(name)
+        steps.charge()
+        steps.open.append(name)
         try:
             yield
         finally:
-            self._charge()
-            self._open.pop()
+            steps.charge()
+            steps.open.pop()
 
     def model(self, obj, name: str, *methods: str):
         """Passa a medir esses métodos do modelo; devolve o próprio objeto."""
@@ -74,8 +88,12 @@ class CpuParts:
 
     def take(self) -> dict[str, float] | None:
         """Segundos de CPU de cada parte desde a última chamada; None na primeira e fora do Linux."""
-        self._charge()
-        steps, self._spent = self._spent, {}
+        self._steps[threading.get_ident()].charge()
+        steps: dict[str, float] = {}
+        for thread in self._steps.values():
+            for step, spent in thread.spent.items():
+                steps[step] = steps.get(step, 0.0) + spent
+            thread.spent = {}
         threads, total = thread_cpu_seconds(), process_cpu_seconds()
         mark, self._mark = self._mark, (threads, total) if total is not None and threads else None
         if mark is None or total is None or self._mark is None:
@@ -83,7 +101,8 @@ class CpuParts:
         used = {tid: spent - mark[0].get(tid, 0.0) for tid, spent in threads.items()}
         names = {t.native_id: t.name for t in threading.enumerate()}
         parts = dict(steps)
-        parts[LOOP] = max(0.0, used.pop(self._owner_tid, 0.0) - sum(steps.values()))
+        measured = sum(used.pop(thread.tid, 0.0) for thread in self._steps.values())
+        parts[LOOP] = max(0.0, measured - sum(steps.values()))
         workers = 0.0
         for tid, spent in used.items():
             name = names.get(tid)

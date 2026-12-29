@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.58
+
+- O App agora analisa **várias câmeras ao mesmo tempo**, uma por núcleo do processador, em vez de uma de cada vez. Com movimento em
+  várias câmeras, cada uma é analisada mais vezes por segundo. O reconhecimento em si não muda.
+- Novo botão **Analisar câmeras ao mesmo tempo** na aba Configuração, já ligado. Desligado, volta a fila de antes. Com uma câmera só,
+  nada muda.
+- Em paralelo, cada modelo usa um núcleo por câmera, e a opção "Núcleos de CPU" não é usada.
+
 ## 1.3.57
 
 - Um objeto parado confundido com um rosto não faz mais o App reabrir o stream principal várias vezes seguidas, achando que ele travou.

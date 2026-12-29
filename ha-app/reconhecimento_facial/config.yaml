@@ -1,5 +1,5 @@
 name: Reconhecimento Facial
-version: "1.3.57"
+version: "1.3.58"
 slug: reconhecimento_facial
 description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada ambiente, sem gravar vídeo (só no Juntar amostras, se você ligar)
 url: https://github.com/yakhyo/uniface
@@ -30,6 +30,7 @@ options:
   fps: 4
   detector: scrfd
   threads: 2
+  parallel_cameras: true
   min_enroll_face_size: 30
   motion_sensitivity: 0.04
   idle_interval: 0.5
@@ -55,6 +56,7 @@ schema:
   fps: float(0.5,15)
   detector: list(scrfd|retinaface)
   threads: int(1,4)
+  parallel_cameras: bool
   min_enroll_face_size: int(20,300)
   motion_sensitivity: float(0,1)
   idle_interval: float(0.2,10)
