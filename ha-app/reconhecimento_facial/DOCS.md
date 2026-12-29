@@ -129,6 +129,8 @@ como
 - `13:38:31 Desconhecido: parecido com Fulana, sem semelhança suficiente para dar o nome (semelhança: Fulana 0.44, Ana 0.02)`
 - `09:54:56 Desconhecido: rosto pequeno, borrado ou de lado em 12 de 14 quadros (...)`
 - `13:00:50 Pessoa nova: oferta de cadastro aberta (24 amostras, 11 com qualidade) ...`
+- `18:02:20 [Sala] Rosto ignorado (foto ou tela, sem sair do lugar, ...)`: uma foto num porta-retratos ou numa tela, que
+  não conta como pessoa. Leva alguns segundos; um rosto já reconhecido pelo nome não entra nesta regra
 
 Os atributos trazem os detalhes: início, fim, duração, semelhança com cada pessoa,
 quantos quadros (e quantos bons), maior tamanho do rosto em px, como cada quadro foi

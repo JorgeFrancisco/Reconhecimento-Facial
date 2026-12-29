@@ -15,6 +15,7 @@ import numpy as np
 from .gallery import normalize
 from .passages import PassageLog
 from .second_opinion import Doubt
+from .still_photo import StillPhoto
 
 TRACK_VALIDITY = 2.0  # s sem ver o rosto até a trilha ser considerada outra pessoa
 # Pessoa já reconhecida que ficou parada de perfil: depois de tantas leituras seguidas sem certeza, a mesma imagem só
@@ -75,6 +76,7 @@ class Track:
     # só registro (nitidez e velocidade de cada quadro): onde e quando o rosto foi lido pela última vez
     read_center: tuple[float, float] | None = None
     read_at: float = 0.0
+    still_photo: StillPhoto = field(default_factory=StillPhoto)  # parece uma foto parada (ver still_photo.py)
     doubt: Doubt = field(default_factory=Doubt)  # perguntas ao segundo modelo (ver second_opinion.py)
 
     def tried(self, face, view, now: float) -> None:

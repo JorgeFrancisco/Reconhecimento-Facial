@@ -271,7 +271,7 @@ class Enrollment:
                     self._finish(c)
             if self.candidate is None:
                 self.candidate = Candidate(track_id=t.id, seen=now, presence=presence)
-                log('Pessoa nova vista: cadastro disponível até aparecer outra pessoa')
+                log('Pessoa nova vista: juntando imagens boas para oferecer o cadastro')
             c = self.candidate
             done = len(c.from_tracks.get(t.id, []))
             c.from_tracks[t.id] = list(t.samples)
@@ -300,7 +300,8 @@ class Enrollment:
         c = self.candidate
         if c is None:
             return 'oferta de cadastro encerrada'
-        return (f'oferta de cadastro aberta ({len(c.samples)} amostras, '
+        what = 'oferta de cadastro aberta' if c.offered else 'juntando imagens para oferecer o cadastro'
+        return (f'{what} ({len(c.samples)} amostras, '
                 f'{c.with_quality(self.min_quality)} com qualidade)')
 
     def tick(self, typed_name: str, now: float | None = None) -> None:

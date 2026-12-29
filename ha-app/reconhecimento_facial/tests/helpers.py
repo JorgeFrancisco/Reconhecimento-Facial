@@ -89,6 +89,7 @@ class FakeQuality:
         self.learn_checks = 0
         self.mask = 0.0  # probabilidade de rosto coberto devolvida pelo FaceAttribNet falso
         self.alive: float | None = 0.95  # prova de vida (None: modelo ainda carregando)
+        self.alive_at: dict[float, float] = {}  # idem, só para o rosto nesta posição x
         self.pose = (0.0, 0.0)  # (vertical, lateral) da cabeça, em graus
         self.face_q = 0.5  # nota de qualidade (eDifFIQA) de todo rosto
 
@@ -104,8 +105,8 @@ class FakeQuality:
     def angles(self, _frame, _face):
         return self.pose
 
-    def live(self, _frame, _face):
-        return self.alive
+    def live(self, _frame, face):
+        return self.alive_at.get(float(face.bbox[0]), self.alive)
 
     def learn_check(self, _frame, _face, _min_quality=0.35):
         self.learn_checks += 1

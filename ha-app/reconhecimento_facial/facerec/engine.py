@@ -35,6 +35,7 @@ from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
 from .second_opinion import SecondOpinion
+from .still_photo import PHOTO_AFTER, PHOTO_AGAIN
 from .tracking import TRACK_VALIDITY, Track, Tracker, box_of
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import iou, refine_face, scale_face, stretch
@@ -706,27 +707,41 @@ class Engine:
                 and not any(self._in_place(b, track.box) for b, _t in spots)):
             self._ignored_spots.append((track.box, until))
 
+    def _is_photo(self, track: Track, in_spot: bool) -> bool:
+        """Foto num porta-retratos ou numa tela (ver still_photo.py). Quem já tem nome não entra nesta regra."""
+        track.still_photo.place(track.box)
+        return (track.still_photo.reads >= (PHOTO_AGAIN if in_spot else PHOTO_AFTER) and not track.name
+                and not self.enrollment.belongs_to_candidate(track))
+
+    @staticmethod
+    def _why_ignored(track: Track, photo: bool, steady: bool, best: float) -> str:
+        if photo:
+            return 'foto ou tela, sem sair do lugar'
+        if steady:
+            return f'{track.passage.frames} quadros ruins, semelhança máxima {best:.2f}'
+        return 'no lugar de um rosto ignorado há pouco'
+
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
-        """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""
+        """Liga ou desliga o "rosto ignorado" da trilha: sempre ruim e sem semelhança com ninguém, ou uma foto parada."""
         p = track.passage
         best = max(p.best.values(), default=0.0)
-        if reliable or sim >= IGNORE_MAX_SIM or track.name or track.samples:
+        in_spot = any(until > now and self._in_place(box, track.box) for box, until in self._ignored_spots)
+        photo = self._is_photo(track, in_spot)
+        if not photo and (reliable or sim >= IGNORE_MAX_SIM or track.name or track.samples):
             if track.ignored:
                 track.ignored = False
                 log(f'[{self.camera.room}] Rosto ignorado voltou a ser analisado (semelhança {sim:.2f}, '
                     f'{"rosto bom" if reliable else "rosto ruim"})')
             return
-        in_spot = any(until > now and self._in_place(box, track.box) for box, until in self._ignored_spots)
         steady = p.frames >= IGNORE_AFTER_FRAMES and p.good_frames == 0 and best < IGNORE_MAX_SIM
         if track.ignored:
             track.checked_at, track.checked_box = now, track.box
-            track.ignored = in_spot or steady  # só passou pelo lugar marcado: volta a ser analisado
+            track.ignored = photo or in_spot or steady  # só passou pelo lugar marcado: volta a ser analisado
             return
-        if in_spot or steady:
+        if photo or in_spot or steady:
             track.ignored, track.checked_at = True, now
             track.checked_box = track.ignored_box = track.box
-            reason = (f'{p.frames} quadros ruins, semelhança máxima {best:.2f}' if steady
-                      else 'no lugar de um rosto ignorado há pouco')
+            reason = self._why_ignored(track, photo, steady, best)
             x1, y1, x2, _y2 = (int(v) for v in track.box)
             log(f'[{self.camera.room}] Rosto ignorado ({reason}, {x2 - x1} px em {x1},{y1})')
 
@@ -812,7 +827,9 @@ class Engine:
                 log(text)
         if live is None:
             track.not_live = NO_LIVENESS
-        elif live < MIN_LIVE:
+            return
+        track.still_photo.read(live, box_of(face))
+        if live < MIN_LIVE:
             track.not_live = f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
             track.forget_good()
             if not self.enrollment.belongs_to_candidate(track):

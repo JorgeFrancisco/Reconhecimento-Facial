@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.64
+
+- A **foto numa tela ou num porta-retratos** não conta mais como pessoa no ambiente. Ela é reconhecida por não sair do lugar e nunca
+  passar na prova de vida. Antes, o ambiente ficava em "Alguém não identificado" enquanto a tela estivesse acesa, e o App
+  reconhecia a foto em toda imagem, o que mais que dobrava o uso do processador.
+- **Juntar amostras:** a foto ao fundo não descarta mais os rostos de quem está sozinho no ambiente.
+- A regra leva alguns segundos e nunca tira o nome de quem já foi reconhecido.
+- O log só diz que o cadastro de uma pessoa nova está disponível quando ele está mesmo. Antes, dizia ainda juntando as imagens.
+
 ## 1.3.63
 
 - **Juntar amostras** agora guarda também os rostos **virados para o lado**, até uns 60 graus, se tiverem qualidade. Antes, quase todo

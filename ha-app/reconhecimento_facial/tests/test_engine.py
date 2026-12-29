@@ -251,7 +251,7 @@ class EngineTest(unittest.TestCase):
     def test_photo_does_not_open_the_offer(self):
         for alive, side in ((0.0, 120), (0.95, 330)):
             self.quality.alive, stranger = alive, random_person()
-            for _ in range(40):
+            for _ in range(40 if alive else 15):  # a foto parada é ignorada a partir de 20 leituras
                 view = self.step(FakeFace(100, 100, side), stranger)
                 self.hub.tick()
             self.assertEqual((view.title, view.new_person), ('Desconhecido', False))
@@ -706,6 +706,73 @@ class EngineTest(unittest.TestCase):
         far = with_similarity(self.ana, 0.35)  # longe e de lado, mas parecida com a Ana
         shown = [self.frame_with(FakeFace(300, 200, 38, frontal=False), sample_of(far, 0.01)) for _ in range(30)]
         self.assertTrue(all(shown))
+
+    # ------------------------------------------------ foto numa tela ---
+    def watch_photo(self, frames=30, alive=0.0, step=0):
+        """Rosto bom e desconhecido que não passa na prova de vida; `step`: quanto ele anda por quadro."""
+        face, self.quality.alive = random_person(), alive
+        return face, [self.frame_with(FakeFace(300 + n * step, 200, 40), sample_of(face, 0.02)) for n in range(frames)]
+
+    def test_still_photo_is_ignored_and_leaves_the_room_empty(self):
+        _photo, shown = self.watch_photo()
+        self.assertTrue(all(shown[:19]))
+        self.assertEqual(shown[-1], [])
+        recognized, active_until = self.engine.stats['faces'], self.engine._active_until
+        for _ in range(40):  # 10 s: só as conferências, uma a cada 3 s
+            self.frame_with(FakeFace(300, 200, 40), sample_of(_photo, 0.02))
+        self.assertLessEqual(self.engine.stats['faces'] - recognized, 4)
+        self.assertEqual(self.engine._active_until, active_until)
+        self.assertEqual(self.leave(), [])
+
+    def test_real_or_moving_face_is_not_taken_for_a_photo(self):
+        for alive, step in ((0.6, 0), (None, 0), (0.0, 8)):  # vida incerta, sem o modelo, um vídeo ou alguém andando
+            with self.subTest(alive=alive, step=step):
+                _face, shown = self.watch_photo(40, alive, step)
+                self.assertTrue(all(shown[2:]))
+                self.leave()
+
+    def test_one_live_reading_starts_the_count_again(self):
+        face, _shown = self.watch_photo(15)
+        self.quality.alive = 0.9
+        self.frame_with(FakeFace(300, 200, 40), sample_of(face, 0.02))
+        self.quality.alive = 0.0
+        for _ in range(15):
+            self.assertTrue(self.frame_with(FakeFace(300, 200, 40), sample_of(face, 0.02)))
+
+    def test_person_in_the_place_of_the_photo_is_seen_again(self):
+        self.watch_photo()
+        self.quality.alive, view = 0.95, None
+        for _ in range(16):  # até a próxima conferência (3 s)
+            faces = self.frame_with(FakeFace(300, 200, 40), sample_of(self.ana))
+            view = faces[0] if faces else view
+        self.assertIsNotNone(view)
+        self.assertEqual(view.title, 'Ana')
+
+    def test_recognized_person_who_fails_the_liveness_keeps_the_name(self):
+        self.quality.alive = 0.0
+        shown = [self.frame_with(FakeFace(300, 200, 40), sample_of(self.ana)) for _ in range(40)]
+        self.assertTrue(all(faces and faces[0].title == 'Ana' for faces in shown[2:]))
+
+    def test_photo_that_comes_back_is_ignored_sooner(self):
+        photo, _shown = self.watch_photo()
+        self.leave()
+        shown = [self.frame_with(FakeFace(300, 200, 40), sample_of(photo, 0.02)) for _ in range(15)]
+        self.assertEqual(shown[-1], [])
+
+    def test_photo_on_a_screen_does_not_stop_the_guided_capture(self):
+        weak, seen_here = self.guided_setup()
+        photo, self.quality.alive_at = random_person(), {400.0: 0.0}
+        for n in range(170):
+            if n == 40:  # a foto já estava na tela
+                self.hub.start_guided(weak.id, self.now)
+            self.now += 0.25
+            faces = [FakeFace(100, 100), FakeFace(400, 100, 40)][0 if n >= 40 else 1:]
+            self.detector.faces = faces
+            self.recognizer.embeddings = {float(FakeFace(100, 100).landmarks[0][0]): sample_of(seen_here, 0.02),
+                                          float(FakeFace(400, 100, 40).landmarks[0][0]): sample_of(photo, 0.02)}
+            self.engine.process(FRAME, self.now)
+            self.hub.tick(self.now)
+        self.assertGreater(len(weak.prototypes), 1)
 
     # ------------------------------------------------ cadastro fraco ---
     def test_weak_enrollment_is_completed_through_the_new_person_offer(self):
