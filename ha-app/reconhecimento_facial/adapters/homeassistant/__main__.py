@@ -41,7 +41,7 @@ from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
-from facerec.together import Together, cameras_at_once  # noqa: E402
+from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
 
 from .export import ExportedCopy  # noqa: E402
@@ -139,9 +139,10 @@ class HomeAssistantApp:
             log('App parado: nenhum ambiente válido na opção "cameras"')
             raise SystemExit(1)
         at_once = cameras_at_once(s.parallel_cameras, len(s.cameras))
-        limit_cpu(1 if at_once > 1 else s.threads)  # em paralelo, cada câmera já ocupa um núcleo
+        cores = cores_per_model(s.threads, at_once)
+        limit_cpu(cores)
         self.together = Together(at_once, cpu.join)
-        log(f'Análise das câmeras: {at_once} ao mesmo tempo' if at_once > 1 else 'Análise das câmeras: em fila')
+        log(f'Análise das câmeras: {at_once} ao mesmo tempo, {cores} núcleo(s) por modelo' if at_once > 1 else 'Análise das câmeras: em fila')
         # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)

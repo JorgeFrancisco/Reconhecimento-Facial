@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.59
+
+- Corrige uma lentidão da 1.3.58 com poucas câmeras: cada modelo usava só um núcleo, mesmo com núcleos sobrando, e a procura por
+  rostos demorava quase o dobro. Agora os núcleos são divididos entre as câmeras (ex.: 2 câmeras em 4 núcleos, 2 núcleos para cada).
+
 ## 1.3.58
 
 - O App agora analisa **várias câmeras ao mesmo tempo**, uma por núcleo do processador, em vez de uma de cada vez. Com movimento em

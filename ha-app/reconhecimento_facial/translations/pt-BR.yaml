@@ -31,7 +31,7 @@ configuration:
     description: Quantos núcleos cada modelo pode usar.
   parallel_cameras:
     name: Analisar câmeras ao mesmo tempo
-    description: 'Ligado (padrão), o App analisa várias câmeras juntas, uma por núcleo do processador, e mantém melhor o ritmo quando há movimento em mais de uma. Nesse caso, a opção "Núcleos de CPU" não é usada. Desligado, analisa uma câmera de cada vez. Com uma câmera só, não muda nada.'
+    description: 'Ligado (padrão), o App analisa várias câmeras juntas, uma por núcleo do processador, e mantém melhor o ritmo quando há movimento em mais de uma. Os núcleos são divididos entre as câmeras, até o valor de "Núcleos de CPU" para cada modelo. Desligado, analisa uma câmera de cada vez. Com uma câmera só, não muda nada.'
   min_enroll_face_size:
     name: Tamanho mínimo da pessoa nova (px)
     description: Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.

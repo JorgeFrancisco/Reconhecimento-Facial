@@ -22,6 +22,11 @@ def cameras_at_once(parallel: bool, cameras: int) -> int:
     return min(cameras, os.cpu_count() or 1) if parallel else 1
 
 
+def cores_per_model(threads: int, at_once: int) -> int:
+    """Núcleos de cada modelo: os da opção `threads`, sem passar da parte de cada câmera analisada ao mesmo tempo."""
+    return threads if at_once == 1 else max(1, min(threads, (os.cpu_count() or 1) // at_once))
+
+
 class Together:
     def __init__(self, limit: int, on_thread: Callable[[], None] | None = None) -> None:
         """`limit`: câmeras analisadas ao mesmo tempo (1: em fila). `on_thread`: roda no começo de cada thread."""

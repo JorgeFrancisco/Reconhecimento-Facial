@@ -120,7 +120,7 @@ class Settings:
     presence_timeout: float = 20  # s que a pessoa continua "no ambiente" depois de vista
     fps: float = 4  # quadros analisados por segundo
     threads: int = 2  # núcleos de CPU por modelo
-    # várias câmeras analisadas ao mesmo tempo (ver together.py), cada uma com um núcleo por modelo; False: em fila
+    # várias câmeras analisadas ao mesmo tempo (ver together.py), que dividem os núcleos; False: em fila
     parallel_cameras: bool = True
     min_enroll_face_size: int = 30  # px mínimos do rosto para amostra de pessoa nova
     motion_sensitivity: float = 0.04  # fração da imagem que precisa mudar para detectar na hora

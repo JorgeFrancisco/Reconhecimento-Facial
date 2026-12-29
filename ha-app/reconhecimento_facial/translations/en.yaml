@@ -31,7 +31,7 @@ configuration:
     description: How many cores each model may use.
   parallel_cameras:
     name: Analyze cameras at the same time
-    description: 'On (default), the App analyzes several cameras together, one per processor core, and keeps the pace better when more than one has movement. The "CPU cores" option is then not used. Off, it analyzes one camera at a time. With a single camera, nothing changes.'
+    description: 'On (default), the App analyzes several cameras together, one per processor core, and keeps the pace better when more than one has movement. The cores are shared among the cameras, up to the "CPU cores" value for each model. Off, it analyzes one camera at a time. With a single camera, nothing changes.'
   min_enroll_face_size:
     name: Minimum new-person face size (px)
     description: Minimum face size, in pixels, to count as a sample of the new person. Smaller faces are still recognized.

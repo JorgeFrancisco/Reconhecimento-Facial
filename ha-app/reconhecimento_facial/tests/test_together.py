@@ -12,7 +12,7 @@ import numpy as np
 from facerec.config import OPTION_KEYS, CameraConfig, Settings
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
-from facerec.together import Together, cameras_at_once
+from facerec.together import Together, cameras_at_once, cores_per_model
 
 from .helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
@@ -111,6 +111,13 @@ class OptionTest(unittest.TestCase):
             with self.subTest(cores=cores, parallel=parallel, cameras=cameras), \
                     mock.patch('os.cpu_count', return_value=cores):
                 self.assertEqual(cameras_at_once(parallel, cameras), expected)
+
+    def test_cores_are_shared_among_the_cameras(self):
+        for cores, threads, at_once, expected in ((4, 2, 1, 2), (4, 2, 2, 2), (4, 4, 2, 2), (4, 1, 2, 1), (4, 2, 3, 1),
+                                                  (4, 2, 4, 1), (12, 2, 4, 2), (None, 2, 1, 2)):
+            with self.subTest(cores=cores, threads=threads, at_once=at_once), \
+                    mock.patch('os.cpu_count', return_value=cores):
+                self.assertEqual(cores_per_model(threads, at_once), expected)
 
 
 class SameResultTest(unittest.TestCase):
