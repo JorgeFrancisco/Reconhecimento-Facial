@@ -256,7 +256,7 @@ class Engine:
         self._measure_light(frame, now)
         self._pace_by_image(moved, now)
 
-        occupied = bool(self.presence) or self.enrollment.candidate is not None
+        occupied = bool(self.presence) or self.enrollment.awaited_in(self.presence, now)
         detected = self.pace.due(now, occupied, self._everyone_known(now))
         if self.pace.saving:
             self.stats['quiet_frames'] += 1
@@ -444,7 +444,7 @@ class Engine:
         cadastro) agora ou há menos de DETAIL_IDLE s."""
         now = time.time() if now is None else now
         if (self.pace.active(now) or self.pace.camera_motion is True or bool(self.presence)
-                or self.enrollment.candidate is not None or self._guided_here()):
+                or self.enrollment.awaited_in(self.presence, now) or self._guided_here()):
             self.detail_watch.wanted_at = now
         return self.detail_watch.wanted(now)
 

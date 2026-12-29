@@ -7,7 +7,8 @@ em qualquer ambiente, e o ambiente onde ela está é o que mostra "Desconhecido"
 - A oferta não tem prazo: fica até aparecer outra pessoa (conhecida ou não) depois que a
   pessoa nova saiu de vista. Assim dá para cadastrar mesmo quem passou sem ninguém ver.
 - Foto, tela ou rosto perto demais para a prova de vida não vira amostra nem oferta (Engine._check_live).
-- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta.
+- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta, nem alguém conhecido em OUTRO ambiente (quem
+  está sentado lá vira o rosto, some por 2 s e volta como trilha nova, várias vezes por hora).
 - Sem nome até o fim da oferta, ela fica guardada como "Visitante" (se tiver amostras com
   qualidade e alguma foto, mesmo ruim) e a oferta reaparece quando ela voltar. O nome também
   pode ser dado depois, sem ela presente, pelo "Renomear ID".
@@ -50,6 +51,7 @@ AGE_FOR_OFFER = 3.0  # s acompanhando o rosto antes de oferecer (dá tempo de re
 SIM_KNOWN_CANCEL = 0.25  # pessoa nova parecida assim com alguém conhecido era essa pessoa
 SIM_HINT = 0.3  # a partir disso o status diz com quem a pessoa nova se parece
 CANDIDATE_GONE = 3.0  # s sem ver a pessoa nova para quem aparece depois encerrar a oferta
+CANDIDATE_RECENT = 60.0  # s depois de vista em que o ambiente da pessoa nova segue no ritmo rápido
 NOTICE_HOLD = 60.0  # s que a mensagem de um cadastro recusado fica no status
 READY = 'Pronto para cadastrar'
 
@@ -154,6 +156,11 @@ class Enrollment:
         c = self.candidate
         return c is not None and (c.track_id == track.id or track.id in c.from_tracks)
 
+    def awaited_in(self, presence: Presence, now: float) -> bool:
+        """A pessoa nova foi vista há pouco neste ambiente. A oferta pode durar horas, e não deve acelerar tudo até lá."""
+        c = self.candidate
+        return c is not None and c.presence is presence and now - c.seen < CANDIDATE_RECENT
+
     def _resembles(self, identity: Identity) -> bool:
         """As amostras da pessoa nova se parecem com esse ID (era ele num quadro ruim)."""
         c = self.candidate
@@ -239,7 +246,7 @@ class Enrollment:
         - Cancela (era essa pessoa num quadro ruim) quando a própria trilha da pessoa nova é
           reconhecida, ou quando a pessoa nova se parece com ela e ela está no mesmo ambiente
           ou apareceu depois que a pessoa nova saiu de vista.
-        - Encerra (outra pessoa apareceu) quando ela chegou depois que a pessoa nova saiu de vista.
+        - Encerra (outra pessoa apareceu) quando ela chegou ao mesmo ambiente depois que a pessoa nova saiu de vista.
         """
         c = self.candidate
         if c is None:
@@ -248,7 +255,7 @@ class Enrollment:
         if c.identity is None and (self.belongs_to_candidate(track)
                                    or ((c.presence is presence or arrived) and self._resembles(identity))):
             self._cancel(c, name)
-        elif arrived:
+        elif arrived and c.presence is presence:
             log(f'{name} apareceu depois da pessoa nova: oferta de cadastro encerrada')
             self._finish(c)
 

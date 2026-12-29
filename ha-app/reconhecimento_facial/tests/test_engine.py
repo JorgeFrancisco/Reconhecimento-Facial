@@ -1520,6 +1520,37 @@ class TwoRoomsTest(unittest.TestCase):
         self.step(self.sala, sample_of(self.ana))
         self.assertIsNotNone(self.hub.enrollment.candidate)
 
+    def offer_in_sala(self):
+        for _ in range(16):
+            self.step(self.sala, sample_of(self.bia, 0.01))
+        self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
+
+    def test_known_person_seen_again_in_another_room_keeps_the_offer(self):
+        self.bia = random_person()
+        self.offer_in_sala()
+        for _ in range(3):  # Ana trabalha no escritório: vira o rosto, some e volta
+            self.now += 60
+            self.step(self.escritorio, sample_of(self.ana))
+        self.assertTrue(self.hub.enrollment.active)
+        self.assertTrue(self.hub.enroll('Bia'), self.hub.enrollment.status)
+        self.assertEqual(self.gallery.by_name('Bia').name, 'Bia')
+
+    def test_known_person_arriving_in_the_same_room_still_closes_the_offer(self):
+        self.bia = random_person()
+        self.offer_in_sala()
+        self.now += 60
+        self.step(self.sala, sample_of(self.ana))
+        self.assertIsNone(self.hub.enrollment.candidate)
+
+    def test_offer_speeds_up_only_its_room_and_not_for_long(self):
+        self.bia = random_person()
+        self.offer_in_sala()
+        enrollment = self.hub.enrollment
+        self.assertTrue(enrollment.awaited_in(self.sala.presence, self.now + 59))
+        self.assertFalse(enrollment.awaited_in(self.escritorio.presence, self.now))
+        self.assertFalse(enrollment.awaited_in(self.sala.presence, self.now + 61))
+        self.assertIsNotNone(enrollment.candidate)  # e a oferta continua
+
     def test_lookalike_arriving_in_another_room_later_cancels(self):
         dark_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.3)
         for _ in range(20):

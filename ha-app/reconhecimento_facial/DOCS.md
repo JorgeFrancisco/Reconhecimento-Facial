@@ -216,7 +216,7 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 - A oferta **não tem prazo**: fica até aparecer **outra pessoa** (conhecida ou não)
   depois que a pessoa nova saiu de vista. Assim dá para cadastrar quem passou sem ninguém
   ver na hora; o status mostra o horário em que ela foi vista.
-- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta.
+- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta. Alguém conhecido em **outro ambiente** também não.
 - Se entrar **outra** pessoa desconhecida, o cadastro passa para ela (a mais recente
   tem prioridade).
 - Se o nome digitado já existir, as amostras são somadas a essa pessoa.

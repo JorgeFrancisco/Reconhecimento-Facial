@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.66
+
+- A oferta de cadastro de uma pessoa nova **não encerra mais** porque alguém conhecido foi visto em **outro ambiente**. Antes, bastava
+  quem estava em outro ambiente virar o rosto e voltar. No mesmo ambiente, continua como antes.
+- Com a oferta aberta, só o ambiente da pessoa nova fica no ritmo rápido, e por até um minuto depois de ela ser vista. Antes, todas as
+  câmeras ficavam aceleradas até a oferta acabar.
+
 ## 1.3.65
 
 - **Menos processador com o ambiente parado:** um enfeite ou um canto escuro que o detector confunde com rosto de vez em quando não
