@@ -178,7 +178,8 @@ segundos o App guarda nesse ID os rostos bons (de frente, nítidos) que aparecer
 a pessoa ficar **sozinha** na frente da câmera, olhando para ela. O andamento e o resultado
 aparecem em **Juntar amostras - resultado** (separado do resultado do Renomear).
 
-Para não guardar o rosto de outra pessoa: só valem quadros com um rosto na imagem, o
+Para não guardar o rosto de outra pessoa: só valem quadros com um rosto na imagem (um objeto parado
+confundido com rosto deixa de contar depois de uns 4 segundos), o
 primeiro rosto bom define a pessoa (outros rostos e outras câmeras são ignorados), rosto
 reconhecido como outra pessoa cadastrada é ignorado e, no fim, amostras que destoam da média
 são descartadas. Com menos de 4 rostos bons nada é guardado.

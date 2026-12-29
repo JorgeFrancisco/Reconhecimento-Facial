@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.55
+
+- **Juntar amostras** não recusa mais os rostos bons quando um objeto parado (ex.: um enfeite) é confundido com um rosto. Antes, ele
+  contava como uma segunda pessoa e o resultado dizia "com mais de um rosto na imagem" com a pessoa sozinha.
+- Detecções fracas, pequenas demais ou de rostos ignorados também não contam mais como outra pessoa.
+
 ## 1.3.54
 
 - Os textos do App, das configurações e da documentação dizem **ambiente** em vez de "cômodo" ou "sala", porque o App também serve

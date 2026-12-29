@@ -20,6 +20,7 @@ from .config import CameraConfig, Settings
 from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
+from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import Guided
@@ -98,7 +99,11 @@ class _Source:
     dual: bool
     synced: bool
     exposure_stable: bool
-    faces: int  # quantos rostos o detector achou
+    people: list  # rostos que contam como pessoa na imagem (ver _people)
+
+    def faces_with(self, face) -> int:
+        """Quantas pessoas há na imagem, contando sempre a deste rosto."""
+        return 1 + sum(other is not face for other in self.people)
 
 
 class _PartField:
@@ -146,6 +151,7 @@ class Engine:
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
+        self.false_faces = FalseFaces()  # objetos confundidos com rosto: não contam como mais uma pessoa
         self._reset_stats(time.time())
 
     # ------------------------------------------------------------ apoio ---
@@ -253,7 +259,7 @@ class Engine:
 
         for track in self.tracker.begin_frame(now):
             self._finish_passage(track)
-        source = _Source(frame, detail, dual, detail_synced, exposure_stable, len(faces))
+        source = _Source(frame, detail, dual, detail_synced, exposure_stable, self._people(faces, now))
         views, marks, ignored = [], [], 0
         for face in faces:
             if face.confidence < MIN_DETECTION_CONFIDENCE or face_side(face) < MIN_FACE_SIDE:
@@ -271,6 +277,11 @@ class Engine:
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
+
+    def _people(self, faces: list, now: float) -> list:
+        """Os rostos que contam como pessoa: sem os fracos ou pequenos demais, os ignorados e os objetos."""
+        return [f for f in faces if f.confidence >= MIN_DETECTION_CONFIDENCE and face_side(f) >= MIN_FACE_SIDE
+                and self.tracker.ignored_at(f, now) is None and not self.false_faces.is_object(box_of(f), now)]
 
     def _measure_light(self, frame: np.ndarray, now: float) -> None:
         """Luz do ambiente neste quadro, somada no resumo do minuto."""
@@ -316,7 +327,9 @@ class Engine:
             if face is None or source.detail is None:
                 return self._keep_track(seen, now), seen  # a trilha (e o nome) não se perde
             image = around_face(source.detail, face.bbox)
-        view, track = self._process_face(image, face, now, source.exposure_stable, source.faces, source.synced)
+        view, track = self._process_face(image, face, now, source.exposure_stable, source.faces_with(seen), source.synced)
+        if source.dual:
+            self.false_faces.found(box_of(seen), now, sure=track.passage.good_frames > 0 or bool(track.name))
         if seen is not face:
             # a trilha guarda a caixa do secundário: é com ela que o próximo quadro é comparado
             # (a caixa achada no recorte tem outro tamanho e impedia só acompanhar o rosto)
@@ -340,6 +353,7 @@ class Engine:
         self.stats['refine_miss'] += 1  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
         if source.synced:
             self.detail_watch.missed(face.confidence, now)
+            self.false_faces.missed(box_of(face), now)
         return None
 
     def _clock_went_back(self, now: float) -> None:
@@ -353,6 +367,7 @@ class Engine:
         self.pace.restart()
         self.room_light.restart(now)
         self._ignored_spots = []
+        self.false_faces.clear()
         self.detail_watch.restart(now)
         self.motion.brightness, self.motion.stable_from = [], 0.0
         self._reset_stats(now)
