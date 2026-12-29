@@ -8,7 +8,7 @@ from unittest import mock
 import numpy as np
 
 from facerec.config import Settings
-from facerec.false_faces import HIT_WORTH, MAX_MISSES, OBJECT_AFTER, SPOT_MEMORY, FalseFaces
+from facerec.false_faces import HIT_WORTH, MAX_MISSES, OBJECT_AFTER, REOPEN_AGAIN, SPOT_MEMORY, FalseFaces
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.guided import CROWD
 from facerec.hub import Hub
@@ -138,6 +138,30 @@ class GuidedWithAnObjectTest(unittest.TestCase):
         self.engine.pace.last_detection = 0.0
         self.quiet_with(1, thing, found=True)
         self.assertTrue(self.engine.pace.active(self.now))
+
+    def test_object_reopens_the_main_stream_only_once(self):
+        thing = FakeFace(100, 400, 140)
+        self.quiet_with(130, thing)
+        self.assertIsNotNone(self.engine.detail_stuck(self.now))  # pode ser travamento: reabre para tirar a dúvida
+        self.engine.detail_reopened(self.now)
+        self.quiet_with(200, thing)
+        self.assertIsNone(self.engine.detail_stuck(self.now))  # continuou igual: é objeto
+
+    def test_a_face_elsewhere_still_shows_that_the_main_stream_is_stuck(self):
+        self.quiet_with(130, FakeFace(100, 400, 140))
+        self.engine.detail_reopened(self.now)
+        self.quiet_with(130, FakeFace(1000, 400, 140))
+        self.assertIsNotNone(self.engine.detail_stuck(self.now))
+
+    def test_the_same_place_can_reopen_again_much_later(self):
+        thing = FakeFace(100, 400, 140)
+        self.quiet_with(130, thing)
+        self.engine.detail_reopened(self.now)
+        for _ in range(int(REOPEN_AGAIN // 60) + 1):  # o objeto continua à vista, sem processar tudo
+            self.now += 60
+            self.engine.false_faces.missed((100.0, 400.0, 240.0, 540.0), self.now)
+        self.quiet_with(160, thing)
+        self.assertIsNotNone(self.engine.detail_stuck(self.now))
 
     def test_a_real_second_person_still_blocks_the_capture(self):
         self.run_frames(OBJECT_AFTER, FakeFace(100, 400, 140), found=True)

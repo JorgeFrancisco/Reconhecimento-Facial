@@ -115,7 +115,7 @@ class RoomVideo:
             log(f'Reconhecimento {self.camera.of_room}: reabrindo o stream principal ({stuck})')
             self.video.stop()
             self.video = Camera(self.camera.source, max_fps=self.fps, compact=True)
-            self.engine.forget_detail_misses()
+            self.engine.detail_reopened()
             return
         wanted = self.engine.wants_detail() or self.main_size is None
         if wanted and self.video is None:

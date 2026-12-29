@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.57
+
+- Um objeto parado confundido com um rosto não faz mais o App reabrir o stream principal várias vezes seguidas, achando que ele travou.
+  Ele reabre uma vez para tirar a dúvida; se nada mudar, aquele lugar só pode causar outra reabertura depois de 30 minutos.
+- Um travamento de verdade continua sendo resolvido na hora: um rosto em qualquer outro lugar conta como antes.
+
 ## 1.3.56
 
 - Um objeto parado confundido com um rosto não mantém mais a busca por rostos acelerada com o ambiente vazio. A proteção do "rosto

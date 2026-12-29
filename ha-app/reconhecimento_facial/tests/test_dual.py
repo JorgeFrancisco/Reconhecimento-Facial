@@ -242,7 +242,7 @@ class MainStreamTest(unittest.TestCase):
         old.stop.assert_called_once()
         self.assertIsNotNone(self.room.video)
         self.assertIsNot(self.room.video, old)
-        self.engine.forget_detail_misses.assert_called()
+        self.engine.detail_reopened.assert_called()
 
     def test_healthy_main_stream_is_left_alone(self):
         from facerec import room as room_module

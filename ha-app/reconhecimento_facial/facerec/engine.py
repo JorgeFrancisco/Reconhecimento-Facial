@@ -355,7 +355,8 @@ class Engine:
             return refined
         self.stats['refine_miss'] += 1  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
         if source.synced:
-            self.detail_watch.missed(face.confidence, now)
+            if not self.false_faces.already_checked(box_of(face), now):
+                self.detail_watch.missed(face.confidence, now)
             if self.false_faces.missed(box_of(face), now):
                 x1, y1, x2, _y2 = (int(v) for v in box_of(face))
                 log(f'[{self.camera.room}] Objeto confundido com rosto ({x2 - x1} px em {x1},{y1}): não conta como '
@@ -395,6 +396,11 @@ class Engine:
     def detail_stuck(self, now: float | None = None) -> str | None:
         """Com dois streams: o principal parece travado (ver STUCK_DETAIL_AFTER)? Diz o porquê."""
         return self.detail_watch.stuck(time.time() if now is None else now)
+
+    def detail_reopened(self, now: float | None = None) -> None:
+        """O principal foi reaberto porque parecia travado: recomeça a contagem (ver FalseFaces.reopened)."""
+        self.false_faces.reopened(time.time() if now is None else now)
+        self.forget_detail_misses()
 
     def forget_detail_misses(self) -> None:
         """O recorte achou o rosto, ou o principal foi (re)aberto: recomeça a contagem."""
