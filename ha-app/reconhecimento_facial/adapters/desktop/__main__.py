@@ -1,8 +1,8 @@
 """Programa do computador: o mesmo motor do App do HA, com uma janela no lugar do MQTT.
 
 Mostra lado a lado o vídeo, o rosto principal, a malha facial e um painel com o nome de cada
-rosto, quem está no cômodo e a situação do cadastro. Serve para testar e otimizar no notebook
-o mesmo processamento do HA: os vídeos do cômodo (um ou dois streams), o ritmo de detecção e o
+rosto, quem está no ambiente e a situação do cadastro. Serve para testar e otimizar no notebook
+o mesmo processamento do HA: os vídeos do ambiente (um ou dois streams), o ritmo de detecção e o
 resumo de minuto vêm do mesmo código (facerec.room), e com <data>/options.json (as opções do
 App do HA) os ajustes também são os mesmos.
 

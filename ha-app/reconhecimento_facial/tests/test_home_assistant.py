@@ -116,7 +116,7 @@ class ChosenSamplesTest(base.AppTest):
         newest, oldest = report['amostras']
         self.assertEqual((newest['luz'], oldest['luz']), ('pouca', 'normal'))
         self.assertEqual({k: v for k, v in oldest.items() if k not in ('data', 'luz')},
-                         {'comodo': 'Sala', 'entrada': 'aprendizado', 'rosto_px': 140, 'lateral': -12, 'vertical': 3,
+                         {'ambiente': 'Sala', 'entrada': 'aprendizado', 'rosto_px': 140, 'lateral': -12, 'vertical': 3,
                           'brilho': 114, 'qualidade': 0.61})
         self.assertEqual(app.pub.cli.publish.call_args.args[1], str(old + 2))
         app.pub.edit_id = ''
@@ -156,7 +156,7 @@ class ChosenSamplesTest(base.AppTest):
 
     def test_missing_measures(self):
         [row] = sample_rows([with_info(random_person(), SampleInfo('Sala'))], [])
-        self.assertEqual((row['comodo'], row['data'], row['qualidade'], row['lateral']), ('Sala', None, None, None))
+        self.assertEqual((row['ambiente'], row['data'], row['qualidade'], row['lateral']), ('Sala', None, None, None))
 
 
 class CommandsTest(base.AppTest):
@@ -385,7 +385,7 @@ class ConfirmedTest(base.AppTest):
 
 
 class ListTest(base.AppTest):
-    """Lista de quem está no cômodo."""
+    """Lista de quem está no ambiente."""
 
     def setUp(self):
         super().setUp()
@@ -519,7 +519,7 @@ class StartTest(base.TempDataTest):
     def test_app_without_a_valid_room_stops_with_a_reason(self):
         with mock.patch.object(app_module, 'load_settings', lambda: Settings(cameras=[])), self.assertRaises(SystemExit):
             app_module.HomeAssistantApp()
-        self.assertTrue(any('nenhum cômodo válido' in line for line in self.logged))
+        self.assertTrue(any('nenhum ambiente válido' in line for line in self.logged))
 
     def test_password_is_hidden_in_the_camera_list(self):
         text = app_module.camera_text(CameraConfig('Sala', 'rtsp://u:segredo@h/1', detect_source='rtsp://u:segredo@h/2'))

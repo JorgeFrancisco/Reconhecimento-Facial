@@ -1,4 +1,4 @@
-"""Imagens do painel: tamanho da lista de quem está no cômodo."""
+"""Imagens do painel: tamanho da lista de quem está no ambiente."""
 
 import itertools
 import unittest

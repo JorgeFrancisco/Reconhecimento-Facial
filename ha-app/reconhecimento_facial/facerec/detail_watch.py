@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-# o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no cômodo (e reabre no
+# o principal fecha depois deste tempo sem movimento, sem rosto e sem ninguém no ambiente (e reabre no
 # primeiro movimento ou rosto visto no secundário, que fica sempre aberto)
 DETAIL_IDLE = 120.0
 # Principal entregando imagem inútil (o leitor dele travou ao abrir: imagem velha ou estragada, mas
 # chegando no ritmo, então a sincronia e o vigia de quadros não percebem): o recorte não acha por
 # STUCK_DETAIL_AFTER s, em pelo menos STUCK_DETAIL_MISSES quadros em sincronia e nenhum acerto, o
-# rosto que o secundário vê com confiança >= STUCK_DETAIL_CONFIDENCE. Aí o cômodo reabre o principal.
+# rosto que o secundário vê com confiança >= STUCK_DETAIL_CONFIDENCE. Aí o ambiente reabre o principal.
 # Com o principal bom, a pessoa se mexendo faz o recorte errar de vez em quando, nunca 30 s seguidos.
 STUCK_DETAIL_AFTER = 30.0
 STUCK_DETAIL_MISSES = 40

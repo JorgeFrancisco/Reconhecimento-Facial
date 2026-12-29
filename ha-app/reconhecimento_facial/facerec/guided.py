@@ -4,7 +4,7 @@ Serve para completar um cadastro fraco (ex.: feito por outra câmera) sem depend
 pessoa nova: a pessoa fica na frente da câmera e o App guarda os rostos bons dela no ID escolhido.
 
 Cuidados para não guardar o rosto de outra pessoa:
-- só a câmera escolhida (outra pessoa sozinha em outro cômodo não entra);
+- só a câmera escolhida (outra pessoa sozinha em outro ambiente não entra);
 - só quadros com UM rosto na imagem;
 - o primeiro rosto bom define a trilha; rostos de outras trilhas são ignorados, menos os
   reconhecidos como a própria pessoa (o App já tem certeza de que é ela);
@@ -72,7 +72,7 @@ class Guided:
         return self.capture is not None
 
     def start(self, identity: Identity, now: float, where: str | None = None) -> str:
-        """`where`: só a câmera desse cômodo ("na Sala"); None aceita a primeira que achar o rosto."""
+        """`where`: só a câmera desse ambiente ("na Sala"); None aceita a primeira que achar o rosto."""
         name, duration = self.gallery.display_name(identity), self.duration
         self.capture = GuidedCapture(identity, name, now + duration, duration, where=where)
         place = f' {where}' if where else ''

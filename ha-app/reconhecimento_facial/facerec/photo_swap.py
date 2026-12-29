@@ -23,7 +23,7 @@ class _Swap:
     identity: Identity
     until: float
     old_score: float
-    room: str | None  # só a câmera desse cômodo conta (None: qualquer uma)
+    room: str | None  # só a câmera desse ambiente conta (None: qualquer uma)
     old_photo: bytes | None = None  # foto de antes, para o "Cancelar e voltar foto"
 
 
@@ -42,7 +42,7 @@ class PhotoSwap:
         return self.swap is not None
 
     def allows(self, identity: Identity, room: str) -> bool:
-        """A câmera desse cômodo pode trocar a foto dessa pessoa agora."""
+        """A câmera desse ambiente pode trocar a foto dessa pessoa agora."""
         s = self.swap
         return s is None or s.identity is not identity or s.room is None or s.room == room
 

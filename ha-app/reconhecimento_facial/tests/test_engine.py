@@ -747,7 +747,7 @@ class EngineTest(unittest.TestCase):
         ana.face_light = {'sala': [140.0] * 40}  # o rosto da Ana com boa luz nesta câmera
         normal = list(ana.prototypes)
         dark_face = FRAME.copy()
-        dark_face[100:220, 100:220] = 50  # cômodo claro, rosto no escuro (só o rosto conta)
+        dark_face[100:220, 100:220] = 50  # ambiente claro, rosto no escuro (só o rosto conta)
         emb = self.learnable()
         for _ in range(400):
             self.now += 0.25
@@ -759,7 +759,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(ana.night_prototypes), 1)
         self.assertEqual(len(ana.prototypes), len(normal))
         notes = [t for track in self.engine.tracker.tracks for t in track.passage.learn]
-        self.assertIn('aprendeu (pouca luz pelo rosto; cômodo: Luz normal)', notes)
+        self.assertIn('aprendeu (pouca luz pelo rosto; ambiente: Luz normal)', notes)
 
     def test_recognized_good_faces_build_the_persons_face_reference(self):
         ana = self.gallery.by_name('Ana')
@@ -1171,14 +1171,14 @@ class EconomyTest(unittest.TestCase):
         self.engine.enrollment.candidate = None
 
     def test_guided_capture_in_another_room_does_not_stop_following(self):
-        # Juntar amostras em outro cômodo: aqui quem já foi reconhecido segue só acompanhado
+        # Juntar amostras em outro ambiente: aqui quem já foi reconhecido segue só acompanhado
         guided = self.engine.guided
-        guided.start(self.engine.gallery.identities[0], self.now, 'no outro cômodo')
+        guided.start(self.engine.gallery.identities[0], self.now, 'no outro ambiente')
         self.moving, ana = True, FakeFace(100, 100)
         for _ in range(8):
             self.frame([(ana, sample_of(self.ana))])
         self.assertEqual((self.recognitions(), self.engine.stats['followed']), (1, 7))
-        guided.capture.where = self.engine.camera.in_room  # no cômodo desta câmera: reconhece sempre
+        guided.capture.where = self.engine.camera.in_room  # no ambiente desta câmera: reconhece sempre
         for _ in range(3):
             self.frame([(ana, sample_of(self.ana))])
         self.assertEqual(self.recognitions(), 4)

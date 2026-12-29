@@ -1,4 +1,4 @@
-"""Painéis de imagem (lista de quem está no cômodo com a malha, galeria). Só em memória, nunca gravados."""
+"""Painéis de imagem (lista de quem está no ambiente com a malha, galeria). Só em memória, nunca gravados."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def face_boxes(faces, width: int, height: int) -> list[list[float]]:
     return boxes
 
 
-INFO = 360  # largura da coluna com nome, ID e situação na lista de quem está no cômodo
+INFO = 360  # largura da coluna com nome, ID e situação na lista de quem está no ambiente
 
 
 def empty_panel(msg: str, width: int = TILE * 3, height: int = TILE) -> bytes:
@@ -66,7 +66,7 @@ def empty_panel(msg: str, width: int = TILE * 3, height: int = TILE) -> bytes:
 
 @dataclass
 class Row:
-    """Uma linha da lista de quem está no cômodo."""
+    """Uma linha da lista de quem está no ambiente."""
 
     name: str
     ident: str  # ID (FACE-XXXXXXXX) ou explicação curta
@@ -103,7 +103,7 @@ COMPACT_ROW = 110  # px de cada linha quando a lista mostra só nome e ID
 
 
 def room_panel(rows: list[Row], mesh_on: bool, empty_msg: str, photo_on: bool = True) -> bytes:
-    """Lista de quem está no cômodo: [foto | nome, ID e situação | malha (se ligada)] por pessoa.
+    """Lista de quem está no ambiente: [foto | nome, ID e situação | malha (se ligada)] por pessoa.
 
     Com a foto do cadastro desligada, a primeira coluna só existe com a malha ligada e mostra
     apenas o rosto ao vivo (vazia quando a pessoa está fora de vista); sem as duas, só nome e ID.

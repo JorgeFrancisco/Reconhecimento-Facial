@@ -1,4 +1,4 @@
-"""Tempo sem imagem não é ausência: só um quadro novo pode dizer que alguém saiu do cômodo."""
+"""Tempo sem imagem não é ausência: só um quadro novo pode dizer que alguém saiu do ambiente."""
 
 import unittest
 from unittest import mock
@@ -8,7 +8,7 @@ from tests.helpers import FakeFace
 
 
 class BlindTest(failure.AnalysisFailureTest):
-    """A Ana está no cômodo com o rosto fora de vista quando a imagem falha."""
+    """A Ana está no ambiente com o rosto fora de vista quando a imagem falha."""
 
     def out_of_sight(self, seconds: float, timeout: float = 5.0) -> None:
         self.sala.engine.presence.timeout = timeout

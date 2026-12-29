@@ -1,4 +1,4 @@
-"""Em que conjunto a amostra fica: pela luz no rosto da própria pessoa, não pela do cômodo."""
+"""Em que conjunto a amostra fica: pela luz no rosto da própria pessoa, não pela do ambiente."""
 
 import unittest
 
@@ -27,7 +27,7 @@ class SampleNightTest(unittest.TestCase):
         for night in (True, False):
             self.light.night = night
             for identity, bright in ((new, 100.0), (None, 100.0), (self.ana, None)):
-                self.assertEqual(self.light.sample_night(identity, bright), (night, 'cômodo'))
+                self.assertEqual(self.light.sample_night(identity, bright), (night, 'ambiente'))
 
     def test_infrared_is_always_low_light(self):
         self.light.seen = INFRARED

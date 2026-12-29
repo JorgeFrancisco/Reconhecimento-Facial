@@ -1,7 +1,7 @@
 configuration:
   cameras:
     name: Câmeras
-    description: 'Uma por cômodo. room: nome do cômodo ("Sala"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada cômodo vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera na hora, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
+    description: 'Uma por ambiente. room: nome do ambiente ("Sala", "Recepção"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada ambiente vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera na hora, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
   names:
     name: Renomear IDs (opcional)
     description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. O mais fácil é renomear na aba Gerenciamento (botão "Renomear ID").
@@ -19,10 +19,10 @@ configuration:
     description: Nota mínima do rosto (0 a 1, modelo eDifFIQA) para guardar amostra nova. Rosto pequeno, longe da câmera, tem nota baixa; 0,35 aceita esses rostos sem aceitar quadros ruins.
   presence_timeout:
     name: Tempo de presença (segundos)
-    description: Por quanto tempo a pessoa continua "na sala" depois da última vez que o rosto foi visto.
+    description: Por quanto tempo a pessoa continua "no ambiente" depois da última vez que o rosto foi visto.
   fps:
     name: Quadros por segundo
-    description: Quantos quadros analisar por segundo quando há alguém na sala.
+    description: Quantos quadros analisar por segundo quando há alguém no ambiente.
   detector:
     name: Modelo que procura rostos
     description: scrfd (padrão) acha mais rostos de perfil e gasta um pouco menos de CPU. retinaface é o modelo usado até a versão 1.3.38. A galeria serve para os dois.
@@ -34,16 +34,16 @@ configuration:
     description: Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.
   motion_sensitivity:
     name: Sensibilidade a movimento
-    description: Fração da imagem que precisa mudar para analisar na hora com a sala vazia. Alto ignora luzes piscando.
+    description: Fração da imagem que precisa mudar para analisar na hora com o ambiente vazio. Alto ignora luzes piscando.
   idle_interval:
-    name: Intervalo com a sala vazia (segundos)
-    description: Com ninguém na sala, procura rostos uma vez a cada este intervalo.
+    name: Intervalo com o ambiente vazio (segundos)
+    description: Com ninguém no ambiente, procura rostos uma vez a cada este intervalo.
   quiet_interval:
     name: Intervalo com a câmera parada (segundos)
-    description: Só para câmeras com motion_entity. Com ninguém no cômodo e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar na hora.
+    description: Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar na hora.
   confirm_people:
     name: Pessoa confirmada
-    description: Cria em cada cômodo os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um cômodo, use o interruptor Confirmar pessoas dele.
+    description: Cria em cada ambiente os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um ambiente, use o interruptor Confirmar pessoas dele.
   suspend_samples:
     name: Suspender amostras de outra pessoa
     description: 'Ligado, a amostra de um cadastro que, com evidências fortes, é de outra pessoa cadastrada sai do reconhecimento e do aprendizado. Ela não é apagada e pode ser restaurada na lista "Amostra suspensa para restaurar". Desligado, o App só avisa no sensor "Amostras suspeitas".'

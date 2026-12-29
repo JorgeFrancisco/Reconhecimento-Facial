@@ -1,4 +1,4 @@
-"""Cômodos no HA: nomes diferentes que gerariam entidades com o mesmo identificador são recusados."""
+"""Ambientes no HA: nomes diferentes que gerariam entidades com o mesmo identificador são recusados."""
 
 import json
 import unittest
@@ -23,7 +23,7 @@ class FakeClient:
 
 
 def announced(rooms: list[str]) -> list[tuple[str, str]]:
-    """(unique_id, dono) de tudo que o App anuncia ou apaga no HA para esses cômodos."""
+    """(unique_id, dono) de tudo que o App anuncia ou apaga no HA para esses ambientes."""
     pub = object.__new__(m.Publisher)
     pub.rooms = [m.Room(pub, CameraConfig(r, 'x')) for r in rooms]
     pub.shared_slug = pub.rooms[0].slug
@@ -92,7 +92,7 @@ class AcceptedCamerasTest(unittest.TestCase):
         self.assertEqual(rooms_of(['Sala', 'Sala Cadastro']), ['Sala'])  # entidade comum "Cadastro de rosto"
 
     def test_shared_suffix_only_matters_for_the_first_room(self):
-        # as entidades comuns usam o slug do primeiro cômodo; "Quarto Cadastro" não colide com nada
+        # as entidades comuns usam o slug do primeiro ambiente; "Quarto Cadastro" não colide com nada
         self.assertEqual(rooms_of(['Sala', 'Quarto', 'Quarto Cadastro']), ['Sala', 'Quarto', 'Quarto Cadastro'])
 
     def test_name_without_latin_letters_is_refused_and_the_next_becomes_first(self):

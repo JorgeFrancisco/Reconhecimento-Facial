@@ -4,7 +4,7 @@ Reconhecimento facial com [uniface](https://github.com/yakhyo/uniface) para o Ho
 com um único motor usado em dois lugares:
 
 1. **App (add-on) do Home Assistant**: lê uma ou mais câmeras RTSP e informa no HA **quem está em
-   cada cômodo** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e cadastro de
+   cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e cadastro de
    pessoas pelo próprio HA.
 2. **Programa do computador** (`app.py`): o mesmo processamento com uma janela, para testar e
    otimizar no notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA. Com as
@@ -42,14 +42,14 @@ facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
   config.py              opções e valores padrão
   models.py              carga dos modelos com CPU limitada
   hub.py                 junta as câmeras: galeria e cadastro comuns, comandos (cadastrar, renomear)
-  room.py                vídeos de um cômodo (um ou dois streams) e resumo de minuto, iguais no HA e no computador
+  room.py                vídeos de um ambiente (um ou dois streams) e resumo de minuto, iguais no HA e no computador
   engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
-  room_light.py          luz do cômodo e em que conjunto cada amostra fica
-  pace.py                ritmo da detecção (rápido com movimento, devagar com o cômodo parado)
+  room_light.py          luz do ambiente e em que conjunto cada amostra fica
+  pace.py                ritmo da detecção (rápido com movimento, devagar com o ambiente parado)
   detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
   tracking.py            acompanha cada rosto entre quadros
   enrollment.py          pessoa nova, oferta de cadastro e visitantes
-  presence.py            quem está no cômodo
+  presence.py            quem está no ambiente
   render.py              painéis de imagem (lista com a malha, galeria)
   gallery/               pessoas, amostras, fotos e gravação segura em disco
   vision/                câmera, movimento/luz e qualidade do rosto
@@ -91,10 +91,10 @@ exemplos comentados e fica fora do git, como a galeria (ele pode ter senhas).
 
 **Escolher a câmera com o programa aberto:** a tecla `c` abre a lista com as webcams do computador
 e as câmeras de `cameras.txt`. O número escolhe, e a troca é na hora: quem estava na câmera
-anterior sai do cômodo. A escolha fica em `data/camera_atual.txt` e vale na próxima vez que o
+anterior sai do ambiente. A escolha fica em `data/camera_atual.txt` e vale na próxima vez que o
 programa abrir sem `--source`.
 
-**Igual ao HA:** o programa usa o mesmo código do App para ler os vídeos do cômodo (um ou dois
+**Igual ao HA:** o programa usa o mesmo código do App para ler os vídeos do ambiente (um ou dois
 streams, abrindo o principal só quando precisa), com o detector retangular nas câmeras de rede e
 o mesmo resumo de minuto no log. Os ajustes vêm de `options.json` na pasta de dados, se existir
 (as opções do App copiadas do HA, sem as câmeras); senão, os padrões. Para testar com a galeria e
@@ -102,7 +102,7 @@ as opções do HA, copie-as para uma pasta própria (fora do git, como `data-ha/
 `--data data-ha`.
 
 **Ritmo (tecla `r`):** o modo **HA** (padrão) analisa no ritmo do App, com a mesma economia
-quando o cômodo está vazio ou calmo, e é o que vale para medir e otimizar. O modo **notebook**
+quando o ambiente está vazio ou calmo, e é o que vale para medir e otimizar. O modo **notebook**
 (ou `--notebook`) analisa toda imagem que chega, sem economia: o vídeo fica mais fluido, mas gasta
 mais CPU e deixa de representar o HA.
 
@@ -112,7 +112,7 @@ e aprende só com rostos bons. A galeria e as fotos ficam em `data/` (outra past
 separadas da galeria do HA. Uma galeria do programa antigo (formato de antes da versão 0.7) é
 deixada de lado, renomeada, e o programa começa com a galeria vazia.
 
-O programa abre só com o painel de informações: o nome de cada rosto, quem está no cômodo, a
+O programa abre só com o painel de informações: o nome de cada rosto, quem está no ambiente, a
 oferta de cadastro (quando houver) e quantos IDs há na galeria. Os outros painéis são ligados
 pelas teclas. O título do painel do rosto mostra as análises por segundo, o modo e o tempo de
 processamento de cada análise.
@@ -167,31 +167,31 @@ Câmera RTSP ─┬─ principal (3 MP) ─────────────�
 
 - **Dois streams:** o App acha e acompanha os rostos no **secundário** (leve, sempre aberto) e
   reconhece no recorte do rosto no **principal**, que só fica aberto quando há movimento, rosto
-  ou alguém no cômodo. Com um stream só, o mesmo vídeo faz tudo.
+  ou alguém no ambiente. Com um stream só, o mesmo vídeo faz tudo.
 - O **go2rtc** só repassa o secundário (sem converter), para a câmera mandar esse stream uma vez
   só, ao App e ao vídeo do card no HA. Câmera sem RTSP (como as Xiaomi) pode entrar pelo go2rtc.
 - O secundário de preferência na proporção do principal (16:9, por exemplo 640x360); se vier
   achatado (640x480), o App estica de volta.
 - O App publica tudo por **MQTT discovery**, sem configuração manual no HA.
-- Várias câmeras (uma por cômodo) são analisadas pelo mesmo App, com uma galeria só.
+- Várias câmeras (uma por ambiente) são analisadas pelo mesmo App, com uma galeria só.
 
 ### Entidades criadas no HA
 
 Cada câmera (opção **Câmeras**: `room`, `source` e, opcional, `article` "a"/"o") vira um
-dispositivo do cômodo, que pode ser posto na área dele. A tabela mostra a Sala; um
+dispositivo do ambiente, que pode ser posto na área dele. A tabela mostra a Sala; um
 Escritório ganha `sensor.quem_esta_no_escritorio`, `sensor.escritorio_vazio_em` e assim por diante.
 O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para todas as câmeras.
 
 | Entidade | O que é |
 |---|---|
-| `sensor.quem_esta_na_sala` | Nomes de quem está no cômodo ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o cômodo, e o atributo `erro` traz o motivo |
+| `sensor.quem_esta_na_sala` | Nomes de quem está no ambiente ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o ambiente, e o atributo `erro` traz o motivo |
 | `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem horário, prova de vida e a última confirmação |
 | `sensor.confianca_da_pessoa_confirmada_na_sala` | A menor semelhança dos quadros da confirmação, de 0 a 100 (não é porcentagem de certeza) |
-| `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele cômodo (começa ligado) |
+| `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele ambiente (começa ligado) |
 | `sensor.angulo_do_rosto_sala` | Quem está na imagem agora e o ângulo do rosto (de frente, virado ou de perfil), com o interruptor abaixo ligado |
 | `switch.medir_angulo_do_rosto_sala` | Põe no log e nos atributos das Passagens o ângulo do rosto em graus, para entender por que alguém não foi reconhecido (começa desligado; usa um pouco mais de processador) |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
-| `camera.fotos_quem_esta_na_sala` | Lista de quem está no cômodo: foto (a melhor de cada um), nome e ID |
+| `camera.fotos_quem_esta_na_sala` | Lista de quem está no ambiente: foto (a melhor de cada um), nome e ID |
 | `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |
 | `sensor.rostos_no_video_sala` | Quantos rostos o detector acha agora; o atributo `rostos` traz a caixa de cada um em % da imagem (`[x, y, largura, altura]`), só com o interruptor acima ligado |
 | `switch.malha_facial_sala` | Põe na lista o rosto ao vivo (no lugar da foto) e a malha facial, a semelhança e se está na imagem agora (só calculada quando ligado) |
@@ -223,7 +223,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 - **Pessoa nova:** um desconhecido acompanhado por alguns segundos passa a juntar amostras, e
   a oferta de cadastro aparece **assim que houver uma foto aceitável** dele; ela não tem prazo:
   fica até aparecer outra pessoa depois que ele saiu de vista, e outra pessoa nova tem
-  prioridade. Se alguém já cadastrado aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era essa pessoa num
+  prioridade. Se alguém já cadastrado aparece no mesmo ambiente e a "pessoa nova" se parece com ele, era essa pessoa num
   quadro ruim e a oferta é cancelada. Se ninguém der nome, ele fica guardado como "Visitante"
   (amostras + melhor foto) e a oferta reaparece quando ele voltar.
 - **Cadastro fraco:** quem tem menos de 3 amostras (cadastro feito por outra câmera, por
@@ -234,14 +234,14 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 - **Passagens:** cada rosto que sai de vista vira uma linha no sensor *Passagens* (e no log)
   com quem era ou por que não foi reconhecido, a semelhança com cada pessoa e o que houve com
   o aprendizado. Só texto, nenhuma imagem.
-- **Luz:** o sensor *Luz na Sala* (um por cômodo) diz se a câmera vê luz normal, pouca luz ou
+- **Luz:** o sensor *Luz na Sala* (um por ambiente) diz se a câmera vê luz normal, pouca luz ou
   infravermelho, e o histórico do HA guarda a hora de cada troca.
 - **Melhor foto:** nota de 0 a 1000 que multiplica tamanho, nitidez, luz, contraste e estar
   de frente, ajustada pela pose da cabeça, pela qualidade do rosto (eDifFIQA) e por olhos
   abertos; não troca fotos logo depois de a luz mudar.
 - **Só cadastra com foto:** um ID novo só é criado com foto **aceitável** (nota 120 ou mais) ou
   **boa** (400 ou mais). A foto é trocada sozinha quando aparece uma melhor.
-- **Economia:** com o cômodo vazio, detecta 2 vezes por segundo; movimento ou rosto ativam o
+- **Economia:** com o ambiente vazio, detecta 2 vezes por segundo; movimento ou rosto ativam o
   modo rápido (até 4 quadros por segundo) por alguns segundos. Quem já foi reconhecido só é
   conferido de novo a cada 2 s, e com todos reconhecidos e nada se mexendo a detecção cai
   para 1 vez por segundo.
@@ -269,9 +269,9 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
    `/share/reconhecimento_facial`). A instalação nova, ainda sem galeria, importa essa cópia
    sozinha ao iniciar. A instalação antiga apaga a cópia depois de 24 horas, desde que continue ligada; se
    for removê-la antes, apague a pasta do `/share` depois de conferir.
-3. Ajuste as opções e inicie: em **Câmeras**, um cômodo por linha (`room` e o endereço RTSP em
+3. Ajuste as opções e inicie: em **Câmeras**, um ambiente por linha (`room` e o endereço RTSP em
    `source`); os limiares podem ficar no padrão. É preciso ter o broker MQTT (Mosquitto) instalado.
-4. Em Configurações > Dispositivos, ponha cada dispositivo "Reconhecimento Facial - <cômodo>" na
-   área do cômodo.
+4. Em Configurações > Dispositivos, ponha cada dispositivo "Reconhecimento Facial - <ambiente>" na
+   área do ambiente.
 
 A documentação das opções aparece na aba **Documentação** do App (`DOCS.md`).

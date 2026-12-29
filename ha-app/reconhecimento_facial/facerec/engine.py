@@ -1,6 +1,6 @@
 """Motor do reconhecimento de UMA câmera: recebe quadros, mantém trilhas e presença, reconhece e aprende.
 
-A luz do cômodo fica em `room_light.py`, o ritmo da detecção em `pace.py` e a decisão de abrir ou
+A luz do ambiente fica em `room_light.py`, o ritmo da detecção em `pace.py` e a decisão de abrir ou
 reabrir o stream principal em `detail_watch.py`.
 
 A galeria e o cadastro de pessoas novas são comuns a todas as câmeras (veja `hub.py`).
@@ -115,7 +115,7 @@ class _PartField:
 
 
 class Engine:
-    light = _PartField('room_light', 'current')  # luz do cômodo para o HA
+    light = _PartField('room_light', 'current')  # luz do ambiente para o HA
     night = _PartField('room_light', 'night')
     light_reference = _PartField('room_light', 'reference')
     _active_until = _PartField('pace', 'active_until')
@@ -135,7 +135,7 @@ class Engine:
         self.tracker = Tracker()
         self.presence = Presence(settings.presence_timeout)
         self.motion = MotionGate(settings.motion_sensitivity)
-        self.photos_version = 0  # muda quando a foto de alguém deste cômodo muda
+        self.photos_version = 0  # muda quando a foto de alguém deste ambiente muda
         self.photo_swap: PhotoSwap | None = None  # "Trocar foto do ID" (o Hub liga): só a câmera escolhida troca a foto
         self.pace = DetectionPace(settings)
         self._last_frame = 0.0
@@ -230,7 +230,7 @@ class Engine:
         recorte só vale se o rosto estiver no mesmo lugar.
 
         Com `detail_size` (altura, largura do principal) e sem `detail`, o principal está fechado
-        (cômodo parado): detecta e acompanha no secundário, sem reconhecer rosto novo.
+        (ambiente parado): detecta e acompanha no secundário, sem reconhecer rosto novo.
         """
         now = time.time() if now is None else now
         if now < self._last_frame - 1:
@@ -273,7 +273,7 @@ class Engine:
         return FrameResult(detected, views, marks)
 
     def _measure_light(self, frame: np.ndarray, now: float) -> None:
-        """Luz do cômodo neste quadro, somada no resumo do minuto."""
+        """Luz do ambiente neste quadro, somada no resumo do minuto."""
         light = self.room_light
         light.measure(frame, now)
         self.stats['color'] += light.color
@@ -345,7 +345,7 @@ class Engine:
     def _clock_went_back(self, now: float) -> None:
         """O relógio do sistema voltou (NTP): recomeça os tempos.
 
-        Sem isto, a detecção esperava o relógio alcançar a hora de antes, e quem estava no cômodo
+        Sem isto, a detecção esperava o relógio alcançar a hora de antes, e quem estava no ambiente
         continuava nele até lá.
         """
         log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
@@ -363,7 +363,7 @@ class Engine:
             self.stats['camera_motion'] += 1
 
     def wants_detail(self, now: float | None = None) -> bool:
-        """Com dois streams: o principal deve ficar aberto (movimento, rosto, alguém no cômodo,
+        """Com dois streams: o principal deve ficar aberto (movimento, rosto, alguém no ambiente,
         cadastro) agora ou há menos de DETAIL_IDLE s."""
         now = time.time() if now is None else now
         if (self.pace.active(now) or self.pace.camera_motion is True or bool(self.presence)
@@ -487,7 +487,7 @@ class Engine:
                 and face.confidence >= MIN_ENROLL_CONFIDENCE and is_frontal(face))
 
     def pause(self) -> None:
-        """Câmera desligada: encerra as trilhas abertas (viram passagens) e esvazia o cômodo."""
+        """Câmera desligada: encerra as trilhas abertas (viram passagens) e esvazia o ambiente."""
         for track in self.tracker.tracks:
             self._finish_passage(track)
         self.tracker.tracks = []
@@ -514,7 +514,7 @@ class Engine:
             p.new_person = self.enrollment.offer_note()
         identity = self._identity_by_name(track.name) if track.name else None
         ref = identity.face_reference(self.camera.slug) if identity is not None else None
-        if ref and p.light_frames and not self.room_light.infrared:  # para comparar com a luz do cômodo
+        if ref and p.light_frames and not self.room_light.infrared:  # para comparar com a luz do ambiente
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
@@ -825,7 +825,7 @@ class Engine:
             return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
-        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; cômodo: {self.room_light.seen}"
+        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; ambiente: {self.room_light.seen}"
         repeated = f'quase_igual ({sim:.2f}, já tem amostra assim)'
         if self.gallery.alike(identity, mean, night) is None:
             return repeated  # sem medir o ângulo à toa

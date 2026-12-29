@@ -1,11 +1,11 @@
 """Pessoa confirmada: um reconhecimento mais rigoroso que o da presença.
 
-A presença quer não perder quem está no cômodo: aceita um quadro só, rosto de lado e nome herdado. Aqui é
+A presença quer não perder quem está no ambiente: aceita um quadro só, rosto de lado e nome herdado. Aqui é
 o contrário: na dúvida, não confirma. Só vale rosto reconhecido na própria imagem (nunca a média da
 trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhança maior e sinais de
 rosto de verdade. Cada confirmação sai uma vez por visita.
 
-A pessoa continua confirmada enquanto for reconhecida no cômodo, e por até REARM s depois. Uma foto ou tela
+A pessoa continua confirmada enquanto for reconhecida no ambiente, e por até REARM s depois. Uma foto ou tela
 no lugar dela derruba a confirmação.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. No App do HA, opção `confirm_people`.

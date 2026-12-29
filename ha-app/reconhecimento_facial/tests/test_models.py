@@ -1,4 +1,4 @@
-"""Modelos (uniface falso), notas de qualidade, vídeos do cômodo e leitura pelo OpenCV."""
+"""Modelos (uniface falso), notas de qualidade, vídeos do ambiente e leitura pelo OpenCV."""
 
 import io
 import subprocess

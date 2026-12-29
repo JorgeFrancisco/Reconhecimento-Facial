@@ -260,7 +260,7 @@ class PanelTest(Videos, base.AppTest):
             self.assertFalse(self.app.video.recording)
             self.app.hub.guided.cancel()
         self.switch('ON')
-        self.press('guided_requested')  # cômodo desligado: a câmera dele não é aberta
+        self.press('guided_requested')  # ambiente desligado: a câmera dele não é aberta
         self.assertFalse(self.app.video.recording)
 
     def test_a_video_error_does_not_stop_the_samples(self):

@@ -143,7 +143,7 @@ def info_panel(header: str, views: list, presence, enroll_status: str, gallery_s
             put_text(img, view.title, (15, y + 6), 0.85, color, 2)
             put_text(img, f'{view.detail}  |  similaridade {view.sim:.2f}', (15, y + 28), 0.45, (170, 170, 170))
             y += 50
-    put_text(img, f'No cômodo: {presence.text} ({presence.countdown})', (12, y), 0.55)
+    put_text(img, f'No ambiente: {presence.text} ({presence.countdown})', (12, y), 0.55)
     y += 22
     # o estado de repouso ("Pronto para cadastrar") não aparece: só ofertas e mensagens do cadastro
     enroll_lines = [] if enroll_status == READY else _wrap(f'Cadastro: {enroll_status}', PANEL - 24, 0.45)[:3]

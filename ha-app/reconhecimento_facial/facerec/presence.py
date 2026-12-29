@@ -1,11 +1,11 @@
-"""Quem está no cômodo: cada nome continua presente por um tempo depois de visto."""
+"""Quem está no ambiente: cada nome continua presente por um tempo depois de visto."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 NEW_PERSON = 'Desconhecido (pessoa nova)'
-UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no cômodo
+UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no ambiente
 
 
 def is_unknown(name: str) -> bool:
@@ -20,7 +20,7 @@ def join_names(names: list[str]) -> str:
 
 @dataclass
 class PresenceState:
-    known: list[str]  # nomes de quem está no cômodo
+    known: list[str]  # nomes de quem está no ambiente
     unknown: list[str]  # "Desconhecido (...)" presentes
     text: str  # "Ana", "Ana e Desconhecido", "Alguém não identificado", "Ninguém"...
     countdown: str  # "agora", "mm:ss" até ficar vazio, ou "—"
@@ -37,7 +37,7 @@ class Presence:
         return bool(self.seen)
 
     def mark_unidentified(self, now: float) -> None:
-        """Há um rosto de verdade no cômodo, mas não deu para saber de quem."""
+        """Há um rosto de verdade no ambiente, mas não deu para saber de quem."""
         self.unidentified_at = now
 
     def clear(self) -> None:
@@ -61,7 +61,7 @@ class Presence:
             self.seen[new] = max(seen, self.seen.get(new, seen))
 
     def extend(self, seconds: float, now: float) -> None:
-        """Tempo sem conseguir ver o cômodo (análise com erro, câmera sem imagem) não conta como ausência."""
+        """Tempo sem conseguir ver o ambiente (análise com erro, câmera sem imagem) não conta como ausência."""
         self.seen = {name: min(seen + seconds, now) for name, seen in self.seen.items()}
         if self.unidentified_at is not None:
             self.unidentified_at = min(self.unidentified_at + seconds, now)

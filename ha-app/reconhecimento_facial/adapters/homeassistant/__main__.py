@@ -1,12 +1,12 @@
 """App do Home Assistant: liga a câmera, o motor de reconhecimento e as entidades MQTT.
 
 Publica no HA, por MQTT discovery:
-- por cômodo (uma câmera cada): sensor "Quem está na <cômodo>" ("Ana", "Ana e Desconhecido",
+- por ambiente (uma câmera cada): sensor "Quem está na <ambiente>" ("Ana", "Ana e Desconhecido",
   "Ninguém"...), contagem até ficar vazio, passagens (quem passou ou por que não foi
   reconhecido, só texto) e a lista de quem está lá (foto, nome, ID e, com o interruptor
   ligado, a malha facial ao vivo; só em memória, nunca gravada);
 - em comum: oferta de cadastro de pessoa nova (nome + botão), galeria e troca de nome dos IDs;
-- interruptores de liga/desliga: um por cômodo e um geral (desligado, o vídeo é fechado);
+- interruptores de liga/desliga: um por ambiente e um geral (desligado, o vídeo é fechado);
 - com "Marcar rostos no vídeo" ligado, a caixa de cada rosto achado (em % da imagem), que o painel
   desenha sobre o vídeo da câmera (o App não gera vídeo nenhum).
 
@@ -90,7 +90,7 @@ def open_gallery(settings: Settings) -> Gallery:
 
 
 def camera_text(c) -> str:
-    """Cômodo e endereços para o log, sem a senha."""
+    """Ambiente e endereços para o log, sem a senha."""
     if not c.detect_source:
         return f'{c.room} ({hide_password(c.source)})'
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
@@ -102,7 +102,7 @@ MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é l
 
 
 class RoomRuntime(RoomVideo):
-    """Uma câmera: os vídeos e o motor dela (RoomVideo, igual no computador) e as entidades do cômodo."""
+    """Uma câmera: os vídeos e o motor dela (RoomVideo, igual no computador) e as entidades do ambiente."""
 
     def __init__(self, camera, engine, entities, fps: float) -> None:
         super().__init__(camera, engine, fps)
@@ -132,9 +132,9 @@ class HomeAssistantApp:
     def __init__(self) -> None:
         self.cpu_parts = cpu = CpuParts()  # CPU de cada parte, no resumo de minuto
         self.settings = s = load_settings()
-        s.cameras = accepted_cameras(s.cameras)  # sem cômodos com entidades de mesmo identificador no HA
+        s.cameras = accepted_cameras(s.cameras)  # sem ambientes com entidades de mesmo identificador no HA
         if not s.cameras:
-            log('App parado: nenhum cômodo válido na opção "cameras"')
+            log('App parado: nenhum ambiente válido na opção "cameras"')
             raise SystemExit(1)
         limit_cpu(s.threads)
         # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
@@ -154,7 +154,7 @@ class HomeAssistantApp:
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.video_note = ('', 0.0)  # resultado do botão Apagar vídeo e até quando ele aparece no sensor
-        self.filmed: tuple | None = None  # (Juntar amostras, cômodo) do vídeo sendo gravado
+        self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner)
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
@@ -198,7 +198,7 @@ class HomeAssistantApp:
             self.guarded('oferta de cadastro', self.publish_enrollment)
             for room in self.rooms:
                 presence = self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
-                if presence is not None:  # à parte: a lista com problema não segura o estado do cômodo
+                if presence is not None:  # à parte: a lista com problema não segura o estado do ambiente
                     self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
             self.guarded('painel da galeria', self.publish_gallery)
             self.guarded('amostras do ID escolhido', self.publish_chosen_samples)
@@ -248,13 +248,13 @@ class HomeAssistantApp:
         room.entities.angle(text)
 
     def publish_confirmed(self, room: RoomRuntime) -> None:
-        """Quem está confirmado no cômodo, com a confiança. Sem ver o cômodo, ninguém está."""
+        """Quem está confirmado no ambiente, com a confiança. Sem ver o ambiente, ninguém está."""
         confirmer = room.engine.confirmer
         confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
         people: list[dict] = []
         if not room.on or not confirmer.enabled:
             text = 'Desligado'
-        elif not self.settings.confirm_people:  # o interruptor do cômodo, sozinho, não liga
+        elif not self.settings.confirm_people:  # o interruptor do ambiente, sozinho, não liga
             text = 'Desligado nas opções do App'
         elif room.error:
             text = ANALYSIS_ERROR
@@ -313,9 +313,9 @@ class HomeAssistantApp:
             room.entities.marks(face_boxes(result.marks, width, height))
 
     def sync_video(self, room: RoomRuntime) -> None:
-        """Abre ou fecha o vídeo do cômodo conforme os interruptores (geral e do cômodo).
+        """Abre ou fecha o vídeo do ambiente conforme os interruptores (geral e do ambiente).
 
-        Desligado, os streams são fechados e quem estava no cômodo sai na hora: o sensor passa a
+        Desligado, os streams são fechados e quem estava no ambiente sai na hora: o sensor passa a
         "Desligado", não "Ninguém".
         """
         active = self.pub.room_active(room.entities)
@@ -400,7 +400,7 @@ class HomeAssistantApp:
 
     def _film(self, capture) -> None:
         room = next(r for r in self.rooms if r.camera.room == self.pub.guided_room)
-        if room.on:  # com o reconhecimento do cômodo desligado, a câmera dele não é aberta
+        if room.on:  # com o reconhecimento do ambiente desligado, a câmera dele não é aberta
             self.video.start(capture.identity.id, room.camera.source, room.camera.room, capture.duration)
             self.filmed = capture, room
 
@@ -419,7 +419,7 @@ class HomeAssistantApp:
         self.video_note = text, time.monotonic() + VIDEO_NOTE
 
     def follow_video(self) -> None:
-        """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o cômodo
+        """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o ambiente
         for desligado). Também apaga os vídeos vencidos."""
         if self.video.recording and self.filmed is not None:
             capture, room = self.filmed
@@ -449,7 +449,7 @@ class HomeAssistantApp:
         self.pub.enroll_status(enrollment.status)
 
     def publish_presence(self, room: RoomRuntime) -> PresenceState | None:
-        """Quem está no cômodo. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
+        """Quem está no ambiente. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
         isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro.
 
         Devolve o que a lista deve mostrar (None: ela também fica como está)."""
@@ -482,7 +482,7 @@ class HomeAssistantApp:
         return presence
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
-        """Lista de quem está no cômodo: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
+        """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
         engine, entities = room.engine, room.entities
         now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
         if tick < self.pub.images_after:
@@ -630,7 +630,7 @@ class HomeAssistantApp:
                 'amostras_por_angulo': {
                     'luz_normal': sides_count(i.prototypes), 'pouca_luz': sides_count(i.night_prototypes),
                 },
-                'amostras_por_comodo': rooms_text(i.all_prototypes),
+                'amostras_por_ambiente': rooms_text(i.all_prototypes),
                 'reconhecimentos': i.recognitions,
                 'foto': photos[i.id] is not None,
                 'nota_foto': round(i.photo_score) if photos[i.id] else None,

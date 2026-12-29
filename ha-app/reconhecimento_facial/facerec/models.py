@@ -96,7 +96,7 @@ def load_scrfd(input_size: int, aspect: float = 1.0) -> ScaledDetector:
 
 
 def load_retinaface(input_size: int, aspect: float = 1.0):
-    """RetinaFace MNET_025: 320 px leva ~7 ms (webcam); 640 px acha rostos pequenos (sala inteira).
+    """RetinaFace MNET_025: 320 px leva ~7 ms (webcam); 640 px acha rostos pequenos (ambiente inteiro).
 
     Com `aspect` > 1 (câmera 16:9), a entrada é retangular (640x384): os mesmos rostos com ~40%
     menos tempo (medido nas imagens do Escritório).

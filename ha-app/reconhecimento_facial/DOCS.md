@@ -1,7 +1,7 @@
 # Reconhecimento Facial
 
 Lê uma ou mais câmeras RTSP (direto da câmera ou via go2rtc), reconhece rostos com o uniface e
-cria no Home Assistant, para cada cômodo, o sensor **Quem está na Sala**
+cria no Home Assistant, para cada ambiente, o sensor **Quem está na Sala**
 (`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
 "Desconhecido", "Alguém não identificado" (viu um rosto, mas não deu para saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
@@ -29,7 +29,7 @@ O sensor **Pessoa confirmada na Sala** é mais rigoroso: exige rosto de frente e
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
 maior e pouca luz não foram testados. O sensor **Confiança da pessoa confirmada na Sala** traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
-O interruptor **Confirmar pessoas da Sala** desliga isso só naquele cômodo, na hora.
+O interruptor **Confirmar pessoas da Sala** desliga isso só naquele ambiente, na hora.
 
 **Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
 fizer parte de uma automação dessas, exija também algo que uma foto não tenha, como senha, chave ou
@@ -37,7 +37,7 @@ confirmação no celular. Use à vontade para presença e conforto: luz, avisos,
 
 ## Várias câmeras
 
-Na opção **Câmeras**, coloque uma linha por cômodo:
+Na opção **Câmeras**, coloque uma linha por ambiente:
 
 ```yaml
 - room: Sala
@@ -47,7 +47,7 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   article: o
 ```
 
-- `room`: nome do cômodo; `source`: endereço RTSP, da própria câmera
+- `room`: nome do ambiente; `source`: endereço RTSP, da própria câmera
   (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
   `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
   `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
@@ -63,7 +63,7 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   passa 30 s sem achar o rosto que o secundário vê com folga, o App reabre o principal (fica no log).
 
   O principal **só fica aberto quando precisa**: abre com movimento (sensor da câmera ou o
-  detector do App), com um rosto visto, com alguém no cômodo ou durante cadastro e Juntar
+  detector do App), com um rosto visto, com alguém no ambiente ou durante cadastro e Juntar
   amostras, e fecha depois de 2 min sem nada disso. O secundário fica sempre aberto.
 
   ```yaml
@@ -77,16 +77,16 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   por segundo que a opção `fps`), descartando os outros sem segurar nenhum. Assim o stream principal da câmera, mesmo HEVC de 3 MP a 30
   quadros, pesa pouco no processador e chega sem atraso. Se a placa de vídeo falhar, o ffmpeg
   usa o processador (aviso no log). A senha nunca aparece no log.
-- O nome do cômodo vira o identificador das entidades no HA: sem acentos, em minúsculas e com
-  `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um cômodo
+- O nome do ambiente vira o identificador das entidades no HA: sem acentos, em minúsculas e com
+  `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um ambiente
   cujo identificador coincidiria com o de outro (o mesmo nome escrito de outro jeito, ou
   "Sala Luz" junto com "Sala", que já tem a entidade "Luz na Sala") ou que não tem letras ou
   números latinos é **ignorado**, com o motivo no log do App; os demais funcionam normalmente.
-- Cada cômodo vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"), com
+- Cada ambiente vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"), com
   **Quem está no Escritório**, **Escritório vazio em**, **Passagens no Escritório**, **Luz no
   Escritório** e a lista de quem está lá (foto, nome, ID e, com o interruptor ligado, a malha
-  facial). Em Configurações > Dispositivos, ponha cada um na área do cômodo.
-- Dois interruptores por cômodo mudam a lista: **Malha facial** (rosto ao vivo e malha de quem
+  facial). Em Configurações > Dispositivos, ponha cada um na área do ambiente.
+- Dois interruptores por ambiente mudam a lista: **Malha facial** (rosto ao vivo e malha de quem
   está na imagem) e **Foto do cadastro** (desligado, a lista mostra só nome e ID; com a malha
   ligada, a primeira coluna mostra só o rosto ao vivo). Um não muda o outro, e a escolha da foto
   fica salva entre reinícios.
@@ -95,25 +95,25 @@ Na opção **Câmeras**, coloque uma linha por cômodo:
   `[x, y, largura, altura]`), e um cartão do painel desenha os quadrados por cima do vídeo da
   câmera. O App não gera nem envia vídeo, só essas caixas, e só quando elas mudam.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
-  e a pessoa nova pode ser cadastrada de qualquer cômodo, pelos mesmos campo e botão.
-- Cada câmera a mais pesa na CPU: com alguém em dois cômodos ao mesmo tempo, cada um é
+  e a pessoa nova pode ser cadastrada de qualquer ambiente, pelos mesmos campo e botão.
+- Cada câmera a mais pesa na CPU: com alguém em dois ambientes ao mesmo tempo, cada um é
   analisado menos vezes por segundo.
 
 ## Quando a análise falha
 
-O sensor **Quem está na Sala** também avisa quando o App não consegue ver o cômodo, para uma
-automação não confundir isso com cômodo vazio:
+O sensor **Quem está na Sala** também avisa quando o App não consegue ver o ambiente, para uma
+automação não confundir isso com ambiente vazio:
 
 - **Sem câmera**: o vídeo caiu (o atributo `camera_conectada` fica `false`). Com dois streams, também
   quando o principal ainda não mandou nenhuma imagem ou está aberto há 15 s sem mandar.
-  O tempo sem imagem não conta como ausência: quando ela volta, quem estava no cômodo reaparece e só
+  O tempo sem imagem não conta como ausência: quando ela volta, quem estava no ambiente reaparece e só
   sai depois do tempo de presença que faltava, se não for visto.
 - **Erro na análise**: o vídeo chega, mas a análise falha há 3 s ou mais. O atributo `erro` diz o
-  motivo, a contagem e a luz do cômodo mostram o mesmo texto e a lista fica vazia, com o aviso. Os
-  outros cômodos seguem normais, e o log do App tem o erro completo.
+  motivo, a contagem e a luz do ambiente mostram o mesmo texto e a lista fica vazia, com o aviso. Os
+  outros ambientes seguem normais, e o log do App tem o erro completo.
 
 Uma falha isolada não muda nada. Quando a análise volta, o estado normal volta sozinho: o tempo
-sem ver o cômodo não conta como ausência, então quem estava lá continua até o **Tempo de presença**
+sem ver o ambiente não conta como ausência, então quem estava lá continua até o **Tempo de presença**
 acabar. Numa automação que apaga a luz, espere o estado "Ninguém" em vez de "qualquer estado que não
 seja um nome".
 
@@ -121,7 +121,7 @@ seja um nome".
 
 O sensor **Quem está na Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
 Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
-aparece como "Alguém não identificado", se não houver ninguém com nome no cômodo. Para contar a história toda, cada cômodo tem o sensor **Passagens na
+aparece como "Alguém não identificado", se não houver ninguém com nome no ambiente. Para contar a história toda, cada ambiente tem o sensor **Passagens na
 Sala** (`sensor.passagens_na_sala`): toda vez que um rosto sai de vista, ele recebe uma linha
 como
 
@@ -139,7 +139,7 @@ também. Só texto e números: nenhuma imagem.
 ## Cadastrar uma pessoa nova
 
 Quando entra alguém que o App não conhece, ele começa a juntar amostras do rosto
-(só em memória) e o cômodo mostra "Desconhecido". Com 8 amostras do mesmo rosto
+(só em memória) e o ambiente mostra "Desconhecido". Com 8 amostras do mesmo rosto
 acompanhado (não precisam ser seguidas: quadro ruim não conta, mas também não zera), ele liga
 o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto dela, o campo **Nome para
 cadastrar** e o botão **Cadastrar pessoa**.
@@ -206,13 +206,13 @@ conferir o que a câmera viu quando as amostras saem ruins.
 - Quem entra no HA consegue ver a pasta de mídia, e um backup do HA com essa pasta, feito nessa hora, leva o vídeo junto.
 - O sensor **Vídeo do Juntar amostras** mostra se está gravando e até quando cada vídeo fica guardado.
 
-Se alguém já cadastrado aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era
+Se alguém já cadastrado aparece no mesmo ambiente e a "pessoa nova" se parece com ele, era
 essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 
 - A oferta **não tem prazo**: fica até aparecer **outra pessoa** (conhecida ou não)
   depois que a pessoa nova saiu de vista. Assim dá para cadastrar quem passou sem ninguém
   ver na hora; o status mostra o horário em que ela foi vista.
-- Quem já estava no cômodo junto com a pessoa nova não encerra a oferta.
+- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta.
 - Se entrar **outra** pessoa desconhecida, o cadastro passa para ela (a mais recente
   tem prioridade).
 - Se o nome digitado já existir, as amostras são somadas a essa pessoa.
@@ -272,7 +272,7 @@ suspensas continuam fora do cadastro e guardadas nesse arquivo.
 
 Desde a 1.3.33, cada amostra nova guarda, dentro da galeria, a câmera, a data, como entrou (cadastro, visitante, Juntar
 amostras ou aprendizado), o tamanho do rosto, o ângulo, o brilho e a qualidade. Nenhuma imagem é guardada. O sensor
-**Pessoas cadastradas** mostra quantas vieram de cada cômodo (`amostras_por_comodo`) e quantas há em cada conjunto de ângulo,
+**Pessoas cadastradas** mostra quantas vieram de cada ambiente (`amostras_por_ambiente`) e quantas há em cada conjunto de ângulo,
 em cada luz (`amostras_por_angulo`); as mais antigas aparecem como "origem desconhecida" e "sem ângulo". O sensor **Amostras do ID escolhido** traz os dados de cada amostra da pessoa escolhida em **ID
 para editar** (as 85 mais novas) e quantas há em cada ângulo (`por_angulo`). O ângulo e a qualidade decidem que amostra
 sai quando um conjunto enche.
@@ -285,7 +285,7 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
 
 - O sensor **Pessoas cadastradas** e a câmera **Galeria de cadastrados** mostram todos os
   IDs, com nome, foto, amostras e data do cadastro. O sensor mostra também o último
-  reconhecimento de cada pessoa (data, hora e cômodo).
+  reconhecimento de cada pessoa (data, hora e ambiente).
 - Para trocar o nome de um ID: escolha em **ID para editar**, digite em **Novo nome do ID**
   e aperte **Renomear ID**. O resultado aparece em **Edição de nomes**. Não dá para usar o
   nome de outro ID.
@@ -360,7 +360,7 @@ melhor. Nos outros casos, a nova é recusada. Assim as antigas saem aos poucos, 
 Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
 pouca luz: as amostras vão para a gaveta de pouca luz e não apagam as de luz normal.
 
-O sensor **Luz na Sala** (um por cômodo) mostra a luz que a câmera vê: **Luz normal**, **Pouca
+O sensor **Luz na Sala** (um por ambiente) mostra a luz que a câmera vê: **Luz normal**, **Pouca
 luz** (imagem colorida, mas escura) ou **Infravermelho** (imagem sem cor). Ele só muda depois de
 10 s com a mesma luz, então tentativas rápidas da câmera de sair do infravermelho não aparecem; o
 histórico do HA guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
@@ -374,9 +374,9 @@ ganha o final `.juntado`. Nada é criado: IDs que não existem mais são ignorad
 
 ## Consumo de processamento
 
-Com alguém no cômodo, o App procura rostos em todos os quadros (opção **Quadros por
-segundo**, 4 por padrão). Com o cômodo vazio, procura 2 vezes por segundo (opção
-**Intervalo com a sala vazia**, 0,5 s), ou na hora se houver uma mudança grande na imagem.
+Com alguém no ambiente, o App procura rostos em todos os quadros (opção **Quadros por
+segundo**, 4 por padrão). Com o ambiente vazio, procura 2 vezes por segundo (opção
+**Intervalo com o ambiente vazio**, 0,5 s), ou na hora se houver uma mudança grande na imagem.
 
 Com alguém já reconhecido com certeza, o App economiza de duas formas:
 
@@ -387,15 +387,15 @@ Com alguém já reconhecido com certeza, o App economiza de duas formas:
   exemplo), a detecção cai para 1 vez por segundo. Qualquer movimento volta ao ritmo normal
   na hora.
 
-O log mostra a cada minuto, por cômodo, quantas detecções rodaram e quanto tempo levou cada
+O log mostra a cada minuto, por ambiente, quantas detecções rodaram e quanto tempo levou cada
 uma, quantos rostos foram reconhecidos e quantos foram só acompanhados (`acompanhados=`).
 
 ### Desligar o reconhecimento
 
-- **Reconhecimento da Sala** (um interruptor por cômodo, no dispositivo do cômodo): desligado,
+- **Reconhecimento da Sala** (um interruptor por ambiente, no dispositivo do ambiente): desligado,
   o App fecha o vídeo daquela câmera (o go2rtc também para de converter o stream), quem
   estava lá sai na hora e o sensor **Quem está** fica em "Desligado".
 - **Reconhecimento facial (todas as câmeras)** (no dispositivo "Cadastro e galeria"):
-  desligado, nenhuma câmera é processada, seja qual for o interruptor de cada cômodo (eles
-  guardam o estado). Ao religar, cada cômodo volta ao que o interruptor dele diz.
+  desligado, nenhuma câmera é processada, seja qual for o interruptor de cada ambiente (eles
+  guardam o estado). Ao religar, cada ambiente volta ao que o interruptor dele diz.
 - Os interruptores ficam como foram deixados mesmo depois de reiniciar o App.

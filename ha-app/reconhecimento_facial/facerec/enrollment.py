@@ -1,13 +1,13 @@
 """Pessoa nova: junta amostras de quem não é reconhecido e oferece o cadastro (nome + botão).
 
 O cadastro é um só para todas as câmeras (a galeria é comum): a pessoa nova pode aparecer
-em qualquer cômodo, e o cômodo onde ela está é o que mostra "Desconhecido".
+em qualquer ambiente, e o ambiente onde ela está é o que mostra "Desconhecido".
 
 - Só uma pessoa nova por vez; outra pessoa nova tem prioridade (o cadastro passa para ela).
 - A oferta não tem prazo: fica até aparecer outra pessoa (conhecida ou não) depois que a
   pessoa nova saiu de vista. Assim dá para cadastrar mesmo quem passou sem ninguém ver.
 - Foto, tela ou rosto perto demais para a prova de vida não vira amostra nem oferta (Engine._check_live).
-- Quem já estava no cômodo junto com a pessoa nova não encerra a oferta.
+- Quem já estava no ambiente junto com a pessoa nova não encerra a oferta.
 - Sem nome até o fim da oferta, ela fica guardada como "Visitante" (se tiver amostras com
   qualidade e alguma foto, mesmo ruim) e a oferta reaparece quando ela voltar. O nome também
   pode ser dado depois, sem ela presente, pelo "Renomear ID".
@@ -19,7 +19,7 @@ em qualquer cômodo, e o cômodo onde ela está é o que mostra "Desconhecido".
   entre si: amostra de rosto pequeno ou escuro tem ruído e deixaria o cadastro "genérico",
   atraindo quadros ruins de outras pessoas. Com o nome de alguém já cadastrado, as amostras vão
   para o ID que já existe.
-- Se alguém conhecido aparece no mesmo cômodo e a "pessoa nova" se parece com ele, era ele num
+- Se alguém conhecido aparece no mesmo ambiente e a "pessoa nova" se parece com ele, era ele num
   quadro ruim (escuro, de lado): a oferta é cancelada.
 - Quando a pessoa nova se parece com alguém cadastrado, o nome dele é sugerido no campo do nome
   (se estiver vazio); dá para trocar antes de cadastrar.
@@ -58,7 +58,7 @@ READY = 'Pronto para cadastrar'
 class Candidate:
     track_id: int
     seen: float
-    presence: Presence  # presença do cômodo onde a pessoa nova foi vista por último
+    presence: Presence  # presença do ambiente onde a pessoa nova foi vista por último
     samples: list = field(default_factory=list)
     qualities: list = field(default_factory=list)  # qualidade de cada amostra (None: visitante já reconhecido)
     identity: Identity | None = None  # visitante já guardado (sem nome) que voltou
@@ -237,7 +237,7 @@ class Enrollment:
         """Alguém conhecido foi reconhecido: pode cancelar ou encerrar a oferta.
 
         - Cancela (era essa pessoa num quadro ruim) quando a própria trilha da pessoa nova é
-          reconhecida, ou quando a pessoa nova se parece com ela e ela está no mesmo cômodo
+          reconhecida, ou quando a pessoa nova se parece com ela e ela está no mesmo ambiente
           ou apareceu depois que a pessoa nova saiu de vista.
         - Encerra (outra pessoa apareceu) quando ela chegou depois que a pessoa nova saiu de vista.
         """
@@ -263,7 +263,7 @@ class Enrollment:
             if c is not None and c.track_id != t.id:
                 similar = float(_mean(c.samples) @ _mean(t.samples)) if c.samples else 0.0
                 if similar >= SIM_SAME_CANDIDATE:
-                    c.track_id = t.id  # a mesma pessoa nova voltou (outra trilha, talvez outro cômodo)
+                    c.track_id = t.id  # a mesma pessoa nova voltou (outra trilha, talvez outro ambiente)
                     if c.presence is not presence:
                         c.presence.forget(NEW_PERSON)
                 else:

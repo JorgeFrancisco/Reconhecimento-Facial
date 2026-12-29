@@ -11,7 +11,7 @@ import numpy as np
 
 # Medido na iM4 da Sala (média dos canais, 0 a 255):
 # - infravermelho ligado: cor 0,00 (imagem cinza) e brilho ~90;
-# - pouca luz ainda colorida (luz do cômodo ao lado): cor 2,2 a 4,0 e brilho 28 a 72;
+# - pouca luz ainda colorida (luz do ambiente ao lado): cor 2,2 a 4,0 e brilho 28 a 72;
 # - Escritório só com a luz dos monitores: cor 12 a 15 e brilho 85 a 96 (rosto escuro e
 #   iluminado de lado: o reconhecimento perde a certeza, como no escuro);
 # - Escritório com a luz da manhã: cor ~8 e brilho 98 a 103 (oscila em volta de 100);
@@ -49,7 +49,7 @@ def bright_part(frame: np.ndarray) -> float:
     """Brilho da parte mais clara do quadro, esteja ela onde estiver (a câmera da Sala gira).
 
     A média do quadro mistura a parte iluminada com a escura: com o corredor apagado ocupando
-    metade da Sala, a média dava ~94 com o resto da sala clara (~156).
+    metade da Sala, a média dava ~94 com o resto do ambiente claro (~156).
     """
     small = frame[::STEP, ::STEP]
     return float(np.percentile(small.mean(axis=2), BRIGHT_PERCENTILE))
@@ -69,7 +69,7 @@ class LightReference:
     Cada minuto com cor (sem infravermelho) entra no dia dele. O pico de cada dia é o valor que só
     25% dos minutos passam: de dia, nunca a noite. A referência é a mediana dos picos dos últimos
     REF_DAYS dias, então um dia de sol forte ou muito nublado sozinho não muda a régua. Nada fixo por
-    câmera ou cômodo: cada câmera aprende a sua, com a exposição automática dela.
+    câmera ou ambiente: cada câmera aprende a sua, com a exposição automática dela.
     """
 
     def __init__(self, days: dict[str, list[float]] | None = None) -> None:

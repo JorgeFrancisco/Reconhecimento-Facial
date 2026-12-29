@@ -104,7 +104,7 @@ def unknown_label(identity_id: str) -> str:
 
 # referência de luz no rosto de cada pessoa: o valor que só 25% dos quadros guardados passam
 FACE_REF_PERCENTILE = 75
-FACE_REF_MIN = 30  # quadros mínimos para ter referência (antes disso vale a luz do cômodo)
+FACE_REF_MIN = 30  # quadros mínimos para ter referência (antes disso vale a luz do ambiente)
 FACE_REF_KEEP = 300  # quadros guardados por pessoa (os mais recentes)
 
 
@@ -117,11 +117,11 @@ class Identity:
     created_at: float = field(default_factory=time.time)
     photo_score: float = 0.0
     last_seen: float | None = None  # último reconhecimento
-    last_room: str | None = None  # cômodo do último reconhecimento
+    last_room: str | None = None  # ambiente do último reconhecimento
     # amostras com pouca luz (imagem escura ou câmera no infravermelho): um conjunto à parte, para
     # as de noite nunca tirarem o lugar das de luz normal (nem o contrário)
     night_prototypes: list[np.ndarray] = field(default_factory=list)
-    # brilho do rosto em quadros bons e reconhecidos, com cor, por câmera (slug do cômodo; mais
+    # brilho do rosto em quadros bons e reconhecidos, com cor, por câmera (slug do ambiente; mais
     # recentes no fim). A referência é da própria pessoa (o tom de pele não conta) e de cada câmera
     # (cada uma tem a sua exposição e o seu ângulo). Só decide a gaveta das amostras novas; as amostras
     # continuam valendo para reconhecer em todas as câmeras.

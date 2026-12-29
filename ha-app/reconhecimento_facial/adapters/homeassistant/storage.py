@@ -24,7 +24,7 @@ INITIAL_GALLERIES = (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicia
 SHARE = Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
 MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
 MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
-SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por cômodo)
+SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
@@ -43,7 +43,7 @@ def _write_json(path: Path, content) -> None:
 
 
 def load_switches() -> tuple[bool, set[str], set[str], set[str], set[str]]:
-    """(geral ligado, cômodos desligados, sem a foto do cadastro na lista, sem confirmar pessoas,
+    """(geral ligado, ambientes desligados, sem a foto do cadastro na lista, sem confirmar pessoas,
     medindo o ângulo do rosto), pelo slug.
 
     Valem também depois de reiniciar o App.

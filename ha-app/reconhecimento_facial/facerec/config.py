@@ -56,7 +56,7 @@ def migrate_option_keys(raw: dict) -> dict:
 
 @dataclass
 class CameraConfig:
-    room: str  # nome do cômodo ("Sala", "Escritório")
+    room: str  # nome do ambiente ("Sala", "Escritório")
     source: str  # rtsp://..., índice da webcam ou arquivo de vídeo
     article: str = 'a'  # "a" (na Sala, vazia) ou "o" (no Escritório, vazio)
     # sensor de movimento da própria câmera no HA (ex.: binary_sensor.<câmera>_motion_alarm), se ela
@@ -68,7 +68,7 @@ class CameraConfig:
 
     @property
     def slug(self) -> str:
-        """Nome do cômodo sem acentos, para tópicos MQTT e IDs de entidade."""
+        """Nome do ambiente sem acentos, para tópicos MQTT e IDs de entidade."""
         plain = unicodedata.normalize('NFKD', self.room).encode('ascii', 'ignore').decode()
         return ''.join(c if c.isalnum() else '_' for c in plain.lower())
 
@@ -117,13 +117,13 @@ class Settings:
     learn_threshold: float = 0.6  # semelhança mínima para guardar amostra nova
     # qualidade mínima (eDifFIQA) do rosto para aprender; rosto pequeno (longe da câmera) tem nota baixa
     learn_min_quality: float = 0.35
-    presence_timeout: float = 20  # s que a pessoa continua "no cômodo" depois de vista
+    presence_timeout: float = 20  # s que a pessoa continua "no ambiente" depois de vista
     fps: float = 4  # quadros analisados por segundo
     threads: int = 2  # núcleos de CPU por modelo
     min_enroll_face_size: int = 30  # px mínimos do rosto para amostra de pessoa nova
     motion_sensitivity: float = 0.04  # fração da imagem que precisa mudar para detectar na hora
-    idle_interval: float = 0.5  # s entre detecções com o cômodo vazio
-    # s entre detecções com o cômodo vazio e o sensor de movimento da câmera desligado (economia)
+    idle_interval: float = 0.5  # s entre detecções com o ambiente vazio
+    # s entre detecções com o ambiente vazio e o sensor de movimento da câmera desligado (economia)
     quiet_interval: float = 2.5
     # pessoa já reconhecida com certeza: o reconhecimento só confere de novo depois desse tempo
     # (entre uma conferência e outra a trilha só acompanha a posição do rosto); 0 = em todo quadro

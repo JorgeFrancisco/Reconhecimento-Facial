@@ -218,13 +218,13 @@ class DualEngineTest(unittest.TestCase):
 
 
 class MainStreamTest(unittest.TestCase):
-    """O stream principal abre e fecha sem travar o cômodo."""
+    """O stream principal abre e fecha sem travar o ambiente."""
 
     def setUp(self):
         from unittest import mock
         from facerec.room import RoomVideo
         self.engine = mock.Mock()
-        self.engine.wants_detail.return_value = False  # nada se mexendo, ninguém no cômodo
+        self.engine.wants_detail.return_value = False  # nada se mexendo, ninguém no ambiente
         self.engine.detail_stuck.return_value = None  # principal entregando imagem boa
         camera = mock.Mock(detect_source='rtsp://sub', source='rtsp://main', of_room='do Escritório')
         self.room = RoomVideo(camera, self.engine, fps=4)
@@ -256,7 +256,7 @@ class MainStreamTest(unittest.TestCase):
 
     def test_main_stream_stays_open_until_it_sends_an_image(self):
         # o principal nunca chegou (câmera fora do ar quando o App abriu): sem o tamanho dele o
-        # cômodo não analisa nada, então ele não pode fechar por falta de movimento
+        # ambiente não analisa nada, então ele não pode fechar por falta de movimento
         self.room.sync_detail()
         self.assertIsNotNone(self.room.video)
         self.room.main_size = (1080, 1920)  # chegou a primeira imagem

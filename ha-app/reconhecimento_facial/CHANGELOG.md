@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.54
+
+- Os textos do App, das configurações e da documentação dizem **ambiente** em vez de "cômodo" ou "sala", porque o App também serve
+  para empresas. Os nomes das entidades e as opções continuam iguais.
+- **Atributos com nome novo:** `comodo` (amostras e passagens) virou `ambiente`, e `amostras_por_comodo` (Pessoas cadastradas)
+  virou `amostras_por_ambiente`. Quem usa os nomes antigos em painéis ou automações precisa trocar.
+
 ## 1.3.53
 
 - Botão **Apagar vídeo do Juntar amostras**: apaga na hora o vídeo do ID escolhido, sem esperar a 1 hora. As amostras ficam.

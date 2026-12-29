@@ -70,7 +70,7 @@ class PassageLog:
     by_face: str | None = None  # luz pelo rosto, comparando com a referência da pessoa (None: sem referência)
     qualities: list = field(default_factory=list)  # nota de qualidade (eDifFIQA), no máximo a cada 2 s
     angles: list = field(default_factory=list)  # (vertical, lateral) da cabeça em graus, no máximo 2 por segundo
-    lights: Counter = field(default_factory=Counter)  # luz do cômodo nos quadros analisados
+    lights: Counter = field(default_factory=Counter)  # luz do ambiente nos quadros analisados
     started: str = ''  # por que o rosto não continuou uma trilha já aberta
     readings: list[Reading] = field(default_factory=list)  # no máximo MAX_READINGS, as primeiras
     id_deleted: bool = False  # o ID com que o rosto se parecia foi apagado durante a passagem
@@ -177,7 +177,7 @@ def summarize(log: PassageLog, room: str, start: float, end: float, min_samples:
         text += f' (semelhança: {similarity})'
     return {
         'texto': text[:255],
-        'comodo': room,
+        'ambiente': room,
         'inicio': when,
         'fim': time.strftime('%H:%M:%S', time.localtime(end)),
         'duracao_s': round(end - start, 1),
@@ -205,7 +205,7 @@ def light_text(passage: dict) -> str:
     sides = f"{light['lados']:.2f}" if light['lados'] is not None else '-'
     by_face = f", pelo rosto: {light['pelo_rosto']}" if light['pelo_rosto'] else ''
     return (f" | rosto: brilho {light['brilho']}, lados {sides}, de frente {light['de_frente']}, "
-            f"contraste {light['contraste']:.2f}{quality}, cômodo: {light['luz']}{by_face}")
+            f"contraste {light['contraste']:.2f}{quality}, ambiente: {light['luz']}{by_face}")
 
 
 def readings_text(log: PassageLog, start: float) -> str:

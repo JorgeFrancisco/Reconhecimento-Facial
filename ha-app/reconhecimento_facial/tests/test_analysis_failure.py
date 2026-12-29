@@ -82,7 +82,7 @@ class AnalysisFailureTest(base.AppTest):
         self.assertNotIn('Ninguém', self.published('estado'))
         failing.stop()
         self.play(5)
-        self.assertEqual(self.published('estado'), ['Ninguém'])  # agora sim: a análise viu o cômodo vazio
+        self.assertEqual(self.published('estado'), ['Ninguém'])  # agora sim: a análise viu o ambiente vazio
 
     def test_lasting_failure_is_never_an_empty_room(self):
         self.break_analysis(self.sala, 'rtsp://admin:segredo@cam/1 quebrou')
@@ -113,7 +113,7 @@ class AnalysisFailureTest(base.AppTest):
         self.assertEqual(len(self.published('atributos')), 1)
 
     def test_broken_detector_is_noticed_in_a_quiet_room(self):
-        # com o cômodo quieto, o detector só roda em alguns quadros: os outros não podem contar como análise boa
+        # com o ambiente quieto, o detector só roda em alguns quadros: os outros não podem contar como análise boa
         self.sala.engine.settings.quiet_interval = 2.5
         self.detector.faces = []
         self.play(20)

@@ -32,7 +32,7 @@ UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
 class SampleInfo:
     """None: não foi medido, ou a amostra é de antes da 1.3.33."""
 
-    room: str | None = None  # câmera (cômodo) que viu o rosto
+    room: str | None = None  # câmera (ambiente) que viu o rosto
     at: float | None = None  # quando
     how: str | None = None
     frames: int | None = None  # quadros da média (1: um quadro só)
@@ -104,7 +104,7 @@ def came_by(vector: np.ndarray, how: str) -> Sample:
 
 
 def merge_info(vectors: list) -> SampleInfo | None:
-    """Dados da média de vários quadros: o cômodo da maioria, a hora do último e o valor do meio das medidas."""
+    """Dados da média de vários quadros: o ambiente da maioria, a hora do último e o valor do meio das medidas."""
     infos = [i for i in map(info_of, vectors) if i is not None]
     if not infos:
         return None
@@ -135,7 +135,7 @@ def sides_count(samples: list) -> dict[str, int]:
 
 
 def rooms_text(samples: list) -> dict[str, int]:
-    """Quantas amostras vieram de cada cômodo, para o painel."""
+    """Quantas amostras vieram de cada ambiente, para o painel."""
     return dict(Counter((i.room if (i := info_of(s)) else None) or UNKNOWN_ROOM for s in samples).most_common())
 
 
@@ -149,7 +149,7 @@ def sample_rows(normal: list, night: list) -> list[dict]:
     found.sort(key=lambda f: f[0].at or 0.0, reverse=True)
     return [{
         'data': time.strftime('%d/%m %H:%M', time.localtime(i.at)) if i.at else None,
-        'comodo': i.room, 'entrada': i.how, 'luz': light, 'rosto_px': _whole(i.size), 'lateral': _whole(i.yaw),
+        'ambiente': i.room, 'entrada': i.how, 'luz': light, 'rosto_px': _whole(i.size), 'lateral': _whole(i.yaw),
         'vertical': _whole(i.pitch), 'brilho': _whole(i.bright),
         'qualidade': None if i.quality is None else round(i.quality, 2),
     } for i, light in found]

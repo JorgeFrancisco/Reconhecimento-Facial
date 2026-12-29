@@ -23,7 +23,7 @@ for _name in [n for n in dir(failure.AnalysisFailureTest) if n.startswith('test_
 
 
 class MainStreamTest(SilentTest):
-    """Dois streams: sem imagem do principal não dá para saber quem está no cômodo."""
+    """Dois streams: sem imagem do principal não dá para saber quem está no ambiente."""
 
     def setUp(self):
         super().setUp()
@@ -78,7 +78,7 @@ class MainStreamTest(SilentTest):
     def test_main_closed_to_save_is_not_a_failure(self):
         self.detector.faces = []
         self.play(room_module.DETAIL_IDLE + 60)
-        self.assertIsNone(self.sala.video)  # cômodo parado: o principal fechou de propósito
+        self.assertIsNone(self.sala.video)  # ambiente parado: o principal fechou de propósito
         self.assertEqual(self.last('estado'), 'Ninguém')
         self.client.publish.reset_mock()
         self.main_works = False  # alguém chega e o principal leva alguns segundos para abrir
@@ -89,7 +89,7 @@ class MainStreamTest(SilentTest):
 
 
 class ListTest(SilentTest):
-    """A lista com problema não pode segurar o estado do cômodo."""
+    """A lista com problema não pode segurar o estado do ambiente."""
 
     def test_state_goes_on_when_the_list_fails(self):
         self.panel.side_effect = RuntimeError('desenho')

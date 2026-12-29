@@ -1,15 +1,15 @@
 """Entidades do HA por MQTT discovery e os comandos que chegam delas.
 
-- Um dispositivo por cômodo ("Reconhecimento Facial - Sala"...), que pode ser posto na área do
-  cômodo: quem está lá, contagem até ficar vazio, passagens (histórico) e a lista de quem
+- Um dispositivo por ambiente ("Reconhecimento Facial - Sala"...), que pode ser posto na área do
+  ambiente: quem está lá, contagem até ficar vazio, passagens (histórico) e a lista de quem
   está lá (foto, nome e ID), com a malha facial ao lado quando o interruptor está ligado.
 - Com o interruptor "Marcar rostos no vídeo" ligado, a caixa de cada rosto que o detector achou
-  (em % da imagem) vai num sensor do cômodo, e o painel desenha os quadrados por cima do vídeo.
+  (em % da imagem) vai num sensor do ambiente, e o painel desenha os quadrados por cima do vídeo.
 - Um dispositivo comum ("Reconhecimento Facial - Cadastro e galeria"): cadastro de pessoa nova, galeria e troca de
   nomes, que valem para todas as câmeras.
 
 Os tópicos e os `unique_id` são os mesmos desde as primeiras versões: as entidades comuns
-usam o nome do primeiro cômodo, como quando havia uma câmera só. Trocá-los recriaria as
+usam o nome do primeiro ambiente, como quando havia uma câmera só. Trocá-los recriaria as
 entidades no HA e quebraria automações e painéis. Os nomes exibidos ficam em pt-BR.
 """
 
@@ -47,10 +47,10 @@ GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa s
 PREFIX = 'reconhecimento_facial'
 MODEL = {'manufacturer': 'uniface', 'model': 'RetinaFace + ArcFace'}
 SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadastro e galeria', **MODEL}
-# Sufixos dos unique_ids (reconhecimento_facial_<slug><sufixo>): os de cada cômodo e os das entidades
-# comuns, que usam o slug do primeiro cômodo. Dois cômodos não podem gerar o mesmo unique_id (ex.:
+# Sufixos dos unique_ids (reconhecimento_facial_<slug><sufixo>): os de cada ambiente e os das entidades
+# comuns, que usam o slug do primeiro ambiente. Dois ambientes não podem gerar o mesmo unique_id (ex.:
 # "Sala 1" e "Sala-1" dão o mesmo slug; "Sala Luz" + "" = "Sala" + "_luz"). `_malha_imagem` é de uma
-# entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro cômodo.
+# entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro ambiente.
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
     '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora',
@@ -68,19 +68,19 @@ SHARED_SUFFIXES = (
 
 
 def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
-    """Cômodos cujas entidades não colidem com as de um cômodo anterior (na ordem das opções).
+    """Ambientes cujas entidades não colidem com as de um ambiente anterior (na ordem das opções).
 
-    Recusa, com o motivo no log, o cômodo de nome sem letras ou números latinos (slug vazio) e o
+    Recusa, com o motivo no log, o ambiente de nome sem letras ou números latinos (slug vazio) e o
     que geraria um unique_id já usado: mesmo slug ("Sala 1" e "Sala-1", "Escritório" e
-    "Escritorio") ou slug igual ao de outro cômodo com um sufixo ("Sala Luz" e a "Luz na Sala").
-    O primeiro cômodo aceito é o dono das entidades comuns.
+    "Escritorio") ou slug igual ao de outro ambiente com um sufixo ("Sala Luz" e a "Luz na Sala").
+    O primeiro ambiente aceito é o dono das entidades comuns.
     """
     accepted: list[CameraConfig] = []
     owner: dict[str, str] = {}  # unique_id -> quem já usa
     for camera in cameras:
         slug = camera.slug
         if not slug.strip('_'):
-            log(f'Cômodo "{camera.room}" ignorado: o nome precisa ter letras ou números sem acento '
+            log(f'Ambiente "{camera.room}" ignorado: o nome precisa ter letras ou números sem acento '
                 '(viram o identificador das entidades no HA)')
             continue
         uids = {f'{slug}{suffix}': f'"{camera.room}"' for suffix in ROOM_SUFFIXES}
@@ -88,7 +88,7 @@ def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
             uids |= {f'{slug}{suffix}': 'as entidades comuns' for suffix in SHARED_SUFFIXES}
         clash = next((uid for uid in uids if uid in owner), None)
         if clash is not None:
-            log(f'Cômodo "{camera.room}" ignorado: as entidades dele no HA teriam o mesmo identificador '
+            log(f'Ambiente "{camera.room}" ignorado: as entidades dele no HA teriam o mesmo identificador '
                 f'(reconhecimento_facial_{clash}) que as de {owner[clash]}. Dê um nome bem diferente')
             continue
         owner |= uids
@@ -127,7 +127,7 @@ def photo_seconds(value, fallback: float = photo_swap.DURATION) -> float:
 
 
 class Room:
-    """Entidades de um cômodo."""
+    """Entidades de um ambiente."""
 
     # interruptores guardados em /data: comando -> (atributo, nome no log)
     SAVED = {'ligado': ('enabled', 'Reconhecimento'), 'foto': ('photo_on', 'Foto do cadastro'),
@@ -142,11 +142,11 @@ class Room:
             'via_device': PREFIX, **MODEL,
         }
         self.mesh_on = False  # interruptor "Malha facial" (começa desligado): malha na lista
-        self.enabled = True  # interruptor "Reconhecimento" do cômodo (o Publisher carrega o salvo)
+        self.enabled = True  # interruptor "Reconhecimento" do ambiente (o Publisher carrega o salvo)
         self.photo_on = True  # interruptor "Foto do cadastro": foto na lista (o Publisher carrega o salvo)
         self.confirm_on = True  # interruptor "Confirmar pessoas" (o Publisher carrega o salvo)
         self.angle_on = False  # interruptor "Medir ângulo do rosto" (começa desligado; o Publisher carrega o salvo)
-        self.photos_pending = True  # republica a lista de quem está no cômodo
+        self.photos_pending = True  # republica a lista de quem está no ambiente
         # interruptor "Marcar rostos no vídeo" (começa desligado, como a malha): publica as caixas dos rostos
         self.marks_on = False
         self._last_marks: str | None = None
@@ -171,7 +171,7 @@ class Room:
         announce(cli, 'switch', s, '_ligado', self.device, f'switch.reconhecimento_{s}', {
             'name': f'Reconhecimento {c.of_room}', 'command_topic': f'{b}/ligado/set',
             # com o geral desligado continua disponível e guarda o estado (ao religar o geral, o
-            # cômodo volta como estava); o painel mostra o botão desabilitado ("indisponível" no HA
+            # ambiente volta como estava); o painel mostra o botão desabilitado ("indisponível" no HA
             # parece erro da integração)
             'state_topic': f'{b}/ligado/estado', 'icon': 'mdi:cctv',
         })
@@ -299,7 +299,7 @@ class Room:
         (cli or self.link.cli).publish(f'{self.base}/rostos', payload, retain=False)
 
     def light(self, mode: str) -> None:
-        """Luz do cômodo (Luz normal, Pouca luz, Infravermelho ou Desligado); só publica quando muda."""
+        """Luz do ambiente (Luz normal, Pouca luz, Infravermelho ou Desligado); só publica quando muda."""
         if mode != self._last_light:
             self._last_light = mode
             self.link.cli.publish(f'{self.base}/luz', mode, retain=True)
@@ -313,7 +313,7 @@ class Room:
             self.link.cli.publish(f'{self.base}/angulo/agora', text, retain=True)
 
     def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
-        """Pessoa confirmada no cômodo e a confiança (a menor, se houver mais de uma); só publica quando muda."""
+        """Pessoa confirmada no ambiente e a confiança (a menor, se houver mais de uma); só publica quando muda."""
         payload = json.dumps({
             'texto': text, 'confianca': min((p['confianca'] for p in people), default=None), 'pessoas': people,
             'ultima': last,
@@ -327,13 +327,13 @@ class Room:
         self.link.cli.publish(f'{self.base}/passagem', json.dumps(passage, ensure_ascii=False), retain=True)
 
     def countdown(self, text: str) -> None:
-        """Tempo (mm:ss) até o cômodo ficar vazio; só publica quando muda."""
+        """Tempo (mm:ss) até o ambiente ficar vazio; só publica quando muda."""
         if text != self._last_countdown:
             self._last_countdown = text
             self.link.cli.publish(f'{self.base}/contagem', text, retain=True)
 
     def photos(self, jpeg: bytes) -> None:
-        # lista de quem está no cômodo (com a malha, se ligada), só para a tela: não retida nem gravada
+        # lista de quem está no ambiente (com a malha, se ligada), só para a tela: não retida nem gravada
         self.link.send_image(f'{self.base}/fotos', jpeg)
 
 
@@ -341,14 +341,14 @@ class Publisher:
     def __init__(self, cameras: list[CameraConfig]) -> None:
         service = mqtt_service()
         self.rooms = [Room(self, c) for c in cameras]
-        # interruptor geral (desligado, nenhuma câmera é processada) e os de cada cômodo, salvos em /data
+        # interruptor geral (desligado, nenhuma câmera é processada) e os de cada ambiente, salvos em /data
         self.all_on, rooms_off, photos_off, confirm_off, angle_on = storage.load_switches()
         for room in self.rooms:
             room.enabled = room.slug not in rooms_off
             room.photo_on = room.slug not in photos_off
             room.confirm_on = room.slug not in confirm_off
             room.angle_on = room.slug in angle_on
-        self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro cômodo (compatibilidade)
+        self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro ambiente (compatibilidade)
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
         self.gallery_pending = True  # republica a lista e a imagem da galeria
@@ -431,7 +431,7 @@ class Publisher:
                               {r.slug for r in self.rooms if r.angle_on})
 
     def room_active(self, room: Room) -> bool:
-        """O cômodo é processado: interruptor geral e o do cômodo ligados."""
+        """O ambiente é processado: interruptor geral e o do ambiente ligados."""
         return self.all_on and room.enabled
 
     def _on_connect(self, cli, _userdata=None, _flags=None, reason=None, _properties=None):
@@ -442,7 +442,7 @@ class Publisher:
         b = self.base
         for room in self.rooms:
             room.announce(cli)
-        # sufixo diferente do interruptor do cômodo: as entidades comuns usam o slug do primeiro cômodo
+        # sufixo diferente do interruptor do ambiente: as entidades comuns usam o slug do primeiro ambiente
         self._shared(cli, 'switch', '_geral_ligado', {
             'name': 'Reconhecimento facial (todas as câmeras)', 'command_topic': f'{b}/geral/set',
             'state_topic': f'{b}/geral/estado', 'icon': 'mdi:face-recognition',
@@ -612,7 +612,7 @@ class Publisher:
             'icon': 'mdi:delete-outline',
         }, 'button.reconhecimento_facial_apagar_video_do_juntar_amostras')
         self._shared(cli, 'select', '_juntar_camera', {
-            # só a câmera escolhida conta: outra pessoa sozinha em outro cômodo não entra no cadastro
+            # só a câmera escolhida conta: outra pessoa sozinha em outro ambiente não entra no cadastro
             'name': 'Câmera do Juntar amostras', 'command_topic': f'{b}/editar/juntar/camera/set',
             'state_topic': f'{b}/editar/juntar/camera', 'options': [r.camera.room for r in self.rooms],
             'icon': 'mdi:cctv',
@@ -785,7 +785,7 @@ class Publisher:
         self._choose_seconds(cli, seconds, 'guided_seconds', 'guided_seconds', 'Juntar amostras', 'juntar')
 
     def _choose_room(self, cli, room: str, attr: str, pref: str, label: str, topic: str) -> None:
-        """Câmera do Trocar foto ou do Juntar amostras: guarda a escolha (só um cômodo que existe)."""
+        """Câmera do Trocar foto ou do Juntar amostras: guarda a escolha (só um ambiente que existe)."""
         if room in [r.camera.room for r in self.rooms] and room != getattr(self, attr):
             setattr(self, attr, room)
             storage.save_prefs({**storage.load_prefs(), pref: room})

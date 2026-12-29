@@ -1,4 +1,4 @@
-"""Ritmo da detecção de rostos de uma câmera: rápido com movimento, devagar com o cômodo parado."""
+"""Ritmo da detecção de rostos de uma câmera: rápido com movimento, devagar com o ambiente parado."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class DetectionPace:
         return detect
 
     def _interval(self, now: float, occupied: bool, everyone_known: bool) -> float:
-        """Ritmo adaptativo: com o cômodo vazio, detecta só a cada `idle_interval` s; com todos na
+        """Ritmo adaptativo: com o ambiente vazio, detecta só a cada `idle_interval` s; com todos na
         imagem já reconhecidos e nada se mexendo, a cada `steady_interval` s."""
         self.saving = False
         if self.active(now) or occupied:
