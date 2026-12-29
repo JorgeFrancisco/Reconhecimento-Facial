@@ -12,6 +12,7 @@ from facerec.false_faces import HIT_WORTH, MAX_MISSES, OBJECT_AFTER, SPOT_MEMORY
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.guided import CROWD
 from facerec.hub import Hub
+from facerec.pace import ACTIVE_AFTER_TRIGGER
 
 from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
@@ -100,6 +101,43 @@ class GuidedWithAnObjectTest(unittest.TestCase):
                 capture = self.capture()
                 self.run_frames(4, second, found=False)
                 self.assertEqual((len(capture.samples), capture.refused[CROWD]), (4, 0))
+
+    def quiet_with(self, frames, *faces, found=False, detail=IMAGE):
+        with mock.patch('facerec.engine.refine_face', lambda _d, face, _r: face if found else None):
+            for _ in range(frames):
+                self.now += 0.25
+                self.detector.faces = list(faces)
+                self.engine.process(IMAGE, self.now, detail=detail, detail_size=IMAGE.shape[:2])
+
+    def calm_object(self):
+        thing = FakeFace(100, 400, 140)
+        self.quiet_with(OBJECT_AFTER, thing)
+        self.assertTrue(self.engine.pace.active(self.now))
+        self.quiet_with(int(ACTIVE_AFTER_TRIGGER * 4) + 4, thing)
+        self.assertFalse(self.engine.pace.active(self.now))
+        return thing
+
+    def test_object_stops_speeding_up_the_search_even_when_seen_as_weak(self):
+        self.calm_object()
+        self.quiet_with(8, FakeFace(100, 400, 140, confidence=0.65))
+        self.assertFalse(self.engine.pace.active(self.now))
+
+    def test_object_stays_known_while_the_main_stream_is_closed(self):
+        thing = self.calm_object()
+        self.quiet_with(int(SPOT_MEMORY * 4) + 40, thing, detail=None)
+        self.assertFalse(self.engine.pace.active(self.now))
+
+    def test_a_face_elsewhere_speeds_up_at_once(self):
+        thing = self.calm_object()
+        self.engine.pace.last_detection = 0.0
+        self.quiet_with(1, thing, FakeFace(1000, 400, 140, confidence=0.65))
+        self.assertTrue(self.engine.pace.active(self.now))
+
+    def test_a_face_found_in_the_place_of_the_object_speeds_up_at_once(self):
+        thing = self.calm_object()
+        self.engine.pace.last_detection = 0.0
+        self.quiet_with(1, thing, found=True)
+        self.assertTrue(self.engine.pace.active(self.now))
 
     def test_a_real_second_person_still_blocks_the_capture(self):
         self.run_frames(OBJECT_AFTER, FakeFace(100, 400, 140), found=True)

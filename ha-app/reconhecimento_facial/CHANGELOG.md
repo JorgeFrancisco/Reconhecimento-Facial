@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.56
+
+- Um objeto parado confundido com um rosto não mantém mais a busca por rostos acelerada com o ambiente vazio. A proteção do "rosto
+  ignorado" não o pegava, porque só contava os quadros em que o stream principal também achava um rosto.
+- Movimento, ou um rosto em outro lugar, continua acelerando na hora. Se o principal achar um rosto no lugar do objeto, também.
+- O log mostra quando um objeto é identificado (tamanho e posição).
+
 ## 1.3.55
 
 - **Juntar amostras** não recusa mais os rostos bons quando um objeto parado (ex.: um enfeite) é confundido com um rosto. Antes, ele

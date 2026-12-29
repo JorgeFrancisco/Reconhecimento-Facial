@@ -260,20 +260,23 @@ class Engine:
         for track in self.tracker.begin_frame(now):
             self._finish_passage(track)
         source = _Source(frame, detail, dual, detail_synced, exposure_stable, self._people(faces, now))
-        views, marks, ignored = [], [], 0
+        views, marks, ignored, awake = [], [], 0, False
         for face in faces:
+            thing = self.false_faces.is_object(box_of(face), now)
             if face.confidence < MIN_DETECTION_CONFIDENCE or face_side(face) < MIN_FACE_SIDE:
+                awake = awake or not thing
                 continue
             view, mark = self._look_at(face, source, now)
             if mark is None:
                 ignored += 1
                 continue
+            awake = awake or not thing or view is not None  # no lugar de um objeto, só um rosto achado no principal
             marks.append(mark)
             if view is not None:
                 views.append(view)
         self.stats['ignored'] += ignored
-        if len(faces) > ignored:
-            self.pace.speed_up(now)  # qualquer rosto, mesmo fraco, menos os ignorados
+        if awake:
+            self.pace.speed_up(now)  # qualquer rosto, mesmo fraco, menos os ignorados e os objetos
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
@@ -353,7 +356,10 @@ class Engine:
         self.stats['refine_miss'] += 1  # a pessoa mexeu entre as duas imagens: tenta no próximo quadro
         if source.synced:
             self.detail_watch.missed(face.confidence, now)
-            self.false_faces.missed(box_of(face), now)
+            if self.false_faces.missed(box_of(face), now):
+                x1, y1, x2, _y2 = (int(v) for v in box_of(face))
+                log(f'[{self.camera.room}] Objeto confundido com rosto ({x2 - x1} px em {x1},{y1}): não conta como '
+                    'pessoa nem acelera a busca')
         return None
 
     def _clock_went_back(self, now: float) -> None:
