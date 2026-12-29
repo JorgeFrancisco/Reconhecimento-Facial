@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from facerec.gallery import GalleryStore, NewerGalleryError
+from facerec.gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT, GalleryStore, Identity, NewerGalleryError
 from facerec.gallery.store import SCHEMA_VERSION
 
 ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [{'v': [1.0, 0.0]}], 'recognitions': 3, 'created_at': 1.0,
-        'photo_score': 200.0, 'photo_score_version': 5}
+        'photo_score': 200.0, 'photo_score_version': 6}
 
 
 class StoreTest(unittest.TestCase):
@@ -67,11 +67,17 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding='utf-8'), content)
         self.assertEqual(self.files(), ['gallery.json'])
 
+    def test_photo_scored_before_the_gaze_gives_way_to_an_acceptable_one(self):
+        old = Identity.from_dict({**ITEM, 'photo_score': 368.0, 'photo_score_version': 5}).photo_score
+        self.assertLess(old, MIN_PHOTO_SCORE)
+        self.assertGreater(130.0, old * PHOTO_IMPROVEMENT)
+        self.assertEqual(Identity.from_dict(ITEM).photo_score, 200.0)
+
     def test_v2_with_old_name_is_converted(self):
         legacy = self.dir / 'galeria.json'
         legacy.write_text(json.dumps({'versao': 2, 'itens': [
             {'id': 'FACE-AAAA0001', 'nome': 'Ana', 'prototipos': [[1.0, 0.0]], 'count': 3, 'created_at': 1.0,
-             'foto_nota': 200.0, 'nota_v': 5},
+             'foto_nota': 200.0, 'nota_v': 6},
         ]}), encoding='utf-8')
         items, dirty = GalleryStore(self.path, legacy_path=legacy).load()
         self.assertEqual(items, [ITEM])

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.62
+
+- A foto do cadastro agora considera o **olhar**: quem está com a cabeça reta, mas olhando para baixo (para o monitor, por exemplo),
+  fica com nota ruim. Antes, essa foto passava por boa e impedia a troca por uma melhor. Vale para a foto do cadastro, para a que o
+  App troca sozinho e para **Trocar foto do ID**. As amostras e o reconhecimento não mudam.
+- As notas das fotos guardadas antes desta versão caem, para que uma foto aceitável nova tome o lugar delas. As fotos atuais
+  continuam aparecendo até isso acontecer.
+
 ## 1.3.61
 
 - Quem anda pelo ambiente não é mais tratado como o "rosto ignorado" (um bicho deitado, por exemplo) só por passar perto do lugar dele.

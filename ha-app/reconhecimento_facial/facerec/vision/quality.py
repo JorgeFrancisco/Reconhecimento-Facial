@@ -14,7 +14,7 @@ from ..log import error_text, log
 from ..render import TILE, square_crop, to_jpeg
 
 if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na primeira vez
-    from uniface import EDifFIQA, FaceAttribNet, FairFace, HeadPose
+    from uniface import EDifFIQA, FaceAttribNet, FairFace, FaceMesh, HeadPose
     from uniface.spoofing import MiniFASNet
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
@@ -24,6 +24,13 @@ MIN_SURROUNDINGS = 1.8  # imagem / rosto: com menos que isso, a borda do celular
 LIVE_RETRY = 600.0  # s até tentar carregar a prova de vida de novo, se falhou (ex.: sem internet para baixar)
 # métodos do QualityModels que rodam modelos (podem rodar em várias câmeras ao mesmo tempo, ver together.py)
 MODEL_METHODS = ('angles', 'live', 'is_child', 'covered', 'photo_score', 'face_quality', 'learn_check')
+# cada olho nos 478 pontos da malha: os dois cantos e o centro da íris
+EYES = ((33, 133, 468), (362, 263, 473))
+# altura da íris em relação à linha dos cantos, em larguras do olho (positivo = abaixo). Medido em 2.500 rostos
+# de frente (29/12/2026): 95% dos que olham para a câmera ficam abaixo de -0,028; dos que olham para
+# baixo (20 graus ou mais), 2 em cada 3 passam de -0,036. Os outros não dá para separar por aqui
+IRIS_AHEAD, IRIS_DOWN = -0.035, -0.005
+LOOKING_DOWN = 0.1  # peso da foto de quem olha para baixo: quase descarta, como piscando
 COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta como coberto (máscara, mão na boca)
 
 
@@ -114,6 +121,27 @@ def gaze_factor(head_pose, frame: np.ndarray, face) -> tuple[float, float, float
     return factor, pose.pitch, pose.yaw
 
 
+def iris_height(points: np.ndarray) -> float:
+    """Altura média das íris em relação à linha dos cantos dos olhos (positivo = abaixo dela).
+
+    A linha acompanha a cabeça inclinada para o ombro. Mede o olhar, que o ângulo da cabeça não vê:
+    quem lê na tela embaixo da câmera fica com a cabeça reta e os olhos para baixo.
+    """
+    heights = []
+    for start, end, iris in EYES:
+        a, b, center = points[start][:2], points[end][:2], points[iris][:2]
+        dx, dy = float(b[0] - a[0]), float(b[1] - a[1])
+        width = max(float(np.hypot(dx, dy)), 1e-6)
+        x, y = float(center[0] - (a[0] + b[0]) / 2), float(center[1] - (a[1] + b[1]) / 2)
+        heights.append((y * dx - x * dy) / width**2)
+    return sum(heights) / len(heights)
+
+
+def looking_factor(height: float) -> float:
+    """Peso do olhar na nota da foto: 1 olhando para a câmera, caindo até LOOKING_DOWN olhando para baixo."""
+    return float(np.interp(height, (IRIS_AHEAD, IRIS_DOWN), (1.0, LOOKING_DOWN)))
+
+
 def quality_factor(q: float) -> float:
     """Peso da qualidade (eDifFIQA) na nota da foto: sobe de 0,4 até 1 em 0,75 ou mais.
 
@@ -134,12 +162,13 @@ def face_crop_jpeg(frame: np.ndarray, face) -> bytes:
 
 
 class QualityModels:
-    """HeadPose, eDifFIQA e FaceAttribNet, carregados só na primeira vez que forem necessários."""
+    """HeadPose, eDifFIQA, FaceAttribNet e FaceMesh, carregados só na primeira vez que forem necessários."""
 
     def __init__(self) -> None:
         self._head_pose: HeadPose | None = None
         self._quality: EDifFIQA | None = None
         self._attributes: FaceAttribNet | None = None
+        self._mesh: FaceMesh | None = None
         self._spoofer: MiniFASNet | None = None
         self._spoofer_loading: threading.Thread | None = None
         self._spoofer_retry_at = 0.0
@@ -173,6 +202,15 @@ class QualityModels:
 
                 self._attributes = FaceAttribNet()  # olhos abertos, óculos escuros, máscara
             return self._attributes
+
+    @property
+    def mesh(self):
+        with self._loading:
+            if self._mesh is None:
+                from ..models import load_mesher
+
+                self._mesh = load_mesher()[0]  # posição das íris
+            return self._mesh
 
     def angles(self, frame: np.ndarray, face) -> tuple[float, float]:
         """Ângulo da cabeça em relação à câmera, em graus: (vertical, lateral)."""
@@ -218,8 +256,8 @@ class QualityModels:
         return float(self.attributes.predict(frame, face).mask)
 
     def photo_score(self, frame: np.ndarray, face, current: float) -> tuple[float, str]:
-        """Nota final = nota da imagem x olhando para a câmera x qualidade (eDifFIQA) x olhos abertos
-        x rosto descoberto.
+        """Nota final = nota da imagem x cabeça para a câmera x qualidade (eDifFIQA) x olhos abertos
+        x rosto descoberto x olhar (quem olha para baixo quase zera a nota).
 
         Os modelos extras só rodam enquanto a foto ainda pode vencer a atual (custo quase zero).
         """
@@ -243,7 +281,11 @@ class QualityModels:
             score *= 0.2
         if state.mask >= COVERED:
             score *= 0.1  # mão ou máscara na frente do rosto: quase descarta, como piscando
-        return float(score), f'{pose_txt}, qualidade {q:.2f}, olhos abertos {eyes:.0%}, coberto {state.mask:.0%}'
+        text = f'{pose_txt}, qualidade {q:.2f}, olhos abertos {eyes:.0%}, coberto {state.mask:.0%}'
+        if score <= limit:
+            return float(score), text
+        looking = looking_factor(iris_height(self.mesh.get_landmarks(frame, face.bbox)))
+        return float(score * looking), f'{text}, olhar {looking:.0%}'
 
     def face_quality(self, frame: np.ndarray, face) -> float:
         """Nota de qualidade do rosto (eDifFIQA, ~15 ms): luz, foco e ângulo juntos."""

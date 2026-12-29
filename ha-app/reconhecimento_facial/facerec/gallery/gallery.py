@@ -39,8 +39,9 @@ NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não tr
 RENEW_MIN_QUALITY = 0.10  # nota mínima da amostra nova para tomar o lugar de uma quase igual
 VARIED_PER_CAPTURE = 15  # de um cadastro ou Juntar amostras, entram no máximo tantas variadas de cada ângulo
 SAVE_INTERVAL = 60.0  # s entre gravações automáticas (aprendizado)
-PHOTO_SCORE_VERSION = 5  # versão da fórmula da nota da foto
-OLD_PHOTO_SCORE_WEIGHT: dict[int | None, float] = {5: 1.0, 4: 0.6, 3: 0.35}  # notas de fórmulas antigas valem menos
+PHOTO_SCORE_VERSION = 6  # versão da fórmula da nota da foto
+# notas de fórmulas antigas valem menos (até a 5, quem olhava para baixo podia ter nota alta)
+OLD_PHOTO_SCORE_WEIGHT: dict[int | None, float] = {6: 1.0, 5: 0.3, 4: 0.2, 3: 0.1}
 WEAK_PROTOTYPES = 3  # cadastro com menos amostras que isso é fraco (completa pela pessoa nova)
 MIN_PHOTO_SCORE = 120.0  # foto aceitável: mínimo para guardar e para cadastrar (0 a 1000)
 PHOTO_IMPROVEMENT = 1.15  # só troca a foto se a nova for 15% melhor

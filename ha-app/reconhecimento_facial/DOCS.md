@@ -218,7 +218,9 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
   tem prioridade).
 - Se o nome digitado já existir, as amostras são somadas a essa pessoa.
 - Foto **aceitável** é nota 120 ou mais, **boa** 400 ou mais; abaixo disso é ruim. A foto é
-  trocada sozinha quando aparece uma melhor.
+  trocada sozinha quando aparece uma melhor (nota pelo menos 15% maior). A nota conta nitidez, luz,
+  cabeça de frente, olhos abertos e o olhar: quem olha para baixo, como para um monitor, fica com nota
+  ruim. Ela só serve para mostrar quem é; o reconhecimento usa as amostras, não a foto.
 - Se ninguém der nome até o fim da oferta, a pessoa fica guardada como **Visitante**
   (amostras com qualidade, pelo menos 16, e a melhor foto, mesmo ruim). Quando ela voltar, a
   oferta reaparece para dar o nome; dá também para dar o nome depois, **sem ela presente**,

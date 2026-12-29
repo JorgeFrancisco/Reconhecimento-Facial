@@ -26,7 +26,7 @@ from facerec.vision import camera as camera_module
 from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
 ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [[1.0, 0.0]], 'recognitions': 3, 'created_at': 1.0,
-        'photo_score': 200.0, 'photo_score_version': 5}
+        'photo_score': 200.0, 'photo_score_version': 6}
 
 
 def wait_for(condition, seconds: float) -> bool:

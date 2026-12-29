@@ -84,6 +84,15 @@ class ModelsTest(PatchedTest):
         self.assertTrue(callable(draw))
 
 
+def eye_points(iris: float, angle: float = 0.0) -> np.ndarray:
+    """Pontos da malha com a íris nessa altura (em larguras do olho) e a cabeça girada nesse ângulo."""
+    points = np.zeros((478, 2))
+    for (start, end, center), (a, b) in zip(quality.EYES, ((100, 140), (200, 240)), strict=True):
+        points[start], points[end], points[center] = (a, 100), (b, 100), ((a + b) / 2, 100 + 40 * iris)
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+    return points @ np.array([[c, s], [-s, c]])
+
+
 class QualityTest(PatchedTest):
     def setUp(self):
         super().setUp()
@@ -97,6 +106,9 @@ class QualityTest(PatchedTest):
         self.head.return_value.estimate.return_value = self.pose
         mock.patch('uniface.EDifFIQA').start().return_value.predict.return_value = self.score
         mock.patch('uniface.FaceAttribNet').start().return_value.predict.return_value = self.state
+        self.points = eye_points(-0.06)
+        self.mesh = mock.patch('uniface.FaceMesh').start()
+        self.mesh.return_value.get_landmarks.side_effect = lambda *_: self.points
         self.models = quality.QualityModels()
 
     def photo(self, current=0.0):
@@ -146,6 +158,22 @@ class QualityTest(PatchedTest):
                 self.assertLess(self.photo(), good / 3)
         self.assertEqual(quality.gaze_factor(None, self.good, FakeFace(5000, 5000)), (0.0, 0.0, 0.0))
 
+    def test_looking_down_with_the_head_straight_ruins_the_photo(self):
+        good = self.photo()
+        self.assertGreater(good, quality.GOOD_PHOTO_SCORE)
+        self.points = eye_points(0.02)
+        score, text = self.models.photo_score(self.good, self.face, 0.0)
+        self.assertAlmostEqual(score, good * quality.LOOKING_DOWN, places=3)
+        self.assertLess(score, quality.MIN_PHOTO_SCORE)
+        self.assertIn('olhar 10%', text)
+
+    def test_iris_height_follows_the_head_tilt_in_both_eyes(self):
+        for iris in (-0.06, 0.0, 0.05):
+            for angle in (-40, 0, 40):
+                self.assertAlmostEqual(quality.iris_height(eye_points(iris, angle)), iris, places=6)
+        self.assertEqual([quality.looking_factor(h) for h in (-0.2, quality.IRIS_AHEAD, quality.IRIS_DOWN, 0.3)],
+                         [1.0, 1.0, quality.LOOKING_DOWN, quality.LOOKING_DOWN])
+
     def test_extra_models_stop_when_the_photo_cannot_win(self):
         good = self.photo()
         self.head.return_value.estimate.reset_mock()
@@ -156,6 +184,10 @@ class QualityTest(PatchedTest):
         self.pose.yaw, self.score.score = 0.0, 0.3
         self.assertNotIn('olhos', self.models.photo_score(self.good, self.face, good / 2)[1])
         self.head.assert_called_once()  # carregado uma vez só
+        self.score.score, self.state.left_eye_open = 0.8, 0.1
+        self.mesh.reset_mock()
+        self.assertNotIn('olhar', self.models.photo_score(self.good, self.face, good / 2)[1])
+        self.mesh.return_value.get_landmarks.assert_not_called()
 
     def test_only_good_faces_are_learned(self):
         self.assertEqual(self.models.learn_check(self.good, self.face), (True, ''))
