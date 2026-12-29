@@ -609,6 +609,7 @@ class Engine:
             return
         if p.frames < MIN_FRAMES:
             return
+        self.enrollment.remember(track, self.presence, self.night)
         if self.enrollment.belongs_to_candidate(track) and not track.name:
             p.new_person = self.enrollment.offer_note()
         identity = self._identity_by_name(track.name) if track.name else None
@@ -628,7 +629,8 @@ class Engine:
                              infrared=bool(self.room_light.infrared))
         p = track.passage
         if p.frames == 0:
-            track.from_nowhere = not self.presence and self.presence.unidentified_at is None and self.pace.calm(now)
+            track.in_calm = self.pace.calm(now)
+            track.from_nowhere = track.in_calm and not self.presence and self.presence.unidentified_at is None
         p.add(face_side(face), reliable, m.scores)
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
         p.outcomes[view.outcome] += 1

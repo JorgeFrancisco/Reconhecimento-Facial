@@ -16,6 +16,8 @@ em qualquer ambiente, e o ambiente onde ela está é o que mostra "Desconhecido"
   suficientes para cadastrar (MIN_SAMPLES_ENROLL); antes disso junta amostras em silêncio.
 - A oferta aparece mesmo sem foto aceitável: com foto ruim, o status pede para conferir quem é
   antes de cadastrar (a foto é trocada sozinha quando aparecer uma melhor).
+- Quem não para na frente da câmera é visto em pedaços, cada um com poucas imagens boas: passagens parecidas entre si, no
+  mesmo ambiente e em poucos minutos, somam para a oferta (Enrollment.remember).
 - Só entram no cadastro as amostras com qualidade mínima (a mesma do aprendizado) e parecidas
   entre si: amostra de rosto pequeno ou escuro tem ruído e deixaria o cadastro "genérico",
   atraindo quadros ruins de outras pessoas. Com o nome de alguém já cadastrado, as amostras vão
@@ -52,8 +54,26 @@ SIM_KNOWN_CANCEL = 0.25  # pessoa nova parecida assim com alguém conhecido era 
 SIM_HINT = 0.3  # a partir disso o status diz com quem a pessoa nova se parece
 CANDIDATE_GONE = 3.0  # s sem ver a pessoa nova para quem aparece depois encerrar a oferta
 CANDIDATE_RECENT = 60.0  # s depois de vista em que o ambiente da pessoa nova segue no ritmo rápido
+PIECE_MEMORY = 300.0  # s que as imagens boas de uma passagem sem nome esperam a próxima
+PIECE_MIN = 2  # imagens boas de cada passagem para comparar (a média de menos que isso tem ruído)
+MAX_PIECES = 12
+# Medido em 203 pessoas do acervo, com imagens limpas e imitando câmera ruim, 2 a 5 imagens por passagem: com 3 ou mais, 85% a
+# 100% das passagens da mesma pessoa passam disto, contra no máximo 0,13% das de pessoas diferentes
+SIM_SAME_PIECE = 0.45
 NOTICE_HOLD = 60.0  # s que a mensagem de um cadastro recusado fica no status
 READY = 'Pronto para cadastrar'
+
+
+@dataclass
+class Piece:
+    """Imagens com qualidade de uma passagem sem nome, à espera de outra da mesma pessoa."""
+    seen: float
+    presence: Presence
+    samples: list
+    qualities: list
+    night: bool
+    photo: bytes | None
+    photo_score: float
 
 
 @dataclass
@@ -106,6 +126,7 @@ class Enrollment:
         self.gallery = gallery
         self.min_quality = min_quality  # qualidade mínima (eDifFIQA) das amostras do cadastro
         self.candidate: Candidate | None = None
+        self.pieces: list[Piece] = []  # passagens curtas, só em memória
         self.status = READY  # texto do sensor "Cadastro de rosto"
         self.active = False  # sensor "Pessoa nova para cadastrar"
         self.photo_outbox: list[bytes | None] = []  # rosto da pessoa nova a exibir (None = nenhuma)
@@ -125,6 +146,7 @@ class Enrollment:
 
     def close(self, msg: str) -> None:
         self.candidate = None
+        self.pieces = []
         self.active = False
         self.photo_outbox.append(None)
         self.name_outbox.append(None)
@@ -142,6 +164,8 @@ class Enrollment:
     def shift_clock(self, seconds: float) -> None:
         """O relógio andou `seconds` (negativo: para trás): os prazos em andamento acompanham."""
         self.notice_until += seconds
+        for piece in self.pieces:
+            piece.seen += seconds
         if self.candidate is not None:
             self.candidate.seen += seconds
 
@@ -259,12 +283,67 @@ class Enrollment:
             log(f'{name} apareceu depois da pessoa nova: oferta de cadastro encerrada')
             self._finish(c)
 
+    def _of_quality(self, track: Track) -> tuple[list, list]:
+        kept = [(a, q) for a, q in zip(track.samples, track.sample_qualities) if q is not None and q >= self.min_quality]
+        return [a for a, _q in kept], [q for _a, q in kept]
+
+    def remember(self, track: Track, presence: Presence, night: bool = False) -> None:
+        """A passagem acabou sem nome e sem oferta: as imagens boas esperam a próxima passagem da mesma pessoa.
+
+        Foto ou tela já perdeu as amostras na prova de vida e não chega aqui. O que aparece com a imagem parada também
+        não conta: um enfeite confundido com rosto pisca sempre no mesmo lugar e somaria até abrir uma oferta.
+        """
+        samples, qualities = self._of_quality(track)
+        if track.name or track.ignored or track.in_calm or len(samples) < PIECE_MIN or self.belongs_to_candidate(track):
+            return
+        self.pieces = (self.pieces + [Piece(track.seen, presence, samples, qualities, night, track.photo,
+                                            track.photo_score)])[-MAX_PIECES:]
+
+    def _same_person(self, track: Track, now: float, presence: Presence) -> list[Piece]:
+        """Passagens recentes neste ambiente da mesma pessoa desta trilha. Quem lembra alguém cadastrado não soma:
+        costuma ser essa pessoa num quadro ruim, e só uma passagem longa abre a oferta."""
+        self.pieces = [p for p in self.pieces if now - p.seen < PIECE_MEMORY]
+        samples, _qualities = self._of_quality(track)
+        if len(samples) < PIECE_MIN or not self.pieces or track.in_calm:
+            return []
+        mean = _mean(samples)
+        if any(self.gallery.similarity(i, mean) >= SIM_KNOWN_CANCEL for i in self.gallery.identities):
+            return []
+        return [p for p in self.pieces if p.presence is presence and float(_mean(p.samples) @ mean) >= SIM_SAME_PIECE]
+
+    def _join_pieces(self, track: Track, now: float, presence: Presence) -> bool:
+        """Esta passagem ainda é curta, mas com as anteriores da mesma pessoa já dá para oferecer (ou completar)."""
+        same = self._same_person(track, now, presence)
+        c = self.candidate
+        samples, _qualities = self._of_quality(track)
+        if c is None or self.belongs_to_candidate(track):
+            joined = c is not None
+        else:
+            joined = (not track.in_calm and c.identity is None and c.presence is presence and len(samples) >= PIECE_MIN and bool(c.samples)
+                      and float(_mean(c.samples) @ _mean(samples)) >= SIM_SAME_PIECE)
+        if not joined and len(samples) + sum(len(p.samples) for p in same) < MIN_SAMPLES_ENROLL:
+            return False
+        if joined or not same:
+            return joined
+        if c is not None:
+            log('Outra pessoa nova apareceu: o cadastro passa para ela')
+            self._finish(c)
+        c = self.candidate = Candidate(track_id=track.id, seen=now, presence=presence)
+        for piece in same:
+            c.add(piece.samples, piece.qualities, piece.night)
+            if piece.photo and piece.photo_score > c.photo_score:
+                c.photo, c.photo_score = piece.photo, piece.photo_score
+        self.pieces = [p for p in self.pieces if not any(p is s for s in same)]
+        log(f'Pessoa nova vista em {len(same) + 1} passagens: {len(c.samples) + len(samples)} imagens boas somadas')
+        return True
+
     def collect(self, tracks: list[Track], now: float, presence: Presence, night: bool = False) -> None:
         """Só uma trilha com várias amostras desconhecidas abre (ou troca) a oferta."""
         for t in tracks:
-            if t.name or len(t.samples) < SAMPLES_FOR_OFFER or t.seen != now:
+            if t.name or not t.samples or t.seen != now:
                 continue
-            if now - t.created < AGE_FOR_OFFER:
+            long_enough = len(t.samples) >= SAMPLES_FOR_OFFER and now - t.created >= AGE_FOR_OFFER
+            if not long_enough and not self._join_pieces(t, now, presence):
                 continue
             c = self.candidate
             if c is not None and c.track_id != t.id:

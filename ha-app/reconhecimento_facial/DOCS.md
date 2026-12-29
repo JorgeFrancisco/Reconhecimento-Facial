@@ -146,6 +146,9 @@ acompanhado (não precisam ser seguidas: quadro ruim não conta, mas também nã
 o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto dela, o campo **Nome para
 cadastrar** e o botão **Cadastrar pessoa**.
 
+Quem passa sem parar também conta: imagens boas de passagens diferentes da mesma pessoa, no mesmo ambiente e em até
+5 minutos, são somadas. Só somam rostos bem parecidos entre si e que não lembrem ninguém já cadastrado.
+
 - **Foto ruim** (pessoa vista sempre de longe ou no escuro): a oferta aparece mesmo assim,
   com a melhor foto que houver e o aviso `foto ruim: confira quem é antes de cadastrar`. Se
   ela se parecer com alguém cadastrado, o status começa com `ATENÇÃO, parece Fulana`. A foto

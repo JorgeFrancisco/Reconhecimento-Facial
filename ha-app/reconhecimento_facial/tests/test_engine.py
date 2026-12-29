@@ -490,6 +490,60 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(enrollment.active)
         self.assertEqual(len(self.visitors()), 1)  # a pessoa nova ficou guardada como visitante
 
+    def glimpse(self, person, frames=4, wait=20.0):
+        """Passa pela câmera: poucas imagens boas, e sai de vista."""
+        for _ in range(frames):
+            self.step(FakeFace(100, 100), sample_of(person, 0.01))
+            self.hub.tick(now=self.now)
+        self.now += wait
+        self.detector.faces = []
+        self.engine.process(FRAME, self.now)
+        self.now += 1
+
+    def test_short_passages_of_the_same_stranger_add_up_to_an_offer(self):
+        duda = random_person()
+        self.glimpse(duda, 3)
+        self.glimpse(random_person(), 3)  # outra pessoa no meio não entra na conta
+        self.assertIsNone(self.hub.enrollment.candidate)
+        self.glimpse(duda, 5)
+        self.assertTrue(self.hub.enrollment.active)
+        self.assertEqual(len(self.hub.enrollment.candidate.samples), 8)
+        self.assertTrue(self.hub.enroll('Duda'), self.hub.enrollment.status)
+        self.assertGreater(float(self.gallery.similarity(self.gallery.by_name('Duda'), duda)), 0.9)
+
+    def test_different_strangers_never_add_up(self):
+        for _ in range(6):
+            self.glimpse(random_person(), 5)
+        self.assertIsNone(self.hub.enrollment.candidate)
+
+    def test_old_blurred_or_lookalike_passages_do_not_add_up(self):
+        duda = random_person()
+        self.glimpse(duda, 5, wait=301)  # faz tempo
+        self.glimpse(duda, 5, wait=301)
+        self.assertIsNone(self.hub.enrollment.candidate)
+        dark_ana = with_similarity(self.gallery.by_name('Ana').prototypes[0], 0.32)
+        self.glimpse(dark_ana, 5)  # lembra a Ana: deve ser ela num quadro ruim
+        self.glimpse(dark_ana, 5)
+        self.assertIsNone(self.hub.enrollment.candidate)
+        self.quality.face_q = 0.2  # sem qualidade
+        blurred = random_person()
+        self.glimpse(blurred, 5)
+        self.glimpse(blurred, 5)
+        self.assertIsNone(self.hub.enrollment.candidate)
+
+    def test_short_passage_completes_a_candidate_still_without_enough_quality(self):
+        duda = random_person()
+        self.quality.face_q = 0.2
+        self.stranger_offer(sample_of(duda, 0.01))
+        self.assertIsNotNone(self.hub.enrollment.candidate)
+        self.assertFalse(self.hub.enrollment.active)
+        self.quality.face_q = 0.5
+        self.now += 20
+        self.glimpse(duda, 4)
+        self.assertFalse(self.hub.enrollment.active)
+        self.glimpse(duda, 4)
+        self.assertTrue(self.hub.enrollment.active)
+
     def test_another_stranger_takes_over_and_keeps_the_first_as_visitor(self):
         self.stranger_offer(random_person())
         self.hub.enrollment.candidate.photo, self.hub.enrollment.candidate.photo_score = b'jpeg', 300.0
@@ -1652,6 +1706,7 @@ class CameraMotionTest(unittest.TestCase):
         searches, seen = self.blink(60)
         self.assertLessEqual(searches, 65)  # uma por segundo, no lugar de quatro
         self.assertEqual(seen, {'Ninguém'})
+        self.assertIsNone(self.hub.enrollment.candidate)  # nem soma as aparições até virar oferta
 
     def test_face_in_a_new_place_speeds_up_even_in_a_still_image(self):
         self.engine.set_camera_motion(False, self.now)

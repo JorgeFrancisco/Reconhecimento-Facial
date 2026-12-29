@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.67
+
+- **Cadastro de quem não para na frente da câmera:** as imagens boas de passagens diferentes da mesma pessoa, no mesmo ambiente e em
+  até 5 minutos, agora são somadas para abrir a oferta. Antes, cada passagem recomeçava do zero, e quem só passava nunca chegava às
+  8 imagens. Continuam valendo só imagens com qualidade e de rostos bem parecidos entre si.
+
 ## 1.3.66
 
 - A oferta de cadastro de uma pessoa nova **não encerra mais** porque alguém conhecido foi visto em **outro ambiente**. Antes, bastava
