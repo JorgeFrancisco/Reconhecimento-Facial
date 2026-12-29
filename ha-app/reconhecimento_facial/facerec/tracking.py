@@ -56,6 +56,7 @@ class Track:
     samples: list = field(default_factory=list)  # amostras de pessoa nova (desconhecida)
     sample_qualities: list = field(default_factory=list)  # qualidade (eDifFIQA) de cada amostra, na mesma ordem
     learned_at: float = 0.0
+    from_nowhere: bool = False  # apareceu com o ambiente vazio e a imagem parada: quase sempre um rosto falso
     photo: bytes | None = None  # melhor rosto da pessoa nova nesta trilha
     photo_score: float = 0.0
     passage: PassageLog = field(default_factory=PassageLog)  # o que aconteceu nesta trilha (histórico)

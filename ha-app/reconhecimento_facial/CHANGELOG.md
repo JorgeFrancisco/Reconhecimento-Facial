@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.65
+
+- **Menos processador com o ambiente parado:** um enfeite ou um canto escuro que o detector confunde com rosto de vez em quando não
+  mantém mais a busca acelerada. Com a imagem parada e o sensor de movimento da câmera desligado, um rosto que se repete no mesmo
+  lugar é procurado uma vez por segundo. Qualquer movimento, um rosto em outro lugar ou uma pessoa que fica na imagem voltam ao
+  ritmo rápido na hora. Juntar amostras e a confirmação de pessoas seguem no ritmo rápido.
+- Num ambiente vazio e sem movimento, um rosto visto só de relance não muda mais o ambiente para "Alguém não identificado".
+
 ## 1.3.64
 
 - A **foto numa tela ou num porta-retratos** não conta mais como pessoa no ambiente. Ela é reconhecida por não sair do lugar e nunca

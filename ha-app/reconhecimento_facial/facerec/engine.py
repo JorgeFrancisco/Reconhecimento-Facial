@@ -30,7 +30,7 @@ from .passages import (
     BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, Reading, angle_label, angle_text, light_text,
     readings_text, short_name, signed, summarize,
 )
-from .pace import DetectionPace
+from .pace import ACTIVE_AFTER_TRIGGER, DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
@@ -54,6 +54,7 @@ LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
 MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
 MIN_ENROLL_CONFIDENCE = 0.8
+SURE_FRAMES = 8  # leituras da mesma trilha para um rosto valer mesmo tendo aparecido com a imagem parada
 MAX_PASSAGES = 50  # passagens esperando a saída (MQTT) ler
 ANGLE_EVERY = 0.5  # s entre medidas do ângulo do mesmo rosto (só registro, para o log e o histórico)
 ANGLE_RETRY = 600.0  # s até medir o ângulo de novo depois de um erro (ex.: sem internet para baixar o modelo)
@@ -253,8 +254,7 @@ class Engine:
             detail_size = detail.shape[:2]
         moved, exposure_stable = self.motion.update(frame, now)
         self._measure_light(frame, now)
-        if moved:
-            self.pace.moved(now)  # alguém pode estar passando
+        self._pace_by_image(moved, now)
 
         occupied = bool(self.presence) or self.enrollment.candidate is not None
         detected = self.pace.due(now, occupied, self._everyone_known(now))
@@ -266,26 +266,39 @@ class Engine:
         for track in self.tracker.begin_frame(now):
             self._finish_passage(track)
         source = _Source(frame, detail, dual, detail_synced, exposure_stable, self._people(faces, now))
-        views, marks, ignored, awake = [], [], 0, False
+        views, marks, ignored = [], [], 0
         for face in faces:
             thing = self.false_faces.is_object(box_of(face), now)
             if face.confidence < MIN_DETECTION_CONFIDENCE or face_side(face) < MIN_FACE_SIDE:
-                awake = awake or not thing
+                if not thing:
+                    self._face_seen(face, now)
                 continue
             view, mark = self._look_at(face, source, now)
             if mark is None:
                 ignored += 1
                 continue
-            awake = awake or not thing or view is not None  # no lugar de um objeto, só um rosto achado no principal
+            if not thing or view is not None:  # no lugar de um objeto, só um rosto achado no principal
+                self._face_seen(face, now)  # qualquer rosto, mesmo fraco, menos os ignorados e os objetos
             marks.append(mark)
             if view is not None:
                 views.append(view)
         self.stats['ignored'] += ignored
-        if awake:
-            self.pace.speed_up(now)  # qualquer rosto, mesmo fraco, menos os ignorados e os objetos
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
+
+    def _pace_by_image(self, moved: bool, now: float) -> None:
+        self.pace.image_change(self.motion.motion, now)
+        if moved:
+            self.pace.moved(now)  # alguém pode estar passando
+        elif self._guided_here() or self.confirmer.running(now):
+            self.pace.hurry_until = now + ACTIVE_AFTER_TRIGGER  # Juntar amostras ou confirmação: toda imagem conta
+
+    def _face_seen(self, face, now: float) -> None:
+        """Acelera a busca, menos com um rosto que se repete no mesmo lugar de uma imagem parada (ver pace.py)."""
+        person = any(not t.ignored and now - t.seen < TRACK_VALIDITY and t.passage.frames >= SURE_FRAMES
+                     for t in self.tracker.tracks)
+        self.pace.face_seen(box_of(face), now, person)
 
     def _people(self, faces: list, now: float) -> list:
         """Os rostos que contam como pessoa: sem os fracos ou pequenos demais, os ignorados e os objetos."""
@@ -614,6 +627,8 @@ class Engine:
         self.confirmer.check(frame, face, track.embs[-1], track.id, now, reliable=reliable, synced=synced,
                              infrared=bool(self.room_light.infrared))
         p = track.passage
+        if p.frames == 0:
+            track.from_nowhere = not self.presence and self.presence.unidentified_at is None and self.pace.calm(now)
         p.add(face_side(face), reliable, m.scores)
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
         p.outcomes[view.outcome] += 1
@@ -633,10 +648,11 @@ class Engine:
     def _someone(track: Track) -> bool:
         """É o rosto de alguém, mesmo sem nome: visto mais de uma vez e bom em algum quadro, ou parecido com um cadastrado.
 
-        Um bicho ou um objeto que o detector confunde com rosto não passa disso (ver _update_ignored).
+        Um bicho ou um objeto que o detector confunde com rosto não passa disso (ver _update_ignored). Num ambiente vazio,
+        ninguém aparece sem mexer a imagem: aí o rosto precisa de mais leituras seguidas.
         """
         p = track.passage
-        return (not track.ignored and p.frames >= MIN_FRAMES
+        return (not track.ignored and p.frames >= (SURE_FRAMES if track.from_nowhere else MIN_FRAMES)
                 and (p.good_frames > 0 or max(p.best.values(), default=0.0) >= IGNORE_MAX_SIM))
 
     def _record_face_light(self, frame, face, track: Track, now: float) -> float:

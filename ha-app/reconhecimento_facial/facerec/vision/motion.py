@@ -21,6 +21,7 @@ class MotionGate:
         self.previous: np.ndarray | None = None
         self.brightness: list[tuple[float, float]] = []
         self.stable_from = 0.0
+        self.motion = 0.0  # quanto a imagem mudou no último quadro
         self.max_motion = 0.0  # maior movimento desde a última estatística (para calibrar)
 
     def update(self, frame: np.ndarray, now: float) -> tuple[bool, bool]:
@@ -33,6 +34,6 @@ class MotionGate:
         if max(values) - min(values) > BRIGHTNESS_JUMP:
             self.stable_from = now + EXPOSURE_WINDOW
         motion = 1.0 if self.previous is None else float((cv2.absdiff(mini, self.previous) > PIXEL_CHANGE).mean())
-        self.previous = mini
+        self.previous, self.motion = mini, motion
         self.max_motion = max(self.max_motion, motion)
         return motion > self.sensitivity, now >= self.stable_from

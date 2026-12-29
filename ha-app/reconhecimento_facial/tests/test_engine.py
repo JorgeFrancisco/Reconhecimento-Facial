@@ -1602,6 +1602,71 @@ class CameraMotionTest(unittest.TestCase):
         self.assertEqual(self.empty_frames(2), 8)  # todo quadro, mesmo sem a imagem mudar 4%
         self.assertEqual(self.engine.stats['camera_motion'], 1)
 
+    def blink(self, seconds, x=300):
+        """Rosto falso: duas imagens boas a cada 5 s, sempre no mesmo lugar, e nada se mexe."""
+        thing, before, seen = random_person(), self.engine.stats['detections'], set()
+        for n in range(int(seconds / 0.25)):
+            self.now += 0.25
+            face = FakeFace(x, 200, 72)
+            self.detector.faces = [face] if n % 20 < 6 else []
+            self.recognizer.embeddings = {float(face.landmarks[0][0]): sample_of(thing, 0.02)}
+            self.engine.process(FRAME, self.now)
+            seen.add(self.engine.presence.update(self.now).text)
+        return self.engine.stats['detections'] - before, seen
+
+    def test_false_face_in_a_still_empty_room_does_not_speed_up_nor_occupy_it(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(12)
+        self.blink(10)  # a primeira vez ali acelera: pode ser alguém
+        searches, seen = self.blink(60)
+        self.assertLessEqual(searches, 65)  # uma por segundo, no lugar de quatro
+        self.assertEqual(seen, {'Ninguém'})
+
+    def test_face_in_a_new_place_speeds_up_even_in_a_still_image(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(12)
+        self.blink(30)
+        self.now += 10
+        self.blink(3, x=30)  # de noite, quem passa quase não muda a imagem
+        self.assertGreater(self.engine.pace.hurry_until, self.now)
+
+    def test_unknown_person_who_stays_keeps_the_search_fast(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(12)
+        person = random_person()
+
+        def stay(seconds):
+            before = self.engine.stats['detections']
+            for _ in range(int(seconds / 0.25)):
+                self.now += 0.25
+                face = FakeFace(300, 200, 72)
+                self.detector.faces, self.recognizer.embeddings = [face], {float(face.landmarks[0][0]): sample_of(person, 0.02)}
+                self.engine.process(FRAME, self.now)
+                self.hub.tick(now=self.now)
+            return self.engine.stats['detections'] - before
+
+        stay(20)
+        self.assertNotEqual(self.engine.presence.update(self.now).text, 'Ninguém')
+        self.assertIsNotNone(self.hub.enrollment.candidate)  # e dá para cadastrar
+        self.assertEqual(stay(10), 40)
+
+    def test_unnamed_person_already_in_the_room_is_kept_by_a_quick_look(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(12)
+        self.engine.presence.mark_unidentified(self.now)  # já estava ali, sem nome
+        _searches, seen = self.blink(60)
+        self.assertEqual(seen, {'Alguém não identificado'})
+
+    def test_small_change_in_the_image_is_not_a_still_room(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(12)
+        self.assertTrue(self.engine.pace.calm(self.now))
+        self.engine.pace.image_change(0.003, self.now)
+        self.assertFalse(self.engine.pace.calm(self.now + 9))
+        self.assertTrue(self.engine.pace.calm(self.now + 10))
+        self.engine.set_camera_motion(True, self.now + 20)
+        self.assertFalse(self.engine.pace.calm(self.now + 60))
+
     def test_sensor_unavailable_goes_back_to_normal(self):
         self.engine.set_camera_motion(False, self.now)
         self.empty_frames(10)
