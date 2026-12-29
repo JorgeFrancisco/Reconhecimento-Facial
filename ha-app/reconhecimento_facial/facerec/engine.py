@@ -23,7 +23,7 @@ from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
-from .guided import Guided
+from .guided import UNCLEAR, Guided, side_flaw
 from .log import error_text, log
 from .models import face_crop, face_embedding
 from .passages import (
@@ -551,8 +551,27 @@ class Engine:
 
     def _reliable(self, face) -> bool:
         """Rosto bom (grande, nítido e de frente): serve para aprender, cadastrar e separar trilhas."""
-        return (face_side(face) >= self.settings.min_enroll_face_size
-                and face.confidence >= MIN_ENROLL_CONFIDENCE and is_frontal(face))
+        return self._clear(face) and is_frontal(face)
+
+    def _clear(self, face) -> bool:
+        """Grande e com certeza um rosto, em qualquer ângulo."""
+        return face_side(face) >= self.settings.min_enroll_face_size and face.confidence >= MIN_ENROLL_CONFIDENCE
+
+    def _offer_guided(self, emb, frame, face, track: Track, reliable: bool, faces_in_frame: int, recognized_as: str | None,
+                      bright: float, now: float) -> None:
+        """Oferece o rosto ao *Juntar amostras*, se há um: de frente ou de lado, com o ângulo e a nota medidos."""
+        capture = self.guided.capture
+        if capture is None:
+            return
+        flaw: str | None = UNCLEAR
+        if self._guided_here() and (reliable or (faces_in_frame == 1 and self._clear(face))):
+            self._keep_crop(emb, frame, face, True)
+            emb = self._measured(emb, frame, face, now)
+            flaw = side_flaw(emb)
+        if self.guided.offer(track, emb, reliable, faces_in_frame, recognized_as, self.camera.in_room,
+                             self.room_light.sample_night(capture.identity, bright)[0], now, flaw):
+            track.clear_samples()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
+            track.passage.guided = capture.name
 
     def pause(self) -> None:
         """Câmera desligada: encerra as trilhas abertas (viram passagens) e esvazia o ambiente."""
@@ -738,13 +757,7 @@ class Engine:
         known = self._is_known(m)
         self._ask_second(frame, face, track, m, norm, known, now)
         uncertain = not known and m.runner_up is not None and m.sim >= s.threshold
-        capture = self.guided.capture
-        if capture is not None and self.guided.offer(
-            track, self._measured(emb, frame, face, now) if reliable and self._guided_here() else emb, reliable, faces_in_frame, m.name if known else None, self.camera.in_room,
-            self.room_light.sample_night(capture.identity, bright)[0], now,
-        ):
-            track.clear_samples()  # é a pessoa do cadastro guiado: não vira oferta de pessoa nova
-            track.passage.guided = capture.name
+        self._offer_guided(emb, frame, face, track, reliable, faces_in_frame, m.name if known else None, bright, now)
         inherited = track.name if now - track.named_at < NAME_INHERITANCE else None
         # parece claramente outra pessoa conhecida: não herda o nome da trilha
         looks_like_other = m.name is not None and m.name != track.name and m.sim >= s.threshold - LOOKALIKE_SLACK

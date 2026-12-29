@@ -13,7 +13,7 @@ from facerec.config import CameraConfig, Settings
 from facerec.enrollment import Candidate
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryStore, PhotoStore, normalize
-from facerec.gallery.sample import SampleInfo, info_of, with_info
+from facerec.gallery.sample import SampleInfo, info_of, side_of, with_info
 from facerec.guided import ENOUGH_SAMPLES
 from facerec.presence import Presence
 from facerec.tracking import Tracker
@@ -1106,6 +1106,61 @@ class EngineTest(unittest.TestCase):
         self.assertGreater(len(weak.prototypes), 1)
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
 
+    def guided_turned(self, poses, qualities=None, start=0.0):
+        """Juntar amostras vendo primeiro 4 rostos com `start` graus e depois um de lado para cada pose."""
+        weak, _ = self.guided_setup()
+        cleo = weak.prototypes[0]
+        self.hub.start_guided(weak.id, self.now)
+        for yaw, q in [(start, 0.5)] * 4 + list(zip(poses, qualities or [0.5] * len(poses), strict=True)):
+            self.quality.pose, self.quality.face_q = (0.0, float(yaw)), q
+            self.step(FakeFace(100, 100, frontal=abs(yaw) <= 25), sample_of(cleo, 0.04))
+        return weak, self.hub.stop_guided()
+
+    def test_guided_capture_takes_turned_faces_of_both_sides(self):
+        weak, message = self.guided_turned([-50, -35, 35, 58])
+        sides = [side_of(p) for p in weak.prototypes]
+        self.assertGreaterEqual(sides.count('virado para a direita'), 2)
+        self.assertGreaterEqual(sides.count('virado para a esquerda'), 2)
+        self.assertIn('8 rostos bons', message)
+        self.assertIn('Nenhum rosto descartado', message)
+
+    def test_guided_capture_says_why_a_turned_face_was_refused(self):
+        _weak, message = self.guided_turned([-75, 40, 70], [0.5, 0.2, 0.5])
+        self.assertIn('4 rostos bons', message)
+        self.assertIn('2 virados demais para o lado, 1 de lado e sem qualidade (borrados ou escuros)', message)
+
+    def test_guided_capture_never_starts_with_a_turned_face(self):
+        weak, _ = self.guided_setup()
+        guided, face = self.hub.guided, random_person()
+        guided.start(weak, self.now)
+        offer = lambda track, reliable, known=None, after=0.0: guided.offer(  # noqa: E731
+            self.guided_track(track), face, reliable, 1, known, 'na Sala', now=self.now + after, flaw=None)
+        self.assertFalse(offer(1, False))
+        self.assertTrue(offer(1, True))
+        self.assertTrue(offer(1, False))  # a pessoa virou o rosto na mesma trilha
+        self.assertFalse(offer(2, False, after=1))
+        self.assertFalse(offer(2, False, after=9))  # a trilha se perdeu: só um rosto de frente a retoma
+        self.assertTrue(offer(3, False, 'Cleo', after=9))  # o App já sabe que é ela
+        self.assertEqual(len(guided.capture.samples), 3)
+        self.assertEqual(guided.capture.refused['de lado antes do primeiro rosto de frente'], 2)
+
+    def test_turned_faces_stay_out_of_everything_but_the_guided_capture(self):
+        self.quality.pose = (0.0, 40.0)
+        self.assertFalse(self.engine._reliable(FakeFace(100, 100, frontal=False)))
+        with mock.patch.object(self.engine, '_measured') as measured:
+            for _ in range(5):
+                self.step(FakeFace(100, 100, frontal=False), random_person())
+        measured.assert_not_called()
+
+    def test_the_mean_uses_only_the_front_faces(self):
+        a = random_person()
+        front = [with_info(sample_of(a, 0.02), SampleInfo('Sala', 1.0, yaw=0.0, quality=0.5)) for _ in range(3)]
+        turned = [with_info(with_similarity(a, 0.6), SampleInfo('Sala', 1.0, yaw=45.0, quality=0.5)) for _ in range(6)]
+        chosen = self.gallery.select_prototypes(front + turned)
+        self.assertGreater(float(chosen[0] @ a), 0.95)
+        self.assertEqual(side_of(chosen[0]), 'de frente')
+        self.assertTrue(all(side_of(e) == 'virado para a esquerda' for e in self.gallery.select_prototypes(turned)))
+
     def test_guided_capture_explains_the_time_and_what_was_refused(self):
         weak, _seen_here = self.guided_setup()
         guided, track = self.hub.guided, self.guided_track(1)
@@ -1124,7 +1179,7 @@ class EngineTest(unittest.TestCase):
         guided.offer(track, emb, True, 1, None, 'no Escritório', now=self.now)  # outra câmera não conta
         message = guided.stop()
         self.assertIn('1 rosto bom em', message)
-        self.assertIn('Rostos descartados: 2 ruins (pequenos, borrados ou de lado), 1 com mais de um rosto na imagem, '
+        self.assertIn('Rostos descartados: 2 pequenos ou incertos, 1 com mais de um rosto na imagem, '
                       '1 de outra pessoa cadastrada.', message)
 
     def test_guided_capture_takes_any_track_recognized_as_the_person(self):

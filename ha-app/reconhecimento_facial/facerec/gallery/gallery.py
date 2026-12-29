@@ -16,6 +16,8 @@ from .sample import (
     ENROLLED,
     GUIDED,
     LEARNED,
+    RIGHT,
+    LEFT,
     SAMPLE_FORMAT,
     SIDES,
     UNMEASURED,
@@ -373,9 +375,13 @@ class Gallery:
 
     @staticmethod
     def select_prototypes(embs: list[np.ndarray], maximum: int = VARIED_PER_CAPTURE) -> list[np.ndarray]:
-        """Média + até `maximum` amostras variadas de cada ângulo, as melhores primeiro, sem as quase iguais."""
-        mean = with_info(normalize(np.mean(embs, axis=0)), merge_info(embs))
-        closest = max(embs, key=lambda e: float(mean @ e))  # a média não tem rosto: o segundo modelo usa o mais parecido
+        """Média + até `maximum` amostras variadas de cada ângulo, as melhores primeiro, sem as quase iguais.
+
+        A média é só dos rostos de frente, se houver: misturada com os de lado, não pareceria nenhum dos dois.
+        """
+        front = [e for e in embs if side_of(e) not in (LEFT, RIGHT)] or embs
+        mean = with_info(normalize(np.mean(front, axis=0)), merge_info(front))
+        closest = max(front, key=lambda e: float(mean @ e))  # a média não tem rosto: o segundo modelo usa o mais parecido
         mean.crop = getattr(closest, 'crop', None)
         chosen: list[np.ndarray] = [mean]
         count = Counter([side_of(chosen[0])])

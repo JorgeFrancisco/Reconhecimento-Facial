@@ -174,8 +174,9 @@ que é a mesma pessoa.
 
 Quando a pessoa só passa de lado e a oferta não chega a aparecer, dá para juntar amostras
 dela a pedido: escolha o ID em **ID para editar** e aperte **Juntar amostras do ID**. Por 30
-segundos o App guarda nesse ID os rostos bons (de frente, nítidos) que aparecerem; peça para
-a pessoa ficar **sozinha** na frente da câmera, olhando para ela. O andamento e o resultado
+segundos o App guarda nesse ID os rostos bons (nítidos, de frente ou virados até uns 60 graus) que
+aparecerem; peça para a pessoa ficar **sozinha** na frente da câmera, começar olhando para ela e depois
+virar o rosto devagar para os dois lados. O andamento e o resultado
 aparecem em **Juntar amostras - resultado** (separado do resultado do Renomear).
 
 Para não guardar o rosto de outra pessoa: só valem quadros com um rosto na imagem (um objeto parado

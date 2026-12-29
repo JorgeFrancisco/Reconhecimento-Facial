@@ -10,6 +10,8 @@ Cuidados para não guardar o rosto de outra pessoa:
   reconhecidos como a própria pessoa (o App já tem certeza de que é ela);
 - se a trilha some (a câmera gira, a pessoa vira o rosto ou sai do quadro), o próximo rosto bom
   sozinho na imagem vira a trilha, como no começo;
+- rosto virado para o lado só entra na trilha da pessoa, que começa sempre com um rosto de frente, ou
+  se o App já a reconheceu;
 - rosto reconhecido como outra pessoa cadastrada é ignorado;
 - no fim, só ficam as amostras parecidas entre si (descarta as que destoam da média).
 """
@@ -37,8 +39,13 @@ MIN_GROUP = 2  # rostos mínimos de uma luz (normal ou pouca) para guardar amost
 MIN_QUALITY = 0.10
 ENOUGH_SAMPLES = 15
 # por que um rosto visto não serviu (texto do resultado)
-UNCLEAR, CROWD, SOMEONE_ELSE = ('ruins (pequenos, borrados ou de lado)', 'com mais de um rosto na imagem',
-                                'de outra pessoa cadastrada')
+UNCLEAR, CROWD, SOMEONE_ELSE = 'pequenos ou incertos', 'com mais de um rosto na imagem', 'de outra pessoa cadastrada'
+TOO_TURNED, POOR_SIDE, FRONT_FIRST = ('virados demais para o lado', 'de lado e sem qualidade (borrados ou escuros)',
+                                      'de lado antes do primeiro rosto de frente')
+# Rosto virado também serve de amostra, até este ângulo e com esta nota (eDifFIQA). Medido em 44 mil rostos de fotos
+# (29/12/2026): com amostras de lado, os rostos a 30-60 graus reconhecidos foram de 32-68% para 47-77%, sem troca entre
+# as duas pessoas cadastradas e com 0,01% dos outros recebendo o nome de uma delas (antes, 0,00%)
+SIDE_LIMIT, SIDE_MIN_QUALITY = 60.0, 0.35
 SIM_SAME_PERSON = 0.35  # amostra menos parecida que isso com a média destoa (não entra)
 
 
@@ -104,8 +111,12 @@ class Guided:
         return max(MIN_SAMPLES, round(SAMPLES_PER_SECOND * c.duration))
 
     def offer(self, track, emb: np.ndarray, reliable: bool, faces_in_frame: int, recognized_as: str | None,
-              where: str, night: bool = False, now: float = 0.0) -> bool:
-        """Um rosto do quadro; devolve True se ele é da pessoa sendo cadastrada."""
+              where: str, night: bool = False, now: float = 0.0, flaw: str | None = UNCLEAR) -> bool:
+        """Um rosto do quadro; devolve True se ele é da pessoa sendo cadastrada.
+
+        `flaw`: por que um rosto que não é bom (`reliable` falso) não serve de amostra. None: está de lado,
+        mas com qualidade, e serve; só não pode ser o primeiro da trilha.
+        """
         c = self.capture
         if c is None or (c.where is not None and where != c.where):
             return False
@@ -116,27 +127,32 @@ class Guided:
             c.refused[SOMEONE_ELSE] += 1
             return False
         own = recognized_as == c.name  # reconhecida como a própria pessoa: vale de qualquer trilha
-        if not own and track.id != c.track_id:
-            lost = c.track_id is not None and now - c.track_seen > TRACK_GONE
-            if c.track_id is not None and not lost:
-                return False  # outra trilha enquanto a da pessoa continua à vista
-            if not reliable:
-                c.refused[UNCLEAR] += 1
-                return False
-            if c.track_id is None:
-                log(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
-            else:
-                log(f'Cadastro guiado de {c.name}: trilha perdida, seguindo o rosto que apareceu {where}')
-            c.track_id = track.id
+        if not own and track.id != c.track_id and not self._follow(c, track, reliable, flaw, where, now):
+            return False
         if c.where is None:
             c.where = where
         if track.id == c.track_id or own:
             c.track_id, c.track_seen = track.id, now
-        if not reliable:
-            c.refused[UNCLEAR] += 1
+        if not reliable and flaw is not None:
+            c.refused[flaw] += 1
         elif len(c.samples) < self.max_samples(c):
             c.samples.append(emb)
             c.nights.append(bool(night))
+        return True
+
+    @staticmethod
+    def _follow(c: GuidedCapture, track, reliable: bool, flaw: str | None, where: str, now: float) -> bool:
+        """Outra trilha: vira a da pessoa se ainda não há uma, ou se ela se perdeu, e só com um rosto de frente."""
+        if c.track_id is not None and now - c.track_seen <= TRACK_GONE:
+            return False  # a da pessoa continua à vista
+        if not reliable:
+            c.refused[flaw or FRONT_FIRST] += 1
+            return False
+        if c.track_id is None:
+            log(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
+        else:
+            log(f'Cadastro guiado de {c.name}: trilha perdida, seguindo o rosto que apareceu {where}')
+        c.track_id = track.id
         return True
 
     def remaining(self, now: float) -> str:
@@ -230,6 +246,16 @@ def _refusals(repeated: int, outranked: int, blocked: list) -> list[str]:
         (outranked, 'pior que as atuais' if outranked == 1 else 'piores que as atuais'),
         (len(blocked), f'{"suspensa" if len(blocked) == 1 else "suspensas"} por parecer {blocked[0].resembles}' if blocked else ''),
     ) if n]
+
+
+def side_flaw(sample: np.ndarray) -> str | None:
+    """Por que um rosto de lado, já medido, não serve de amostra (None: serve)."""
+    info = info_of(sample)
+    if info is None or info.yaw is None or info.quality is None:
+        return UNCLEAR
+    if abs(info.yaw) > SIDE_LIMIT:
+        return TOO_TURNED
+    return POOR_SIDE if info.quality < SIDE_MIN_QUALITY else None
 
 
 def _too_weak(sample: np.ndarray) -> bool:

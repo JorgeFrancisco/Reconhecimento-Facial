@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.63
+
+- **Juntar amostras** agora guarda também os rostos **virados para o lado**, até uns 60 graus, se tiverem qualidade. Antes, quase todo
+  rosto virado era descartado, e os conjuntos de amostras da esquerda e da direita ficavam vazios mesmo com a pessoa virando bastante.
+  Quem já juntou amostras precisa repetir para ganhar as de lado.
+- Um rosto de lado só entra se for da pessoa que o App já acompanha desde um rosto de frente, ou que ele já reconheceu. O cadastro de
+  pessoa nova e o aprendizado automático continuam só com rosto de frente.
+- O resultado do Juntar amostras diz separadamente quantos rostos foram descartados por estarem virados demais, de lado e sem
+  qualidade, ou pequenos.
+
 ## 1.3.62
 
 - A foto do cadastro agora considera o **olhar**: quem está com a cabeça reta, mas olhando para baixo (para o monitor, por exemplo),
