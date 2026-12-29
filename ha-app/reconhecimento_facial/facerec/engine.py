@@ -35,9 +35,9 @@ from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
 from .second_opinion import SecondOpinion
-from .tracking import TRACK_VALIDITY, Track, Tracker, box_of, same_place
+from .tracking import TRACK_VALIDITY, Track, Tracker, box_of
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
-from .vision.dual import refine_face, scale_face, stretch
+from .vision.dual import iou, refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.compact import CompactImage, around_face
 from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, sharpness_of, too_close
@@ -65,6 +65,7 @@ IGNORE_AFTER_FRAMES = 20
 IGNORE_MAX_SIM = 0.30
 IGNORE_RECHECK = 3.0  # s entre conferências do rosto ignorado
 IGNORE_MEMORY = 120.0  # s que o lugar de um rosto ignorado já começa ignorado (o bicho mexeu a cabeça)
+IGNORE_PLACE_IOU = 0.3  # caixas menos sobrepostas que isto: o rosto saiu do lugar (alguém andando, não o bicho deitado)
 
 
 @dataclass
@@ -354,7 +355,8 @@ class Engine:
     def _look_at(self, face, source: _Source, now: float) -> tuple[FaceView | None, object | None]:
         """Um rosto detectado: (o que mostrar, rosto do quadrado do painel). Sem quadrado: foi ignorado."""
         track = self.tracker.ignored_at(face, now)
-        if track is not None and now - track.checked_at < IGNORE_RECHECK:
+        if (track is not None and now - track.checked_at < IGNORE_RECHECK
+                and self._in_place(track.checked_box, box_of(face))):
             self.tracker.touch(track, face, now)  # rosto ignorado: nem calcula o reconhecimento
             return None, None
         waiting = self._waiting(face, now)
@@ -568,9 +570,7 @@ class Engine:
         """A trilha saiu de vista: resume o que aconteceu com ela (histórico e log)."""
         p = track.passage
         if track.ignored:
-            # lugar marcado por um tempo: o mesmo rosto ali já começa ignorado
-            self._ignored_spots = [(b, t) for b, t in self._ignored_spots if t > track.seen]
-            self._ignored_spots.append((track.box, track.seen + IGNORE_MEMORY))
+            self._remember_spot(track)
             log(f'[{self.camera.room}] Rosto ignorado saiu de vista ({p.frames} quadros analisados, '
                 f'semelhança máxima {max(p.best.values(), default=0.0):.2f})')
             return
@@ -670,6 +670,23 @@ class Engine:
                 unnamed.append(f'Desconhecido, {text}')
         return sorted([*named.values(), *unnamed])
 
+    @staticmethod
+    def _in_place(place, box) -> bool:
+        return place is not None and iou(place, box) >= IGNORE_PLACE_IOU
+
+    def _remember_spot(self, track: Track) -> None:
+        """O lugar de um rosto ignorado fica marcado por um tempo: o mesmo rosto ali já começa ignorado.
+
+        Só marca um lugar novo quem foi ignorado pelos próprios quadros e ficou nele. Quem só passou por um lugar
+        marcado renova a marca, sem criar outra: senão ela se espalharia pelo ambiente, atrás de quem anda.
+        """
+        until = track.seen + IGNORE_MEMORY
+        spots = [(b, t) for b, t in self._ignored_spots if t > track.seen]
+        self._ignored_spots = [(b, until if self._in_place(b, track.box) else t) for b, t in spots]
+        if (track.passage.frames >= IGNORE_AFTER_FRAMES and self._in_place(track.ignored_box, track.box)
+                and not any(self._in_place(b, track.box) for b, _t in spots)):
+            self._ignored_spots.append((track.box, until))
+
     def _update_ignored(self, track: Track, reliable: bool, sim: float, now: float) -> None:
         """Liga ou desliga o "rosto ignorado" da trilha (sempre ruim e sem semelhança com ninguém)."""
         p = track.passage
@@ -680,13 +697,15 @@ class Engine:
                 log(f'[{self.camera.room}] Rosto ignorado voltou a ser analisado (semelhança {sim:.2f}, '
                     f'{"rosto bom" if reliable else "rosto ruim"})')
             return
-        if track.ignored:
-            track.checked_at = now
-            return
-        in_spot = any(until > now and same_place(box, track.box) for box, until in self._ignored_spots)
+        in_spot = any(until > now and self._in_place(box, track.box) for box, until in self._ignored_spots)
         steady = p.frames >= IGNORE_AFTER_FRAMES and p.good_frames == 0 and best < IGNORE_MAX_SIM
+        if track.ignored:
+            track.checked_at, track.checked_box = now, track.box
+            track.ignored = in_spot or steady  # só passou pelo lugar marcado: volta a ser analisado
+            return
         if in_spot or steady:
             track.ignored, track.checked_at = True, now
+            track.checked_box = track.ignored_box = track.box
             reason = (f'{p.frames} quadros ruins, semelhança máxima {best:.2f}' if steady
                       else 'no lugar de um rosto ignorado há pouco')
             x1, y1, x2, _y2 = (int(v) for v in track.box)

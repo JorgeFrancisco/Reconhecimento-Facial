@@ -373,7 +373,10 @@ class Gallery:
     @staticmethod
     def select_prototypes(embs: list[np.ndarray], maximum: int = VARIED_PER_CAPTURE) -> list[np.ndarray]:
         """Média + até `maximum` amostras variadas de cada ângulo, as melhores primeiro, sem as quase iguais."""
-        chosen: list[np.ndarray] = [with_info(normalize(np.mean(embs, axis=0)), merge_info(embs))]
+        mean = with_info(normalize(np.mean(embs, axis=0)), merge_info(embs))
+        closest = max(embs, key=lambda e: float(mean @ e))  # a média não tem rosto: o segundo modelo usa o mais parecido
+        mean.crop = getattr(closest, 'crop', None)
+        chosen: list[np.ndarray] = [mean]
         count = Counter([side_of(chosen[0])])
         for e in sorted(embs, key=quality_of, reverse=True):
             side = side_of(e)

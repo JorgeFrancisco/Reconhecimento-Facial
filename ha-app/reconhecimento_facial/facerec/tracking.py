@@ -62,6 +62,8 @@ class Track:
     quality_at: float = 0.0  # última nota de qualidade do rosto (registro da luz no rosto)
     ignored: bool = False  # rosto sempre ruim e sem semelhança com ninguém (ex.: um bicho): fica de fora
     checked_at: float = 0.0  # última vez que o rosto ignorado foi reconhecido de novo, para conferir
+    checked_box: tuple | None = None  # onde ele estava nessa vez
+    ignored_box: tuple | None = None  # onde ele estava ao passar a ser ignorado
     # última conferência que reconheceu a pessoa com certeza (0 = a última não reconheceu)
     confirmed_at: float = 0.0
     confirmed_id: str | None = None  # ID reconhecido nessa conferência

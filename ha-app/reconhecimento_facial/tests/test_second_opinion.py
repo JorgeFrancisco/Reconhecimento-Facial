@@ -332,6 +332,18 @@ class EngineTest(Base):
         self.second.tick()
         self.assertGreater(len(self.second.pairs), len(before))
 
+    def test_enrolling_with_equal_faces_still_makes_a_pair(self):
+        face, crops = random_person(), [random_person() for _ in range(8)]
+        samples = []
+        for crop in crops:
+            sample = with_info(np.array(face), SampleInfo('Sala'))
+            sample.crop = crop
+            samples.append(sample)
+        cleo = self.gallery.enroll(samples, 'Cleo')
+        self.assertEqual(len(cleo.prototypes), 1)  # todas iguais: só a média fica
+        self.settle()
+        self.assertEqual(self.second.count(cleo), 1)
+
     def test_off_nothing_changes(self):
         hub = Hub(self.hub.settings, self.gallery, self.detector, self.recognizer, self.quality)
         self.engine = hub.engines[0]

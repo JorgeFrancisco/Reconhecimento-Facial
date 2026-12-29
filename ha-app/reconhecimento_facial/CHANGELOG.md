@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.61
+
+- Quem anda pelo ambiente não é mais tratado como o "rosto ignorado" (um bicho deitado, por exemplo) só por passar perto do lugar dele.
+  A marca desse lugar se espalhava pelo ambiente, e o App perdia as melhores imagens de quem ainda não tinha cadastro.
+- Um rosto ignorado que sai do lugar é conferido na hora, sem esperar 3 segundos. Um bicho parado continua ignorado.
+- **Segundo modelo na dúvida**: a amostra que resume um cadastro ou um Juntar amostras agora também vale para ele. Antes, ela ficava de fora.
+
 ## 1.3.60
 
 - Nova opção **Segundo modelo na dúvida**, que vem **desligada**. Quando o reconhecimento acha alguém parecido, mas sem certeza

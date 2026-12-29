@@ -663,6 +663,36 @@ class EngineTest(unittest.TestCase):
         self.leave()
         self.assertEqual(self.frame_with(FakeFace(305, 200, 70, frontal=False), sample_of(pet, 0.2)), [])
 
+    def walk(self, start, frames=12, step=60):
+        """Alguém sem cadastro andando de lado; devolve quantos quadros foram analisados."""
+        person, before = random_person(), self.engine.stats['faces']
+        for n in range(frames):
+            self.frame_with(FakeFace(start + n * step, 200, 70, frontal=False), sample_of(person, 0.02))
+        return self.engine.stats['faces'] - before
+
+    def test_who_walks_past_an_ignored_spot_is_still_analyzed(self):
+        self.watch_pet()
+        self.leave()
+        self.walk(300, 1)  # com o ambiente vazio, o ritmo pula o primeiro quadro
+        self.assertGreaterEqual(self.walk(300, 8), 7)  # ainda no lugar, uma busca espera o ritmo calmo
+        self.assertFalse(self.engine.tracker.tracks[-1].ignored)
+
+    def test_ignored_spots_do_not_spread(self):
+        self.watch_pet()
+        self.leave()
+        [(spot, _until)] = self.engine._ignored_spots
+        for _ in range(5):  # rostos que aparecem ali e somem
+            before, stranger = self.engine.stats['faces'], random_person()
+            for x in (320, 320, 320, 380, 440):  # começa ali e sai andando
+                self.frame_with(FakeFace(x, 200, 70, frontal=False), sample_of(stranger, 0.02))
+            self.assertGreater(self.engine.stats['faces'], before)
+            self.leave()
+        self.assertEqual([b for b, _until in self.engine._ignored_spots], [spot])
+
+    def test_ignored_face_that_moves_is_checked_at_once(self):
+        self.watch_pet()
+        self.assertGreaterEqual(self.walk(360, 5), 5)  # sem esperar os 3 s
+
     def test_person_turning_to_the_camera_is_recognized_again(self):
         self.watch_pet()
         view = None
