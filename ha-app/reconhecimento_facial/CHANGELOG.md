@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.70
+
+- **Região de exclusão sem desligar à toa:** a luz mudando ao longo do dia, ou uma cadeira, uma coberta e um monitor saindo do lugar,
+  podiam parecer um giro da câmera. Agora, se pontos espalhados pela imagem continuam parados, a câmera não girou; e poucos pontos em
+  comum, ou pontos num canto só, não bastam mais para dizer que ela girou.
+- O App acompanha a mudança de luz guardando, só na memória, os pontos de até 6 vistas do mesmo lugar. O quanto a imagem já andou é
+  somado de uma para outra, para que um giro lento também seja percebido.
+
 ## 1.3.69
 
 - **Região de exclusão:** o App ganhou uma página no Home Assistant (**Abrir interface web**, na tela do App). Nela você marca, em

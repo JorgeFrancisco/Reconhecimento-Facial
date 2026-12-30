@@ -15,11 +15,13 @@ from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
 from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
-from facerec.exclusion import CHECK_EVERY, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
-from facerec.vision.view import MOVED, SAME, UNSURE, View, compare
+from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
+from facerec.vision.view import Shift, View, measure
 
 from tests import test_robustness as base
 from tests.helpers import RNG, FakeFace, random_person
+
+SAME, MOVED, UNSURE = 'mesma', 'girou', 'não sei'
 
 CELLS = [(c, r) for c in range(22, 26) for r in range(6, 9)]  # em 1920x1080: x de 1320 a 1560, y de 360 a 540
 
@@ -32,6 +34,11 @@ def scene() -> np.ndarray:
 
 def look(place: np.ndarray, x: int = 100, y: int = 100) -> np.ndarray:
     return place[y:y + 360, x:x + 640].copy()
+
+
+def compare(before: View, now: View) -> str:
+    shift = measure(before, now)
+    return UNSURE if shift is None else SAME if np.hypot(*shift.move) <= MAX_SHIFT else MOVED
 
 
 def with_labels(image: np.ndarray) -> np.ndarray:
@@ -64,6 +71,18 @@ class ViewTest(unittest.TestCase):
         self.assertGreater(len(labels.points), 12)
         self.assertNotEqual(compare(labels, labels), SAME)
         self.assertNotEqual(compare(View.of(with_labels(look(scene()))), View.of(with_labels(look(scene())))), SAME)
+
+    def test_points_in_one_corner_say_nothing(self):
+        place = scene()
+        corner = np.full((360, 640, 3), 90, np.uint8)
+        corner[180:, 320:] = look(place, 110)[180:, 320:]  # só um canto em comum, e ele andou
+        self.assertEqual(compare(View.of(look(place)), View.of(corner)), UNSURE)
+
+    def test_things_that_move_together_are_not_a_turn(self):
+        place = scene()
+        moved = look(place)
+        moved[:, 220:] = look(place, 112)[:, 220:]  # dois terços da imagem andaram; o resto ficou
+        self.assertEqual(compare(View.of(look(place)), View.of(moved)), SAME)
 
     def test_only_a_place_with_detail_is_usable_and_it_survives_the_disk(self):
         view = View.of(look(scene()))
@@ -120,6 +139,44 @@ class ExclusionTest(unittest.TestCase):
         self.region.check(look(self.place), 0.0, 10_000.0)
         self.region.restart()
         self.assertEqual(self.region.check(look(self.place, 200), 0.0, 6400.0), TURNED)
+
+    def follow(self, steps):
+        """Cada passo é (vista, {vista conhecida: (px andados, pontos em comum)}); devolve o estado depois de cada um."""
+        names = {id(self.region.view): 'marcada'}
+        now, states, seen = 100.0, [], {}
+
+        def fake(before, _view):
+            move, points = seen.get(names[id(before)], (None, 0))
+            return None if move is None else Shift(np.array([move, 0.0]), points)
+
+        with mock.patch.object(rules, 'measure', fake), mock.patch.object(rules, 'View') as view:
+            for name, seen in steps:
+                view.of.return_value = shown = mock.Mock()
+                names[id(shown)] = name
+                self.shown = [*getattr(self, 'shown', []), shown]  # vivo, para o id não se repetir
+                self.region.check(look(self.place), 0.0, now)
+                states.append(self.region.state)
+                now += LEARN_EVERY
+        return states
+
+    def test_the_light_changing_all_day_does_not_stop_it(self):
+        steps = [('0', {'marcada': (0.0, 60)})]
+        steps += [(str(n), {str(n - 1): (0.1, 60)}) for n in range(1, 12)]  # a marcada já não serve
+        self.assertEqual(set(self.follow(steps)), {ON})
+        self.assertEqual(len(self.region._known), KEPT)
+        self.assertIs(self.region._known[0].view, self.region.view)
+
+    def test_a_slow_turn_adds_up_and_is_seen(self):
+        steps = [('0', {'marcada': (2.0, 60)}), ('1', {'0': (2.0, 60)}), ('2', {'1': (2.0, 60)}), ('3', {'1': (0.0, 60)})]
+        self.assertEqual(self.follow(steps), [ON, ON, TURNED, ON])
+
+    def test_a_poor_match_is_not_learned_and_the_best_view_decides(self):
+        self.assertEqual(self.follow([('0', {'marcada': (3.0, 30)})]), [ON])
+        self.assertEqual(len(self.region._known), 1)
+        steps = [('1', {'marcada': (0.0, 60)}), ('2', {'marcada': (0.0, 90), '1': (8.0, 30)}), ('3', {'marcada': (0.0, 200)})]
+        self.region.restart()
+        self.assertEqual(self.follow(steps), [ON, ON, ON])
+        self.assertEqual(len(self.region._known), 3)
 
     def test_bad_cells_are_refused(self):
         self.assertEqual(valid_cells([[0, 0], [31, 17]]), [(0, 0), (31, 17)])

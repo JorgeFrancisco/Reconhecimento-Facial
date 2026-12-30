@@ -2,7 +2,8 @@
 
 A posição que a iM4 informa pelo ONVIF é fixa (30/12/2026): só a imagem mostra que ela girou. Medido no mesmo dia, em
 1.344 comparações com giros simulados a partir de 1% da largura: nenhuma resposta errada; com 60% da imagem
-tapada, parte delas foi "não sei".
+tapada, parte delas foi "não sei". Com a luz mudando durante a tarde, sobravam 17 pontos em comum e a medida errava até 8 px
+sem a câmera girar: por isso poucos pontos, ou pontos num canto só, não dizem nada.
 
 A imagem de referência nunca é guardada: só os pontos (posição e 32 bytes que descrevem a volta de cada um).
 """
@@ -16,16 +17,15 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-SAME, MOVED, UNSURE = 'mesma', 'girou', 'não sei'
 SIZE = (640, 360)  # a comparação usa sempre este tamanho
 MAX_POINTS = 1000
 RATIO = 0.8  # o melhor par de um ponto precisa ser tão mais parecido que o segundo
-MIN_POINTS = 12  # pontos que concordam com o mesmo movimento
-MAX_SHIFT = 5.0  # px (de 640) que a imagem pode andar e ainda ser a mesma
+MIN_POINTS = 25  # pontos que concordam com o mesmo movimento
 # O logotipo e o relógio que a câmera escreve ficam no lugar quando ela gira. Eles ocupam até 3 das 16 partes da
-# imagem: para ser a mesma, os pontos que não andaram precisam estar em mais partes que isso.
+# imagem: os pontos que concordam precisam estar em mais partes que isso. Espalhados, eles também medem melhor.
 PARTS = 4
 MIN_PARTS = 5
+STILL = 3.0  # px: um ponto que andou até isso ficou no lugar
 
 
 @functools.lru_cache(maxsize=1)
@@ -52,7 +52,7 @@ class View:
     @property
     def usable(self) -> bool:
         """Dá para reconhecer este lugar depois (uma imagem lisa ou escura demais não tem pontos)."""
-        return compare(self, self) == SAME
+        return measure(self, self) is not None
 
     def to_json(self) -> dict:
         return {'points': base64.b64encode(self.points.astype('<f4').tobytes()).decode(),
@@ -68,20 +68,37 @@ class View:
         return cls(points, marks)
 
 
-def compare(before: View, now: View) -> str:
+@dataclass
+class Shift:
+    """Quanto a imagem andou entre duas vistas do mesmo lugar."""
+
+    move: np.ndarray  # (x, y) do centro, em px de SIZE
+    points: int  # quantos pontos concordam
+
+
+def measure(before: View, now: View) -> Shift | None:
+    """None se não dá para saber: outro lugar, imagem tapada, escura ou com luz muito diferente."""
     if min(len(before.points), len(now.points)) < MIN_POINTS:
-        return UNSURE
+        return None
     pairs = [p[0] for p in _tools()[2].knnMatch(before.marks, now.marks, k=2)
              if len(p) == 2 and p[0].distance < RATIO * p[1].distance]
     if len(pairs) < MIN_POINTS:
-        return UNSURE
+        return None
     a = before.points[[p.queryIdx for p in pairs]]
     b = now.points[[p.trainIdx for p in pairs]]
+    # Um giro move a imagem inteira. Pontos parados em várias partes provam que a câmera não girou, mesmo que a maioria
+    # tenha andado junto: uma cadeira, uma coberta ou um monitor têm mais pontos que uma parede.
+    still = np.hypot(*(b - a).T) <= STILL
+    if _spread(a[still]):
+        return Shift(np.median((b - a)[still], axis=0), int(still.sum()))
     move, agree = cv2.estimateAffinePartial2D(a, b, method=cv2.RANSAC, ransacReprojThreshold=4)
-    if move is None or int(agree.sum()) < MIN_POINTS or not 0.8 < np.hypot(move[0, 0], move[1, 0]) < 1.25:
-        return UNSURE
+    if move is None or not 0.8 < np.hypot(move[0, 0], move[1, 0]) < 1.25 or not _spread(a[agree.ravel() == 1]):
+        return None
     center = np.array([SIZE[0] / 2, SIZE[1] / 2, 1.0])
-    if np.hypot(*(move @ center - center[:2])) > MAX_SHIFT:
-        return MOVED
-    kept = (a[agree.ravel() == 1] / np.array(SIZE) * PARTS).astype(int)
-    return SAME if len({tuple(p) for p in kept.tolist()}) >= MIN_PARTS else UNSURE
+    return Shift(move @ center - center[:2], int(agree.sum()))
+
+
+def _spread(points: np.ndarray) -> bool:
+    """Os pontos são bastantes e estão em várias partes da imagem."""
+    parts = (points / np.array(SIZE) * PARTS).astype(int)
+    return len(points) >= MIN_POINTS and len({tuple(p) for p in parts.tolist()}) >= MIN_PARTS

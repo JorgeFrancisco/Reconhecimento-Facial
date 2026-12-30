@@ -3,15 +3,19 @@
 Só o rosto pequeno e inteiro dentro da região é ignorado: quem passa na frente dela tem o rosto bem maior. Se a câmera
 girar, a região cobriria outro lugar: ela para de valer, e volta sozinha quando a câmera volta. Na dúvida, não vale:
 é melhor a foto da tela aparecer do que uma pessoa ser ignorada.
+
+A luz muda ao longo do dia, e a imagem de quando a região foi marcada deixa de servir para comparar. Por isso o App vai
+guardando vistas mais novas do mesmo lugar, cada uma com o quanto já andou desde a primeira: um giro lento se soma e é visto.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 import numpy as np
 
-from .vision.view import MOVED, SAME, View, compare
+from .vision.view import Shift, View, measure
 
 COLUMNS, ROWS = 32, 18  # quadradinhos da imagem (60 px cada, em 1920x1080)
 # Lado máximo do rosto ignorado, em fração da largura da imagem (77 px em 1920). Medido na Sala em 30/12/2026: rostos
@@ -22,8 +26,21 @@ CHECK_EVERY = 5.0  # s entre conferências de que a câmera não girou
 CHECK_SOON = 1.0  # idem, com boa parte da imagem mudando (a câmera pode estar girando)
 BIG_CHANGE = 0.2
 UNSURE_FOR = 30.0  # s sem conseguir conferir (alguém tapando a imagem) até a região parar de valer
+MAX_SHIFT = 5.0  # px (de 640) que a imagem pode andar e ainda ser a mesma
+CLEAR = 100  # pontos em comum com que uma vista basta; com menos, as outras também são comparadas
+LEARN = 50  # pontos em comum para uma imagem virar vista nova: com menos, a medida é imprecisa
+LEARN_EVERY = 60.0  # s entre vistas novas
+KEPT = 6  # vistas guardadas, só em memória, contando a primeira
 
 NONE, ON, TURNED, WAITING = 'sem região', 'valendo', 'a câmera girou', 'conferindo'
+
+
+@dataclass
+class Known:
+    """Uma vista do lugar marcado, e quanto ela está fora da primeira."""
+
+    view: View
+    offset: np.ndarray
 
 
 class Exclusion:
@@ -31,31 +48,57 @@ class Exclusion:
         self.cells: frozenset[tuple[int, int]] = frozenset()  # (coluna, linha)
         self.view: View | None = None  # para onde a câmera apontava quando a região foi marcada
         self.state = NONE
-        self._checked_at = self._sure_at = 0.0
+        self._known: list[Known] = []  # a primeira é a de quando a região foi marcada; a última, a usada por último
+        self._checked_at = self._sure_at = self._learned_at = 0.0
 
     def set(self, cells: Iterable[tuple[int, int]], view: View | None) -> None:
         self.cells = frozenset(cells) if view is not None else frozenset()
         self.view = view if self.cells else None
+        self._known = [Known(self.view, np.zeros(2))] if self.view is not None else []
         self.state = WAITING if self.cells else NONE  # só vale depois da primeira conferência
         self.restart()
 
     def restart(self) -> None:
         """A próxima imagem é conferida na hora (região nova, ou o relógio do sistema voltou)."""
-        self._checked_at = self._sure_at = 0.0
+        self._checked_at = self._sure_at = self._learned_at = 0.0
 
     def check(self, frame: np.ndarray, change: float, now: float) -> str | None:
         """Confere, de tempos em tempos, se a câmera aponta para o mesmo lugar. Devolve o estado, se mudou."""
         if self.view is None or now - self._checked_at < (CHECK_SOON if change >= BIG_CHANGE else CHECK_EVERY):
             return None
         self._checked_at, before = now, self.state
-        found = compare(self.view, View.of(frame))
-        if found == SAME:
-            self.state, self._sure_at = ON, now
-        elif found == MOVED:
+        moved = self._moved(View.of(frame), now)
+        if moved is None:
+            if self.state == ON and now - self._sure_at >= UNSURE_FOR:
+                self.state = WAITING
+        elif moved > MAX_SHIFT:
             self.state = TURNED
-        elif self.state == ON and now - self._sure_at >= UNSURE_FOR:
-            self.state = WAITING
+        else:
+            self.state, self._sure_at = ON, now
         return self.state if self.state != before else None
+
+    def _moved(self, view: View, now: float) -> float | None:
+        """Quanto a imagem andou desde que a região foi marcada, em px; None se nenhuma vista serve para comparar."""
+        best: tuple[Shift, Known] | None = None
+        for known in reversed(self._known):  # quase sempre a primeira comparação basta
+            shift = measure(known.view, view)
+            if shift is not None and (best is None or shift.points > best[0].points):
+                best = shift, known
+                if shift.points >= CLEAR:
+                    break
+        if best is None:
+            return None
+        shift, known = best
+        offset = known.offset + shift.move
+        moved = float(np.hypot(*offset))
+        if known is not self._known[0]:
+            self._known.append(self._known.pop(self._known.index(known)))
+        if LEARN <= shift.points < CLEAR and moved <= MAX_SHIFT and now - self._learned_at >= LEARN_EVERY:
+            self._known.append(Known(view, offset))
+            self._learned_at = now
+            if len(self._known) > KEPT:
+                del self._known[1]  # a menos usada; a primeira fica sempre
+        return moved
 
     def blocks(self, box, width: int, height: int) -> bool:
         """O rosto é pequeno e está dentro da região."""

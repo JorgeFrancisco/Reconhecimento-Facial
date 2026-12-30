@@ -151,7 +151,8 @@ chegar ao lugar certo.
   ignorado: marque só a tela, sem muita folga.
 - O rosto ignorado não conta como pessoa, não aparece nas Passagens, não acelera a busca e não abre oferta de cadastro.
 - **Se a câmera girar**, a região para de valer em alguns segundos, para não esconder outro lugar, e volta sozinha quando a
-  câmera voltar ao mesmo enquadramento. Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
+  câmera voltar ao mesmo enquadramento. Mudar a luz, abrir uma porta ou mover uma cadeira não conta como giro.
+  Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
   conferir, e ela também para de valer até conseguir.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
   servem para perceber o giro.
