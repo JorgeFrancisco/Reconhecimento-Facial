@@ -21,6 +21,7 @@ from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .exclusion import Exclusion
+from .ignored import IgnoredFaces
 from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
@@ -158,6 +159,7 @@ class Engine:
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self.photo_places = PhotoPlaces()
         self.exclusion = Exclusion()  # região marcada na página do App, onde rosto pequeno não conta
+        self.hidden = IgnoredFaces()  # os que ela ignorou, para o log
         self.seen: tuple[np.ndarray, float] | None = None  # última imagem analisada e a proporção certa dela
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
         self.false_faces = FalseFaces()  # objetos confundidos com rosto: não contam como mais uma pessoa
@@ -296,12 +298,19 @@ class Engine:
         """Os rostos sem os pequenos da região de exclusão: para o motor, eles nem foram achados."""
         height, width = detail_size or frame.shape[:2]
         self.seen = frame, width / height
+        for line in self.hidden.finished(now):
+            log(f'[{self.camera.room}] {line}')
         if not self.exclusion.cells:
             return faces
         if (state := self.exclusion.check(frame, self.motion.motion, now)) is not None:
             log(f'[{self.camera.room}] Região de exclusão: {state}')
-        kept = [f for f in faces if not self.exclusion.blocks(f.bbox, width, height)]
-        self.stats['excluded'] += len(faces) - len(kept)
+        kept = []
+        for face in faces:
+            if self.exclusion.blocks(face.bbox, width, height):
+                self.stats['excluded'] += 1
+                self.hidden.add(face.bbox, now)
+            else:
+                kept.append(face)
         return kept
 
     def _pace_by_image(self, moved: bool, now: float) -> None:
@@ -448,6 +457,7 @@ class Engine:
         self._ignored_spots = []
         self.photo_places = PhotoPlaces()
         self.exclusion.restart()
+        self.hidden = IgnoredFaces()
         self.false_faces.clear()
         self.detail_watch.restart(now)
         self.motion.brightness, self.motion.stable_from = [], 0.0

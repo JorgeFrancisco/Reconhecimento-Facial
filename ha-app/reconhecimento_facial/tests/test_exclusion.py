@@ -16,6 +16,7 @@ from adapters.homeassistant import storage
 from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
+from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.vision.view import Shift, View, measure
 
 from tests import test_robustness as base
@@ -199,6 +200,31 @@ class ExclusionTest(unittest.TestCase):
                 valid_cells(bad)
 
 
+class IgnoredTest(unittest.TestCase):
+    def setUp(self):
+        self.faces = IgnoredFaces()
+
+    def see(self, x, y, side, now):
+        self.faces.add((x - side / 2, y - side / 2, x + side / 2, y + side / 2), now)
+
+    def test_a_photo_is_still_and_a_person_walks(self):
+        for n in range(8):
+            self.see(1431 + n % 2, 431, 34, 100.0 + n / 4)
+            self.see(1540 - 20 * n, 400, 60 + n, 100.0 + n / 4)
+        self.assertEqual(self.faces.finished(103.0), [])
+        photo, person = self.faces.finished(107.0)
+        self.assertIn('2 s, 8 leituras, 34 a 34 px, parado em 1431,431', photo)
+        self.assertIn('8 leituras, 60 a 67 px, de 1540,400 a 1400,400, afastou-se 2.', person)
+        self.assertEqual(self.faces.finished(200.0), [])
+
+    def test_a_face_that_never_leaves_gets_a_line_a_minute(self):
+        lines = []
+        for second in range(125):
+            self.see(1431, 431, 34, 100.0 + second)
+            lines += self.faces.finished(100.0 + second)
+        self.assertEqual(len(lines), 2)
+
+
 class PanelTest(base.AppTest):
     def setUp(self):
         super().setUp()
@@ -232,6 +258,9 @@ class PanelTest(base.AppTest):
         self.assertEqual((engine.exclusion.state, engine.tracker.tracks), (ON, []))
         self.assertGreater(engine.stats['excluded'], 0)
         self.assertIn('na_exclusao=', engine.stats_report(time.time() + 61))
+        with mock.patch('facerec.engine.log') as written:
+            engine._outside_region([], self.image, None, time.time() + GONE_AFTER + 60)
+        self.assertIn('[Sala] Ignorado na região de exclusão: ', written.call_args_list[0].args[0])
         self.assertTrue(self.app.rooms[1].engine.tracker.tracks)  # a região é só daquele ambiente
         self.image = look(self.place, 200)
         engine.exclusion.restart()

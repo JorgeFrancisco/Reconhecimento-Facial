@@ -157,7 +157,8 @@ chegar ao lugar certo.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
   servem para perceber o giro.
 - O log diz quando a região começa e deixa de valer, e o resumo de cada minuto mostra quantos rostos ela ignorou
-  (`na_exclusao=`).
+  (`na_exclusao=`). Cada rosto ignorado ganha uma linha, com o tamanho e a posição. `parado em` é a foto da tela; se ele
+  andou, pode ser uma pessoa: refaça a região com menos folga.
 
 ## Cadastrar uma pessoa nova
 

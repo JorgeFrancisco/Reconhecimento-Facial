@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.72
+
+- **Quem a região de exclusão ignorou:** o log agora diz, para cada rosto ignorado, a hora, por quanto tempo, o tamanho e onde ele estava.
+  Parado é a foto da tela; andando pode ser uma pessoa, e então a região está escondendo alguém. Só números: nenhuma imagem é gravada.
+
 ## 1.3.71
 
 - **Erro na região de exclusão:** quando a luz mudava, a conferência da região dava erro (`ValueError`) a cada poucos segundos, e aquele
