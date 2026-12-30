@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Região de exclusão</title>
+<style>
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:0 0 4px}
+p{margin:0 0 12px;color:var(--fraco)}
+.barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid var(--linha);border-radius:8px;background:var(--cartao);color:var(--texto)}
+button{cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{border-color:var(--destaque);box-shadow:inset 0 0 0 1px var(--destaque)}
+button.principal{background:var(--destaque);border-color:var(--destaque);color:#fff}
+@media (prefers-color-scheme:dark){button.principal{color:#111}}
+button:focus-visible,select:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}
+.moldura{overflow:auto;border:1px solid var(--linha);border-radius:8px;background:#000;max-height:75vh}
+canvas{display:block;width:100%;cursor:crosshair}
+#aviso{min-height:1.45em;color:var(--texto)}
+#aviso.erro{color:var(--erro)}
+</style>
+</head>
+<body>
+<main>
+<h1>Região de exclusão</h1>
+<p>Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.</p>
+<div class="barra">
+<label for="ambiente">Ambiente</label><select id="ambiente"></select>
+<button id="atualizar">Atualizar imagem</button>
+</div>
+<div id="aviso" role="status" aria-live="polite">Carregando...</div>
+<div class="barra">
+<button id="marcar" aria-pressed="true">Marcar</button>
+<button id="mover" aria-pressed="false">Mover imagem</button>
+<button id="menos" aria-label="Diminuir a imagem">−</button>
+<button id="mais" aria-label="Aumentar a imagem">+</button>
+</div>
+<div class="moldura"><canvas id="tela" width="1280" height="720" aria-label="Imagem da câmera com os quadradinhos"></canvas></div>
+<div class="barra">
+<button id="salvar" class="principal" disabled>Salvar região</button>
+<button id="limpar" disabled>Desmarcar tudo</button>
+<button id="apagar" disabled>Apagar região salva</button>
+</div>
+<p>Toque num quadradinho para marcar e toque de novo para desmarcar, ou arraste. Se a câmera girar, a região para de valer sozinha e volta quando a câmera voltar ao mesmo lugar.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tela = $('tela'), ctx = tela.getContext('2d');
+let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salva = false, pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
+const textos = {'sem região': 'Nenhuma região marcada neste ambiente.', 'valendo': 'Região valendo.',
+  'a câmera girou': 'A câmera girou: a região salva não está valendo. Volte a câmera, ou marque outra aqui.',
+  'conferindo': 'Região salva. O App está conferindo se a câmera aponta para o mesmo lugar.'};
+
+function avisar(texto, erro) { $('aviso').textContent = texto; $('aviso').className = erro ? 'erro' : ''; }
+async function chamar(caminho, corpo) {
+  const opcoes = corpo ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)} : {};
+  let resposta, dados;
+  try { resposta = await fetch(caminho, opcoes); dados = await resposta.json(); }
+  catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
+  if (!resposta.ok) throw new Error(dados.error || 'Não deu certo');
+  return dados;
+}
+function botoes() {
+  $('salvar').disabled = ocupado || !foto || !marcados.size;
+  $('limpar').disabled = ocupado || !marcados.size;
+  $('apagar').disabled = ocupado || !salva;
+}
+function desenhar() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, tela.width, tela.height);
+  if (foto) ctx.drawImage(foto, 0, 0, tela.width, tela.height);
+  const l = tela.width / colunas, a = tela.height / linhas;
+  ctx.fillStyle = 'rgba(229,57,53,.5)';
+  for (const c of marcados) { const [x, y] = c.split(',').map(Number); ctx.fillRect(x * l, y * a, l, a); }
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = 1; x < colunas; x++) { ctx.moveTo(x * l, 0); ctx.lineTo(x * l, tela.height); }
+  for (let y = 1; y < linhas; y++) { ctx.moveTo(0, y * a); ctx.lineTo(tela.width, y * a); }
+  ctx.stroke(); botoes();
+}
+async function carregar() {
+  const este = ++pedido, ambiente = $('ambiente').value;
+  foto = idFoto = null; marcados.clear(); salva = false; avisar('Carregando a imagem...'); desenhar();
+  try {
+    const dados = await chamar('api/image?room=' + encodeURIComponent(ambiente));
+    const nova = new Image(); nova.src = 'data:image/jpeg;base64,' + dados.jpeg; await nova.decode();
+    if (este !== pedido) return;
+    foto = nova; idFoto = dados.id; salva = dados.cells.length > 0;
+    tela.width = 1280; tela.height = Math.round(1280 * nova.height / nova.width);
+    if (dados.state !== 'a câmera girou') marcados = new Set(dados.cells.map(String));
+    avisar(textos[dados.state] || dados.state);
+  } catch (e) {
+    if (este !== pedido) return;
+    avisar(e.message, true);
+    try { const r = await chamar('api/state?room=' + encodeURIComponent(ambiente)); if (este === pedido) salva = r.cells.length > 0; } catch { }
+  }
+  if (este === pedido) desenhar();
+}
+async function salvar(celulas) {
+  const ambiente = $('ambiente').value, este = pedido;
+  ocupado = true; botoes(); $('ambiente').disabled = $('atualizar').disabled = true;
+  try {
+    let dados = await chamar('api/region', {room: ambiente, id: idFoto, cells: celulas});
+    salva = dados.cells.length > 0;
+    if (!salva) { marcados.clear(); avisar('Região apagada.'); }
+    for (let i = 0; i < 8 && dados.state === 'conferindo'; i++) {
+      avisar(textos.conferindo);
+      await new Promise(r => setTimeout(r, 1000));
+      dados = await chamar('api/state?room=' + encodeURIComponent(ambiente));
+    }
+    if (salva && este === pedido) avisar(textos[dados.state] || dados.state);
+  } catch (e) { avisar(e.message, true); }
+  ocupado = false; $('ambiente').disabled = $('atualizar').disabled = false; desenhar();
+}
+function celula(e) {
+  const r = tela.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * colunas), y = Math.floor((e.clientY - r.top) / r.height * linhas);
+  return [Math.min(Math.max(x, 0), colunas - 1), Math.min(Math.max(y, 0), linhas - 1)];
+}
+function pintar(ate) {
+  // liga o quadradinho anterior ao de agora: num arrasto rápido o navegador pula posições
+  const de = ultimo || ate, n = Math.max(Math.abs(ate[0] - de[0]), Math.abs(ate[1] - de[1]), 1);
+  for (let i = 0; i <= n; i++) {
+    const c = [0, 1].map(k => Math.round(de[k] + (ate[k] - de[k]) * i / n)).join();
+    pintando === 'marcar' ? marcados.add(c) : marcados.delete(c);
+  }
+  ultimo = ate; desenhar();
+}
+tela.addEventListener('pointerdown', e => {
+  if ($('marcar').getAttribute('aria-pressed') !== 'true' || !foto || ocupado || e.button) return;
+  const c = celula(e); tela.setPointerCapture(e.pointerId);
+  pintando = marcados.has(c.join()) ? 'desmarcar' : 'marcar'; ultimo = null; pintar(c); e.preventDefault();
+});
+tela.addEventListener('pointermove', e => { if (pintando) pintar(celula(e)); });
+for (const nome of ['pointerup', 'pointercancel']) tela.addEventListener(nome, () => { pintando = null; });
+function modo(marcar) {
+  $('marcar').setAttribute('aria-pressed', marcar); $('mover').setAttribute('aria-pressed', !marcar);
+  tela.style.touchAction = marcar ? 'none' : 'auto'; tela.style.cursor = marcar ? 'crosshair' : 'default';
+}
+function ampliar(valor) {
+  zoom = Math.min(Math.max(valor, 1), 4); tela.style.width = zoom * 100 + '%';
+  $('menos').disabled = zoom === 1; $('mais').disabled = zoom === 4;
+}
+$('marcar').onclick = () => modo(true); $('mover').onclick = () => modo(false);
+$('mais').onclick = () => ampliar(zoom + 1); $('menos').onclick = () => ampliar(zoom - 1);
+$('ambiente').onchange = $('atualizar').onclick = carregar;
+$('limpar').onclick = () => { marcados.clear(); desenhar(); };
+$('salvar').onclick = () => salvar([...marcados].map(c => c.split(',').map(Number)));
+$('apagar').onclick = () => salvar([]);
+(async () => {
+  modo(true); ampliar(1);
+  try {
+    const dados = await chamar('api/rooms'); colunas = dados.columns; linhas = dados.rows;
+    for (const r of dados.rooms) $('ambiente').add(new Option(r.name, r.slug));
+    await carregar();
+  } catch (e) { avisar(e.message, true); }
+})();
+</script>
+</body>
+</html>

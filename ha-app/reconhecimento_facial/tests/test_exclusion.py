@@ -1,0 +1,285 @@
+"""Região de exclusão: rosto pequeno na tela marcada não conta, e a região para de valer se a câmera girar."""
+
+import base64
+import http.client
+import json
+import threading
+import time
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+from adapters.homeassistant import panel as panel_module
+from adapters.homeassistant import storage
+from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
+from facerec import exclusion as rules
+from facerec.exclusion import CHECK_EVERY, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
+from facerec.vision.view import MOVED, SAME, UNSURE, View, compare
+
+from tests import test_robustness as base
+from tests.helpers import RNG, FakeFace, random_person
+
+CELLS = [(c, r) for c in range(22, 26) for r in range(6, 9)]  # em 1920x1080: x de 1320 a 1560, y de 360 a 540
+
+
+def scene() -> np.ndarray:
+    """Um lugar com muitos cantos, maior que a imagem, para a câmera poder girar."""
+    blocks = RNG.integers(0, 255, (30, 50, 3), dtype=np.uint8)
+    return cv2.resize(blocks, (1000, 600), interpolation=cv2.INTER_NEAREST)
+
+
+def look(place: np.ndarray, x: int = 100, y: int = 100) -> np.ndarray:
+    return place[y:y + 360, x:x + 640].copy()
+
+
+def with_labels(image: np.ndarray) -> np.ndarray:
+    """O logotipo e o relógio que a câmera escreve por cima, longe da borda (perto dela o comparador não usa pontos)."""
+    image = image.copy()
+    cv2.putText(image, 'intelbras', (60, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    cv2.putText(image, '30-12-2026 14:03:34', (60, 310), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+    return image
+
+
+class ViewTest(unittest.TestCase):
+    def test_same_place_turned_and_unknown(self):
+        place = scene()
+        before = View.of(look(place))
+        self.assertEqual(compare(before, View.of(look(place))), SAME)
+        for x, y in ((112, 100), (88, 100), (100, 115), (200, 130)):
+            self.assertEqual(compare(before, View.of(look(place, x, y))), MOVED, (x, y))
+        self.assertEqual(compare(before, View.of(look(scene()))), UNSURE)  # outro lugar
+        self.assertEqual(compare(before, View.of(np.zeros((360, 640, 3), np.uint8))), UNSURE)
+
+    def test_darker_noisy_and_partly_covered_is_still_the_same(self):
+        image = look(scene())
+        dark = np.clip(image * 0.4 + RNG.normal(0, 4, image.shape), 0, 255).astype(np.uint8)
+        dark[:, 200:400] = 30
+        self.assertEqual(compare(View.of(image), View.of(dark)), SAME)
+
+    def test_the_labels_written_by_the_camera_do_not_prove_it_is_the_same(self):
+        blank = np.full((360, 640, 3), 90, np.uint8)
+        labels = View.of(with_labels(blank))
+        self.assertGreater(len(labels.points), 12)
+        self.assertNotEqual(compare(labels, labels), SAME)
+        self.assertNotEqual(compare(View.of(with_labels(look(scene()))), View.of(with_labels(look(scene())))), SAME)
+
+    def test_only_a_place_with_detail_is_usable_and_it_survives_the_disk(self):
+        view = View.of(look(scene()))
+        self.assertTrue(view.usable)
+        self.assertFalse(View.of(np.zeros((360, 640, 3), np.uint8)).usable)
+        self.assertEqual(compare(View.from_json(json.loads(json.dumps(view.to_json()))), view), SAME)
+        with self.assertRaises(ValueError):
+            View.from_json({**view.to_json(), 'marks': base64.b64encode(b'x' * 32).decode()})
+
+
+class ExclusionTest(unittest.TestCase):
+    def setUp(self):
+        self.place = scene()
+        self.region = Exclusion()
+        self.region.set(CELLS, View.of(look(self.place)))
+
+    def blocks(self, x, y, side):
+        return self.region.blocks((x, y, x + side, y + side), 1920, 1080)
+
+    def test_only_a_small_face_inside_the_region_is_blocked(self):
+        self.assertFalse(self.blocks(1420, 420, 34))  # ainda sem conferir para onde a câmera aponta
+        self.assertEqual(self.region.check(look(self.place), 0.0, 100.0), ON)
+        self.assertTrue(self.blocks(1420, 420, 34))
+        self.assertTrue(self.blocks(1360, 400, 76))
+        self.assertFalse(self.blocks(1360, 400, 91))  # quem passa na frente
+        self.assertFalse(self.blocks(1300, 420, 34))  # metade para fora
+        self.assertFalse(self.blocks(700, 420, 34))
+        self.assertFalse(self.blocks(1420, 420, 0))
+        self.assertTrue(self.region.blocks((473, 140, 485, 152), 640, 360))  # em qualquer tamanho de imagem
+
+    def test_it_stops_when_the_camera_turns_and_comes_back_with_it(self):
+        self.region.check(look(self.place), 0.0, 100.0)
+        self.assertIsNone(self.region.check(look(self.place, 200), 0.0, 100.0 + CHECK_EVERY - 1))  # ainda não é hora
+        self.assertEqual(self.region.check(look(self.place, 200), 0.5, 102.0), TURNED)  # tudo mudando: confere antes
+        self.assertFalse(self.blocks(1420, 420, 34))
+        self.assertEqual(self.region.check(look(self.place), 0.0, 110.0), ON)
+        self.assertTrue(self.blocks(1420, 420, 34))
+
+    def test_covered_image_only_stops_it_after_a_while(self):
+        self.region.check(look(self.place), 0.0, 100.0)
+        black = np.zeros((360, 640, 3), np.uint8)
+        self.assertIsNone(self.region.check(black, 0.0, 106.0))
+        self.assertTrue(self.blocks(1420, 420, 34))
+        self.assertEqual(self.region.check(black, 0.0, 100.0 + UNSURE_FOR), WAITING)
+        self.assertFalse(self.blocks(1420, 420, 34))
+
+    def test_a_turned_camera_with_a_covered_image_stays_off(self):
+        self.region.check(look(self.place), 0.0, 100.0)
+        self.region.check(look(self.place, 200), 0.0, 106.0)
+        self.assertIsNone(self.region.check(np.zeros((360, 640, 3), np.uint8), 0.0, 112.0))
+        self.assertEqual(self.region.state, TURNED)
+
+    def test_the_clock_going_back_does_not_stop_the_checks(self):
+        self.region.check(look(self.place), 0.0, 10_000.0)
+        self.region.restart()
+        self.assertEqual(self.region.check(look(self.place, 200), 0.0, 6400.0), TURNED)
+
+    def test_bad_cells_are_refused(self):
+        self.assertEqual(valid_cells([[0, 0], [31, 17]]), [(0, 0), (31, 17)])
+        for bad in (None, {}, [1], [[1]], [[1, 2, 3]], [[-1, 0]], [[32, 0]], [[0, 18]], [[1.0, 2]], [[True, 2]], [['1', 2]]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                valid_cells(bad)
+
+
+class PanelTest(base.AppTest):
+    def setUp(self):
+        super().setUp()
+        mock.patch.object(panel_module, 'log', self.logged.append).start()
+        self.place = scene()
+        self.image = look(self.place)
+        test = self
+
+        def read(camera):
+            camera.seq += 1
+            return test.image, camera.seq
+
+        mock.patch.object(base.FakeCamera, 'read', read).start()
+        self.panel, self.room = self.app.panel, self.app.rooms[0]
+
+    def mark(self, cells=None) -> dict:
+        shown = self.panel.image('sala')
+        return self.panel.save({'room': 'sala', 'id': shown['id'], 'cells': cells or [[9, 8], [10, 8], [9, 9], [10, 9]]})
+
+    def test_a_marked_face_is_not_seen_by_the_app_until_the_camera_turns(self):
+        self.recognizer.embeddings = {190: random_person()}
+        self.detector.faces = [FakeFace(190, 170, 25)]  # tela: x de 180 a 220, y de 160 a 200
+        self.turns(2)
+        self.assertTrue(self.room.engine.tracker.tracks)
+        self.room.engine.pause()
+        self.turns(1)
+        self.room.engine.tracker.tracks = []
+        self.assertEqual(self.mark()['state'], WAITING)
+        self.turns(3)
+        engine = self.room.engine
+        self.assertEqual((engine.exclusion.state, engine.tracker.tracks), (ON, []))
+        self.assertGreater(engine.stats['excluded'], 0)
+        self.assertIn('na_exclusao=', engine.stats_report(time.time() + 61))
+        self.assertTrue(self.app.rooms[1].engine.tracker.tracks)  # a região é só daquele ambiente
+        self.image = look(self.place, 200)
+        engine.exclusion.restart()
+        self.turns(2)
+        self.assertEqual(engine.exclusion.state, TURNED)
+        self.assertTrue(engine.tracker.tracks)
+
+    def test_the_region_survives_a_restart_and_can_be_deleted(self):
+        self.turns(2)
+        self.mark()
+        text = storage.REGIONS.read_text(encoding='utf-8')
+        self.assertNotIn('jpeg', text)
+        self.room.engine.exclusion = Exclusion()
+        panel = Panel(self.app.rooms)
+        self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
+        self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'state': NONE})
+        self.assertEqual(storage.load_regions(), {})
+
+    def test_a_damaged_file_does_not_stop_the_app(self):
+        for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}, {'outra': 1}):
+            storage.save_regions(content)
+            Panel(self.app.rooms)
+            self.assertEqual(self.room.engine.exclusion.state, NONE)
+        storage.REGIONS.write_text('{', encoding='utf-8')
+        self.assertEqual(storage.load_regions(), {})
+
+    def test_what_cannot_be_saved_changes_nothing(self):
+        with self.assertRaisesRegex(Refused, 'Sem imagem'):
+            self.panel.image('sala')
+        self.turns(2)
+        self.mark()
+        kept = self.room.engine.exclusion.cells
+        shown = self.panel.image('sala')['id']
+        for request, why in ((None, 'inválido'), ({'room': 'nada', 'cells': []}, 'não encontrado'), ({'room': [1]}, 'não encontrado'),
+                             ({'room': 'sala', 'cells': [[99, 0]]}, 'inválido'), ({'room': 'sala', 'id': 'x', 'cells': [[1, 1]]}, 'velha'),
+                             ({'room': 'quarto', 'id': shown, 'cells': [[1, 1]]}, 'velha')):
+            with self.subTest(request=request), self.assertRaisesRegex(Refused, why):
+                self.panel.save(request)
+        with mock.patch.object(storage, 'save_regions', return_value=False), self.assertRaisesRegex(Refused, 'gravar'):
+            self.mark([[1, 1]])
+        self.assertEqual(self.room.engine.exclusion.cells, kept)
+        self.image = np.zeros((360, 640, 3), np.uint8)
+        self.turns(2)
+        with self.assertRaisesRegex(Refused, 'escura'):
+            self.mark()
+        for _ in range(KEPT_VIEWS + 3):
+            self.panel.image('sala')
+        self.assertEqual(len(self.panel.views), KEPT_VIEWS)
+
+    # ------------------------------------------------------- servidor ---
+    def serve(self, allowed='127.0.0.1'):
+        server = self.panel.start(('127.0.0.1', 0), allowed)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        stop = threading.Event()
+
+        def loop():
+            while not stop.wait(0.01):
+                self.panel.tick()
+
+        worker = threading.Thread(target=loop, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(stop.set)
+        return server.server_address[1]
+
+    @staticmethod
+    def request(port, method, path, body=None, kind='application/json'):
+        link = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        try:
+            link.request(method, path, body, {'Content-Type': kind} if body is not None else {})
+            answer = link.getresponse()
+            return answer.status, answer.read()
+        finally:
+            link.close()
+
+    def test_the_page_marks_a_region(self):
+        self.turns(2)
+        port = self.serve()
+        status, page = self.request(port, 'GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn('Região de exclusão', page.decode())
+        rooms = json.loads(self.request(port, 'GET', '/api/rooms')[1])
+        self.assertEqual([r['name'] for r in rooms['rooms']], ['Sala', 'Quarto'])
+        shown = json.loads(self.request(port, 'GET', '/api/image?room=sala')[1])
+        jpeg = cv2.imdecode(np.frombuffer(base64.b64decode(shown['jpeg']), np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(jpeg.shape, (360, 640, 3))
+        body = json.dumps({'room': 'sala', 'id': shown['id'], 'cells': [[3, 4]]})
+        self.assertEqual(self.request(port, 'POST', '/api/region', body)[0], 200)
+        self.assertEqual(json.loads(self.request(port, 'GET', '/api/state?room=sala')[1])['cells'], [[3, 4]])
+
+    def test_bad_requests_are_answered_and_the_page_goes_on(self):
+        self.turns(2)
+        port = self.serve()
+        self.assertEqual(self.request(port, 'GET', '/api/image?room=nada')[0], 409)
+        self.assertEqual(self.request(port, 'GET', '/../options.json')[0], 404)
+        self.assertEqual(self.request(port, 'POST', '/api/outra', '{}')[0], 404)
+        self.assertEqual(self.request(port, 'POST', '/api/region', '{')[0], 400)
+        self.assertEqual(self.request(port, 'POST', '/api/region', '{}', 'text/plain')[0], 400)
+        self.assertEqual(self.request(port, 'POST', '/api/region', 'x' * (panel_module.MAX_BODY + 1))[0], 400)
+        with mock.patch.object(self.panel, 'state', side_effect=RuntimeError('defeito')):
+            self.assertEqual(self.request(port, 'GET', '/api/state?room=sala')[0], 500)
+        self.assertTrue(any('defeito' in line for line in self.logged))
+        self.assertEqual(self.request(port, 'GET', '/')[0], 200)
+
+    def test_only_home_assistant_can_open_it(self):
+        port = self.serve(allowed=panel_module.SUPERVISOR_IP)
+        for method, path, body in (('GET', '/', None), ('GET', '/api/rooms', None), ('POST', '/api/region', '{}')):
+            self.assertEqual(self.request(port, method, path, body)[0], 403)
+
+    def test_a_busy_app_and_a_taken_port_are_only_reported(self):
+        with mock.patch.object(panel_module, 'ANSWER', 0.01), self.assertRaisesRegex(Refused, 'ocupado'):
+            self.panel.ask(self.panel.list_rooms)
+        self.panel.tick()  # o pedido abandonado é descartado
+        with mock.patch.object(panel_module, 'ThreadingHTTPServer', side_effect=OSError('porta em uso')):
+            self.assertIsNone(self.panel.start())
+        self.assertIn('porta em uso', self.logged[-1])
+
+    def test_the_grid_of_the_page_is_the_one_of_the_rules(self):
+        self.assertIn(f'colunas = {rules.COLUMNS}, linhas = {rules.ROWS}', panel_module.PAGE.read_text(encoding='utf-8'))
+        for state in (NONE, ON, TURNED, WAITING):
+            self.assertIn(f"'{state}'", panel_module.PAGE.read_text(encoding='utf-8'))

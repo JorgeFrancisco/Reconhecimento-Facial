@@ -20,6 +20,7 @@ from .config import CameraConfig, Settings
 from .confirm import Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
+from .exclusion import Exclusion
 from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
@@ -156,6 +157,8 @@ class Engine:
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
         self.photo_places = PhotoPlaces()
+        self.exclusion = Exclusion()  # região marcada na página do App, onde rosto pequeno não conta
+        self.seen: tuple[np.ndarray, float] | None = None  # última imagem analisada e a proporção certa dela
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
         self.false_faces = FalseFaces()  # objetos confundidos com rosto: não contam como mais uma pessoa
         self._reset_stats(time.time())
@@ -166,7 +169,7 @@ class Engine:
                       'waited': 0, 'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
                       'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
-                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0, 'second_named': 0}
+                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0, 'second_named': 0, 'excluded': 0}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -199,6 +202,7 @@ class Engine:
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
                f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
+            + (f" na_exclusao={s['excluded']} ({self.exclusion.state})" if self.exclusion.cells else '')
             + (f" segundo_modelo={s['second_named']}" if self.second is not None else '')
             + (f" nao_confirmou=({', '.join(f'{r} {n}' for r, n in self.confirmer.refused.most_common())})"
                if self.confirmer.refused else '')
@@ -261,7 +265,7 @@ class Engine:
         detected = self.pace.due(now, occupied, self._everyone_known(now))
         if self.pace.saving:
             self.stats['quiet_frames'] += 1
-        faces = self._detect(frame, detail_size if dual else None) if detected else []
+        faces = self._outside_region(self._detect(frame, detail_size), frame, detail_size, now) if detected else []
 
         self._hear_second(now)
         for track in self.tracker.begin_frame(now):
@@ -287,6 +291,18 @@ class Engine:
 
         self.enrollment.collect(self.tracker.tracks, now, self.presence, self.night)
         return FrameResult(detected, views, marks)
+
+    def _outside_region(self, faces: list, frame: np.ndarray, detail_size: tuple[int, int] | None, now: float) -> list:
+        """Os rostos sem os pequenos da região de exclusão: para o motor, eles nem foram achados."""
+        height, width = detail_size or frame.shape[:2]
+        self.seen = frame, width / height
+        if not self.exclusion.cells:
+            return faces
+        if (state := self.exclusion.check(frame, self.motion.motion, now)) is not None:
+            log(f'[{self.camera.room}] Região de exclusão: {state}')
+        kept = [f for f in faces if not self.exclusion.blocks(f.bbox, width, height)]
+        self.stats['excluded'] += len(faces) - len(kept)
+        return kept
 
     def _pace_by_image(self, moved: bool, now: float) -> None:
         self.pace.image_change(self.motion.motion, now)
@@ -431,6 +447,7 @@ class Engine:
         self.room_light.restart(now)
         self._ignored_spots = []
         self.photo_places = PhotoPlaces()
+        self.exclusion.restart()
         self.false_faces.clear()
         self.detail_watch.restart(now)
         self.motion.brightness, self.motion.stable_from = [], 0.0
@@ -596,6 +613,7 @@ class Engine:
         self.tracker.tracks = []
         self.presence.clear()
         self.confirmer.reset()
+        self.seen = None
 
     def take_passages(self) -> list[dict]:
         passages, self.passages = self.passages, []

@@ -139,6 +139,25 @@ classificado, o que houve com o aprendizado e a melhor nota de foto de quem não
 reconhecido. O histórico e o diário de bordo do HA guardam cada passagem, e o log do App
 também. Só texto e números: nenhuma imagem.
 
+## Região de exclusão
+
+Uma tela que passa fotos, ou um quadro com o rosto de alguém, pode aparecer como "Desconhecido". Para o App ignorar esse
+lugar, abra a página dele (**Configurações > Apps > Reconhecimento Facial > Abrir interface web**), escolha o ambiente,
+marque os quadradinhos sobre a tela e aperte **Salvar região**. No celular, use **+** para ampliar e **Mover imagem** para
+chegar ao lugar certo.
+
+- Só é ignorado o rosto **pequeno** (até 4% da largura da imagem, 77 px em 1920) e que está quase todo dentro da região.
+  Quem passa na frente tem o rosto maior e continua sendo reconhecido. Alguém longe, bem atrás da região, pode ser
+  ignorado: marque só a tela, sem muita folga.
+- O rosto ignorado não conta como pessoa, não aparece nas Passagens, não acelera a busca e não abre oferta de cadastro.
+- **Se a câmera girar**, a região para de valer em alguns segundos, para não esconder outro lugar, e volta sozinha quando a
+  câmera voltar ao mesmo enquadramento. Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
+  conferir, e ela também para de valer até conseguir.
+- A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
+  servem para perceber o giro.
+- O log diz quando a região começa e deixa de valer, e o resumo de cada minuto mostra quantos rostos ela ignorou
+  (`na_exclusao=`).
+
 ## Cadastrar uma pessoa nova
 
 Quando entra alguém que o App não conhece, ele começa a juntar amostras do rosto

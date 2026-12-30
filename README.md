@@ -45,6 +45,7 @@ facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
   room.py                vídeos de um ambiente (um ou dois streams) e resumo de minuto, iguais no HA e no computador
   engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
   room_light.py          luz do ambiente e em que conjunto cada amostra fica
+  exclusion.py           região de exclusão (rosto pequeno ali não conta)
   pace.py                ritmo da detecção (rápido com movimento, devagar com o ambiente parado)
   detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
   tracking.py            acompanha cada rosto entre quadros

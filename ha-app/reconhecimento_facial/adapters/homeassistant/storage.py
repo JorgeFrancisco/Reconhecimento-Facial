@@ -27,13 +27,14 @@ MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
 MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
 SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
+REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'
 
 
-def _write_json(path: Path, content) -> None:
-    """Grava de uma vez. Disco cheio não derruba o App: o ajuste vale até ele reiniciar."""
+def _write_json(path: Path, content) -> bool:
+    """Grava de uma vez (False: não deu). Disco cheio não derruba o App: o ajuste vale até ele reiniciar."""
     tmp = path.with_name(path.name + '.tmp')
     try:
         tmp.write_text(json.dumps(content), encoding='utf-8')
@@ -41,6 +42,8 @@ def _write_json(path: Path, content) -> None:
     except OSError as e:
         if (text := error_text(f'gravar {path.name}', e)) is not None:
             log(text)
+        return False
+    return True
 
 
 def load_switches() -> tuple[bool, set[str], set[str], set[str], set[str]]:
@@ -74,6 +77,18 @@ def load_prefs() -> dict:
 
 def save_prefs(prefs: dict) -> None:
     _write_json(PREFS, prefs)
+
+
+def load_regions() -> dict:
+    try:
+        raw = json.loads(REGIONS.read_text(encoding='utf-8'))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_regions(regions: dict) -> bool:
+    return _write_json(REGIONS, regions)
 
 
 def load_light_days() -> dict:

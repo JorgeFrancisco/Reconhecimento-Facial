@@ -1,0 +1,89 @@
+"""Região de exclusão: quadradinhos marcados na imagem onde um rosto pequeno não conta (ex.: a tela que passa fotos).
+
+Só o rosto pequeno e inteiro dentro da região é ignorado: quem passa na frente dela tem o rosto bem maior. Se a câmera
+girar, a região cobriria outro lugar: ela para de valer, e volta sozinha quando a câmera volta. Na dúvida, não vale:
+é melhor a foto da tela aparecer do que uma pessoa ser ignorada.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+
+from .vision.view import MOVED, SAME, View, compare
+
+COLUMNS, ROWS = 32, 18  # quadradinhos da imagem (60 px cada, em 1920x1080)
+# Lado máximo do rosto ignorado, em fração da largura da imagem (77 px em 1920). Medido na Sala em 30/12/2026: rostos
+# de 30 a 38 px na tela, e de 91 px ou mais em quem passava ao lado dela.
+MAX_FACE = 0.04
+MIN_INSIDE = 0.9  # quanto do rosto precisa estar dentro da região
+CHECK_EVERY = 5.0  # s entre conferências de que a câmera não girou
+CHECK_SOON = 1.0  # idem, com boa parte da imagem mudando (a câmera pode estar girando)
+BIG_CHANGE = 0.2
+UNSURE_FOR = 30.0  # s sem conseguir conferir (alguém tapando a imagem) até a região parar de valer
+
+NONE, ON, TURNED, WAITING = 'sem região', 'valendo', 'a câmera girou', 'conferindo'
+
+
+class Exclusion:
+    def __init__(self) -> None:
+        self.cells: frozenset[tuple[int, int]] = frozenset()  # (coluna, linha)
+        self.view: View | None = None  # para onde a câmera apontava quando a região foi marcada
+        self.state = NONE
+        self._checked_at = self._sure_at = 0.0
+
+    def set(self, cells: Iterable[tuple[int, int]], view: View | None) -> None:
+        self.cells = frozenset(cells) if view is not None else frozenset()
+        self.view = view if self.cells else None
+        self.state = WAITING if self.cells else NONE  # só vale depois da primeira conferência
+        self.restart()
+
+    def restart(self) -> None:
+        """A próxima imagem é conferida na hora (região nova, ou o relógio do sistema voltou)."""
+        self._checked_at = self._sure_at = 0.0
+
+    def check(self, frame: np.ndarray, change: float, now: float) -> str | None:
+        """Confere, de tempos em tempos, se a câmera aponta para o mesmo lugar. Devolve o estado, se mudou."""
+        if self.view is None or now - self._checked_at < (CHECK_SOON if change >= BIG_CHANGE else CHECK_EVERY):
+            return None
+        self._checked_at, before = now, self.state
+        found = compare(self.view, View.of(frame))
+        if found == SAME:
+            self.state, self._sure_at = ON, now
+        elif found == MOVED:
+            self.state = TURNED
+        elif self.state == ON and now - self._sure_at >= UNSURE_FOR:
+            self.state = WAITING
+        return self.state if self.state != before else None
+
+    def blocks(self, box, width: int, height: int) -> bool:
+        """O rosto é pequeno e está dentro da região."""
+        x1, y1, x2, y2 = (float(v) for v in box[:4])
+        if self.state != ON or not 0 < max(x2 - x1, y2 - y1) <= MAX_FACE * width or x2 <= x1 or y2 <= y1:
+            return False
+        # nas medidas dos quadradinhos: cada um vai de n a n + 1
+        x1, x2, y1, y2 = x1 * COLUMNS / width, x2 * COLUMNS / width, y1 * ROWS / height, y2 * ROWS / height
+        inside = sum(max(0.0, min(x2, c + 1) - max(x1, c)) * max(0.0, min(y2, r + 1) - max(y1, r))
+                     for c, r in self.cells)
+        return inside >= MIN_INSIDE * (x2 - x1) * (y2 - y1)
+
+    def to_json(self) -> dict:
+        return {'cells': sorted(self.cells), 'view': self.view.to_json() if self.view is not None else None}
+
+    def load(self, raw) -> None:
+        """Região guardada. Conteúdo estragado dá ValueError, KeyError ou TypeError, e nada muda."""
+        self.set(valid_cells(raw['cells']), View.from_json(raw['view']))
+
+
+def valid_cells(raw) -> list[tuple[int, int]]:
+    """Os quadradinhos recebidos de fora; ValueError se algum não existe."""
+    if not isinstance(raw, list):
+        raise ValueError('lista de quadradinhos inválida')
+    cells = []
+    for cell in raw:
+        if (not isinstance(cell, list) or len(cell) != 2 or any(type(n) is not int for n in cell)
+                or not (0 <= cell[0] < COLUMNS and 0 <= cell[1] < ROWS)):
+            raise ValueError('quadradinho inválido')
+        cells.append((cell[0], cell[1]))
+    return cells

@@ -50,6 +50,7 @@ from .guided_video import GuidedVideo  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
+from .panel import Panel  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
@@ -180,6 +181,7 @@ class HomeAssistantApp:
                        open_second(s, self.gallery))
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
+        self.panel = Panel(self.rooms)  # página do App no HA: região de exclusão
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -209,6 +211,7 @@ class HomeAssistantApp:
         while True:
             start = time.monotonic()  # com o relógio do sistema, ele voltar 1 h faria o laço dormir 1 h
             self.guarded('comandos', self.handle_commands)
+            self.guarded('página do App', self.panel.tick)
             self.hub.enroll_name = clean_name(self.pub.enroll_name)
             for room in self.rooms:
                 self.guarded(f'vídeo {room.camera.of_room}', self.sync_room, room)
@@ -678,7 +681,9 @@ class HomeAssistantApp:
 def main() -> None:
     # processo 1 do contêiner: sem isto o SIGTERM é ignorado, e cada parada levava 10 s e um SIGKILL
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    HomeAssistantApp().run()
+    app = HomeAssistantApp()
+    app.guarded('abrir a página do App', app.panel.start)
+    app.run()
 
 
 if __name__ == '__main__':

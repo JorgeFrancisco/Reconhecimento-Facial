@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.69
+
+- **Região de exclusão:** o App ganhou uma página no Home Assistant (**Abrir interface web**, na tela do App). Nela você marca, em
+  quadradinhos sobre a imagem da câmera, uma tela ou um quadro que mostra fotos de pessoas. Dentro da região, um rosto pequeno não
+  conta como pessoa, não acelera a busca e não abre oferta de cadastro. Quem passa na frente tem o rosto maior e continua sendo
+  reconhecido.
+- Se a câmera girar, a região para de valer sozinha, e volta quando a câmera voltar ao mesmo lugar. O App percebe isso comparando
+  pontos da imagem. Só esses pontos, em números, ficam guardados: nenhuma foto.
+
 ## 1.3.68
 
 - **Foto numa tela que acende e apaga:** as leituras reprovadas na prova de vida agora se somam pelo lugar na imagem, mesmo que o rosto
