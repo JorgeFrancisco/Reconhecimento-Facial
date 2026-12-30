@@ -12,6 +12,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from statistics import median
 
+from .still_photo import PHOTO_SHIFT, moved
+
 MAX_READINGS = 40  # leituras por passagem no log
 MIN_FRAMES = 2  # trilha com um quadro só costuma ser detecção falsa (não vira passagem)
 
@@ -23,7 +25,8 @@ BAD_FACE = 'rosto pequeno, borrado ou de lado'
 UNCERTAIN = 'incerto'
 LOOKALIKE = 'parecido'
 GOOD_UNKNOWN = 'desconhecido com rosto bom'
-NOT_LIVE = 'foto ou tela, ou rosto perto demais da câmera'
+NOT_LIVE = 'não passou na prova de vida (foto, tela ou rosto sem detalhe)'
+TOO_CLOSE = 'rosto perto demais da câmera'
 
 
 def short_name(name: str) -> str:
@@ -73,6 +76,9 @@ class PassageLog:
     lights: Counter = field(default_factory=Counter)  # luz do ambiente nos quadros analisados
     started: str = ''  # por que o rosto não continuou uma trilha já aberta
     readings: list[Reading] = field(default_factory=list)  # no máximo MAX_READINGS, as primeiras
+    first_box: tuple | None = None  # onde o rosto apareceu, na imagem analisada
+    last_box: tuple | None = None
+    farthest: float = 0.0  # o máximo que ele se afastou dali, em lados do rosto
     id_deleted: bool = False  # o ID com que o rosto se parecia foi apagado durante a passagem
 
     def add_light(self, bright: float, sides: float, contrast: float, room_light: str | None,
@@ -125,6 +131,24 @@ class PassageLog:
             'ate_25': front,
             'de_25_a_50': len(yaws) - front - profile,
             'mais_de_50': profile,
+        }
+
+    def add_place(self, box: tuple) -> None:
+        self.first_box, self.last_box = self.first_box or box, box
+        self.farthest = max(self.farthest, moved(self.first_box, box))
+
+    def place_summary(self) -> dict | None:
+        """Onde o rosto esteve (centro, em px da imagem). Sempre no mesmo ponto e parado: foto, tela ou objeto."""
+        if self.first_box is None or self.last_box is None:
+            return None
+        (ax1, ay1, ax2, ay2), (bx1, by1, bx2, by2) = self.first_box, self.last_box
+        return {
+            'x': round((ax1 + ax2) / 2),
+            'y': round((ay1 + ay2) / 2),
+            'x_final': round((bx1 + bx2) / 2),
+            'y_final': round((by1 + by2) / 2),
+            'andou_rostos': round(self.farthest, 2),
+            'parado': self.farthest <= PHOTO_SHIFT,
         }
 
     def add_reading(self, reading: Reading) -> None:
@@ -193,6 +217,7 @@ def summarize(log: PassageLog, room: str, start: float, end: float, min_samples:
         'cadastro_guiado': log.guided or None,
         'luz_rosto': log.light_summary(),
         'angulo_rosto': log.angle_summary(),
+        'posicao': log.place_summary(),
     }
 
 
@@ -206,6 +231,17 @@ def light_text(passage: dict) -> str:
     by_face = f", pelo rosto: {light['pelo_rosto']}" if light['pelo_rosto'] else ''
     return (f" | rosto: brilho {light['brilho']}, lados {sides}, de frente {light['de_frente']}, "
             f"contraste {light['contraste']:.2f}{quality}, ambiente: {light['luz']}{by_face}")
+
+
+def place_text(passage: dict) -> str:
+    """Posição do rosto na imagem, para o log."""
+    place = passage.get('posicao')
+    if not place:
+        return ''
+    if place['parado']:
+        return f" | posição: parado em {place['x']},{place['y']}"
+    return (f" | posição: de {place['x']},{place['y']} a {place['x_final']},{place['y_final']}, "
+            f"afastou-se {place['andou_rostos']:.1f} rostos")
 
 
 def readings_text(log: PassageLog, start: float) -> str:
@@ -242,7 +278,7 @@ def _why_unknown(log: PassageLog, min_samples: int) -> str:
     if log.id_deleted:
         return 'o ID com que se parecia foi apagado'
     reason, _count = log.outcomes.most_common(1)[0]
-    if reason in (BAD_FACE, NOT_LIVE):
+    if reason in (BAD_FACE, NOT_LIVE, TOO_CLOSE):
         return f'{reason} em {log.outcomes[reason]} de {log.frames} quadros'
     if reason == LOOKALIKE:
         name = short_name(log.lookalike.most_common(1)[0][0])

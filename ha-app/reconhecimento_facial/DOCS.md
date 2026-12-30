@@ -132,7 +132,8 @@ como
 - `18:02:20 [Sala] Rosto ignorado (foto ou tela, sem sair do lugar, ...)`: uma foto num porta-retratos ou numa tela, que
   não conta como pessoa. Leva alguns segundos; um rosto já reconhecido pelo nome não entra nesta regra
 
-Os atributos trazem os detalhes: início, fim, duração, semelhança com cada pessoa,
+Os atributos trazem os detalhes: início, fim, duração, posição na imagem (`posicao`: um rosto sempre `parado` no mesmo
+x e y é uma tela, um quadro ou um objeto), semelhança com cada pessoa,
 quantos quadros (e quantos bons), maior tamanho do rosto em px, como cada quadro foi
 classificado, o que houve com o aprendizado e a melhor nota de foto de quem não foi
 reconhecido. O histórico e o diário de bordo do HA guardam cada passagem, e o log do App

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.68
+
+- **Foto numa tela que acende e apaga:** as leituras reprovadas na prova de vida agora se somam pelo lugar na imagem, mesmo que o rosto
+  suma e volte. Antes, cada volta recomeçava a contagem, e a mesma foto aparecia várias vezes como "Desconhecido". Uma leitura
+  aprovada ali, ou o rosto sair do lugar, desfaz a marca.
+- Cada passagem informa **onde o rosto estava na imagem** e se ficou parado, no log e no atributo `posicao` do sensor Passagens. Um
+  rosto sempre parado no mesmo ponto é uma tela, um quadro ou um objeto.
+- O motivo "foto ou tela, ou rosto perto demais da câmera" virou dois: "não passou na prova de vida" e "rosto perto demais da câmera".
+
 ## 1.3.67
 
 - **Cadastro de quem não para na frente da câmera:** as imagens boas de passagens diferentes da mesma pessoa, no mesmo ambiente e em

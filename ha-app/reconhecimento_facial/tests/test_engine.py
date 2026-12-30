@@ -259,7 +259,7 @@ class EngineTest(unittest.TestCase):
             self.now += 10
         self.detector.faces = []
         self.engine.process(FRAME, self.now)
-        self.assertIn('foto ou tela', self.engine.passages[-1]['motivo'])
+        self.assertIn('perto demais', self.engine.passages[-1]['motivo'])
 
     def test_photo_of_a_visitor_does_not_reopen_the_offer(self):
         visitor = random_person()
@@ -812,6 +812,42 @@ class EngineTest(unittest.TestCase):
         self.leave()
         shown = [self.frame_with(FakeFace(300, 200, 40), sample_of(photo, 0.02)) for _ in range(15)]
         self.assertEqual(shown[-1], [])
+
+    def test_photo_seen_in_short_pieces_is_recognized_by_its_place(self):
+        for _ in range(3):  # a tela some da busca antes das 20 leituras, e cada volta é uma trilha nova
+            photo, _shown = self.watch_photo(8)
+            self.now += 600
+            self.leave()
+        self.assertTrue(self.engine.photo_places.is_photo((300, 200, 340, 240)))
+        _photo, shown = self.watch_photo(4)  # horas depois, nem chega a contar como pessoa
+        self.assertEqual(shown[-1], [])
+        self.assertEqual(self.leave(), [])
+
+    def test_place_is_forgotten_when_a_real_face_is_there(self):
+        self.watch_photo(24)
+        self.leave()
+        read = self.engine.stats['faces']
+        while self.engine.stats['faces'] == read:  # com o ambiente calmo, nem todo quadro procura rosto
+            self.watch_photo(1, alive=0.9)
+        self.assertFalse(self.engine.photo_places.is_photo((300, 200, 340, 240)))
+
+    def test_person_walking_past_the_place_of_the_photo_is_not_ignored(self):
+        self.watch_photo(24)
+        self.leave()
+        self.now += 600
+        _face, shown = self.watch_photo(12, step=12)  # sai do lugar da foto, reprovado na prova de vida
+        self.assertTrue(all(shown[2:]))
+
+    def test_passage_tells_where_the_face_was(self):
+        self.watch_photo(6)
+        [still] = self.leave()
+        self.assertEqual((still['posicao']['x'], still['posicao']['y'], still['posicao']['parado']), (320, 220, True))
+        self.assertIn('não passou na prova de vida', still['motivo'])
+        self.now += 600
+        self.watch_photo(6, step=20)
+        [walking] = self.leave()
+        self.assertFalse(walking['posicao']['parado'])
+        self.assertEqual(walking['posicao']['x_final'], 420)
 
     def test_photo_on_a_screen_does_not_stop_the_guided_capture(self):
         weak, seen_here = self.guided_setup()

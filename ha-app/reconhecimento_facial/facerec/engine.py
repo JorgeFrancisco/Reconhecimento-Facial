@@ -27,15 +27,15 @@ from .guided import UNCLEAR, Guided, side_flaw
 from .log import error_text, log
 from .models import face_crop, face_embedding
 from .passages import (
-    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, UNCERTAIN, Reading, angle_label, angle_text, light_text,
-    readings_text, short_name, signed, summarize,
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, TOO_CLOSE, UNCERTAIN, Reading, angle_label, angle_text,
+    light_text, place_text, readings_text, short_name, signed, summarize,
 )
 from .pace import ACTIVE_AFTER_TRIGGER, DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
 from .room_light import RoomLight
 from .second_opinion import SecondOpinion
-from .still_photo import PHOTO_AFTER, PHOTO_AGAIN
+from .still_photo import PHOTO_AFTER, PHOTO_AGAIN, PhotoPlaces
 from .tracking import TRACK_VALIDITY, Track, Tracker, box_of
 from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness, face_light
 from .vision.dual import iou, refine_face, scale_face, stretch
@@ -155,6 +155,7 @@ class Engine:
         self._angle_retry_at = 0.0  # até lá o ângulo não é medido (deu erro)
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
         self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
+        self.photo_places = PhotoPlaces()
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
         self.false_faces = FalseFaces()  # objetos confundidos com rosto: não contam como mais uma pessoa
         self._reset_stats(time.time())
@@ -429,6 +430,7 @@ class Engine:
         self.pace.restart()
         self.room_light.restart(now)
         self._ignored_spots = []
+        self.photo_places = PhotoPlaces()
         self.false_faces.clear()
         self.detail_watch.restart(now)
         self.motion.brightness, self.motion.stable_from = [], 0.0
@@ -618,7 +620,8 @@ class Engine:
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
-        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}')
+        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}'
+            f'{place_text(passage)}')
         if p.readings:
             log(f'[{self.camera.room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}')
 
@@ -632,6 +635,7 @@ class Engine:
             track.in_calm = self.pace.calm(now)
             track.from_nowhere = track.in_calm and not self.presence and self.presence.unidentified_at is None
         p.add(face_side(face), reliable, m.scores)
+        p.add_place(box_of(face))
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
         p.outcomes[view.outcome] += 1
         if view.outcome == RECOGNIZED:
@@ -728,7 +732,9 @@ class Engine:
     def _is_photo(self, track: Track, in_spot: bool) -> bool:
         """Foto num porta-retratos ou numa tela (ver still_photo.py). Quem já tem nome não entra nesta regra."""
         track.still_photo.place(track.box)
-        return (track.still_photo.reads >= (PHOTO_AGAIN if in_spot else PHOTO_AFTER) and not track.name
+        reads = track.still_photo.reads
+        known_place = reads > 0 and self.photo_places.is_photo(track.box)  # trilha nova onde só se viu foto
+        return ((known_place or reads >= (PHOTO_AGAIN if in_spot else PHOTO_AFTER)) and not track.name
                 and not self.enrollment.belongs_to_candidate(track))
 
     @staticmethod
@@ -847,6 +853,7 @@ class Engine:
             track.not_live = NO_LIVENESS
             return
         track.still_photo.read(live, box_of(face))
+        self.photo_places.read(live, box_of(face), track.seen)
         if live < MIN_LIVE:
             track.not_live = f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
             track.forget_good()
@@ -885,7 +892,7 @@ class Engine:
             return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE)
         if track.not_live and track.not_live != NO_LIVENESS:  # sem o modelo, a oferta segue: quem cadastra confere
             return FaceView(face, 'Desconhecido', track.not_live.split(' ')[0].replace('_', ' '), max(m.sim, 0.0),
-                            False, track.id, outcome=NOT_LIVE)
+                            False, track.id, outcome=TOO_CLOSE if track.not_live.startswith('perto') else NOT_LIVE)
         # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
         # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
         quality = self.quality.face_quality(frame, face)  # ~15 ms, só de rosto desconhecido
