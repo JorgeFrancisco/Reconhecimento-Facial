@@ -893,7 +893,7 @@ class EngineTest(unittest.TestCase):
         self.gallery.save_photo(strong, b'jpeg-da-ana', 500.0)
         self.assertFalse(self.gallery.weak(strong))
         before = len(strong.all_prototypes)
-        seen_here = with_similarity(ana, 0.37)  # a própria Ana de lado: parecida, sem dar o nome
+        seen_here = with_similarity(strong.prototypes[0], 0.37)  # a própria Ana de lado: parecida, sem dar o nome
         for _ in range(20):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.01))
             self.hub.tick()
