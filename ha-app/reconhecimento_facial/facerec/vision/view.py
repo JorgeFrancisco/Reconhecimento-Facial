@@ -33,7 +33,7 @@ def _tools():
     return cv2.createCLAHE(3, (8, 8)), cv2.ORB.create(MAX_POINTS, fastThreshold=7), cv2.BFMatcher(cv2.NORM_HAMMING)
 
 
-@dataclass
+@dataclass(eq=False)  # cada vista só é igual a ela mesma: comparar os pontos com == dá erro
 class View:
     """Os pontos de uma imagem."""
 
@@ -68,7 +68,7 @@ class View:
         return cls(points, marks)
 
 
-@dataclass
+@dataclass(eq=False)
 class Shift:
     """Quanto a imagem andou entre duas vistas do mesmo lugar."""
 

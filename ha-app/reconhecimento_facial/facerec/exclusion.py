@@ -35,7 +35,7 @@ KEPT = 6  # vistas guardadas, só em memória, contando a primeira
 NONE, ON, TURNED, WAITING = 'sem região', 'valendo', 'a câmera girou', 'conferindo'
 
 
-@dataclass
+@dataclass(eq=False)  # procurada na lista por ser ela mesma, não pelo conteúdo
 class Known:
     """Uma vista do lugar marcado, e quanto ela está fora da primeira."""
 

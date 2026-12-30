@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.71
+
+- **Erro na região de exclusão:** quando a luz mudava, a conferência da região dava erro (`ValueError`) a cada poucos segundos, e aquele
+  quadro do ambiente não era analisado. Acontecia só na 1.3.70, com uma região marcada.
+
 ## 1.3.70
 
 - **Região de exclusão sem desligar à toa:** a luz mudando ao longo do dia, ou uma cadeira, uma coberta e um monitor saindo do lugar,

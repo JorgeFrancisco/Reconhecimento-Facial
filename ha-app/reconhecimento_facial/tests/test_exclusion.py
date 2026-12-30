@@ -166,6 +166,20 @@ class ExclusionTest(unittest.TestCase):
         self.assertEqual(len(self.region._known), KEPT)
         self.assertIs(self.region._known[0].view, self.region.view)
 
+    def test_real_views_of_changing_light_are_kept_and_used_again(self):
+        def lit(share):  # a parte da direita vira outra coisa: sobram poucos pontos em comum com a vista anterior
+            image = look(self.place)
+            image[:, 640 - share:] = look(scene())[:, 640 - share:]
+            return image
+
+        images = [lit(share) for share in (420, 440, 430, 450, 425)]
+        with mock.patch.object(rules, 'CLEAR', 10_000), mock.patch.object(rules, 'LEARN', 25):  # aprende sempre
+            for turn in range(20):
+                self.region.check(images[turn % 5], 0.0, 100.0 + turn * LEARN_EVERY)
+                self.assertEqual(self.region.state, ON)
+        self.assertEqual(len(self.region._known), KEPT)
+        self.assertIs(self.region._known[0].view, self.region.view)
+
     def test_a_slow_turn_adds_up_and_is_seen(self):
         steps = [('0', {'marcada': (2.0, 60)}), ('1', {'0': (2.0, 60)}), ('2', {'1': (2.0, 60)}), ('3', {'1': (0.0, 60)})]
         self.assertEqual(self.follow(steps), [ON, ON, TURNED, ON])
