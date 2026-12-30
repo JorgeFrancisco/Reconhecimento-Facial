@@ -291,7 +291,7 @@ def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.nd
         return Strong('evidências insuficientes para suspender')
     crossed = float(np.median(own @ others[who].T))
     if crossed >= SAME_PERSON and who not in different:
-        return Strong(f'os cadastros se parecem demais ({_n(crossed)}): podem ser a mesma pessoa com dois nomes. '
+        return Strong(f'os cadastros são muito parecidos ({_n(crossed)}): podem ser a mesma pessoa com dois nomes. '
                       'Se não são, confirme em Pessoas diferentes')
     confirmed = (f'você confirmou que {who} é outra pessoa',) if crossed >= SAME_PERSON else ()
     return Strong('', who, (
@@ -354,7 +354,7 @@ def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[st
             if not row.named:
                 plan[s.key] = Strong('visitante sem nome')
             elif len(mine) + out > total * MAX_SHARE:
-                plan[s.key] = Strong(f'suspeitas demais ({len(mine) + out} de {total}): o lado errado pode ser o outro')
+                plan[s.key] = Strong(f'excesso de suspeitas ({len(mine) + out} de {total}): o lado errado pode ser o outro')
             else:
                 plan[s.key] = strong_evidence(row.sample, clean.get(person, np.empty((0, len(row.sample)))), others,
                                               different(person))

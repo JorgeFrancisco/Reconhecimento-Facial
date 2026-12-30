@@ -37,7 +37,7 @@ class Presence:
         return bool(self.seen)
 
     def mark_unidentified(self, now: float) -> None:
-        """Há um rosto de verdade no ambiente, mas não deu para saber de quem."""
+        """Há um rosto de verdade no ambiente, mas não foi possível saber de quem."""
         self.unidentified_at = now
 
     def clear(self) -> None:

@@ -111,7 +111,7 @@ class GuidedVideo:
         found = kept.exists()
         kept.unlink(missing_ok=True)
         if found:
-            log(f'{kept.name} apagado antes da hora')
+            log(f'{kept.name} apagado antes do prazo')
         return found or recording
 
     def tick(self) -> None:

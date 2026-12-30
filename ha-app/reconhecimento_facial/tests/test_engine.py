@@ -418,7 +418,7 @@ class EngineTest(unittest.TestCase):
         enrollment = self.hub.enrollment
         enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg-ruim', 6.0
         self.assertTrue(self.hub.enroll('Duda'), enrollment.status)
-        self.assertIn('com foto ruim (troca sozinha quando aparecer uma boa)', enrollment.status)
+        self.assertIn('com foto ruim (substituída automaticamente quando houver uma boa)', enrollment.status)
         duda = self.gallery.by_name('Duda')
         self.assertEqual(self.gallery.photo(duda), b'jpeg-ruim')
         self.assertTrue(self.gallery.save_photo(duda, b'jpeg-boa', 300.0))  # a primeira aceitável troca

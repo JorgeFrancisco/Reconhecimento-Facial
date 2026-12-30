@@ -26,9 +26,9 @@ CHECK_INTERVAL = 60.0  # s entre conferências, e só se alguma amostra mudou
 MAX_HISTORY = 200  # alertas encerrados que ficam no registro
 MIXED = 1 / 3  # com essa parte do cadastro sob suspeita, não dá para saber qual é a pessoa certa
 ATTRIBUTES_MAX = 15000  # o HA não guarda atributos com mais de 16 KB
-ONLY_WARNING = 'Só aviso: ela continua valendo'
+ONLY_WARNING = 'Apenas aviso: ela permanece em uso'
 SUSPENDED = 'suspensa: fora do reconhecimento, guardada e pode ser restaurada'
-LEGEND = 'As suspeitas continuam valendo; as suspensas ficam guardadas, fora do reconhecimento, e podem ser restauradas'
+LEGEND = 'As suspeitas permanecem em uso; as suspensas ficam guardadas, fora do reconhecimento, e podem ser restauradas'
 
 
 class SuspectWatch:
@@ -166,13 +166,13 @@ class SuspectWatch:
                 'id': r.identity_id, 'pessoa': r.person, 'tipo': OTHER_PERSON, 'parece_id': r.resembles_id,
                 'parece': r.resembles, 'evidencias': r.evidence, 'medidas': r.measures, 'desde': r.since,
                 'ate': time.time(), 'amostras': [self._place(r)], 'fim': 'restaurada pelo usuário', 'origem': r.origin})
-            log(f'Amostra {r.code} de {r.person} ({r.identity_id}) restaurada: volta a valer e não será mais suspensa')
+            log(f'Amostra {r.code} de {r.person} ({r.identity_id}) restaurada: volta a ser usada e não será mais suspensa')
         self.version += 1
         self._save()
         n = len(records)
         if n == 1:
-            return f'1 amostra restaurada em {records[0].person}. Ela volta a valer e não será mais suspensa'
-        return f'{n} amostras restauradas em {records[0].person}. Elas voltam a valer e não serão mais suspensas'
+            return f'1 amostra restaurada em {records[0].person}. Ela volta a ser usada e não será mais suspensa'
+        return f'{n} amostras restauradas em {records[0].person}. Elas voltam a ser usadas e não serão mais suspensas'
 
     @staticmethod
     def _place(r: SuspendedSample) -> dict:
@@ -234,7 +234,7 @@ class SuspectWatch:
         """O usuário respondeu se os dois são pessoas diferentes. Devolve a mensagem para ele."""
         first, second = (self._who(i, False) for i in ids)
         if not self.gallery.set_different(ids, different):
-            return 'Não deu para gravar (disco cheio?). Nada mudou'
+            return 'Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'
         self._seen = self._work = None  # confere de novo já, com a resposta
         self._next_check = 0.0
         self.version += 1
@@ -261,7 +261,7 @@ class SuspectWatch:
                 alert['atencao'] = (f'{suspects[s.person]} das {total[s.person]} amostras deste cadastro estão sob '
                                     'suspeita: a certa pode ser a outra parte')
             if s.key in plan:
-                alert['nao_suspensa'] = plan[s.key].refusal or 'não deu para gravar em disco'
+                alert['nao_suspensa'] = plan[s.key].refusal or 'não foi possível gravar em disco'
             current[key] = alert
             if key not in self.alerts:
                 why = f'. Não foi suspensa: {alert["nao_suspensa"]}' if 'nao_suspensa' in alert else ''
@@ -357,7 +357,7 @@ class SuspectWatch:
         for ids, value, known in self._similar():
             like = f', semelhança {value:.2f}'.replace('.', ',') if value is not None else ''
             lines.append(f'\nPAR PARECIDO {self._who(ids[0])} e {self._who(ids[1])}{like}: '
-                         + ('confirmado como pessoas diferentes' if known else 'a mesma pessoa com dois nomes, ou parentes?'))
+                         + ('confirmado como pessoas diferentes' if known else 'possivelmente a mesma pessoa com dois nomes, ou parentes'))
         for r in self.gallery.quarantine.samples:
             lines += [f'\nSUSPENSA {r.label}, {r.identity_id}, desde '
                       f'{time.strftime("%d/%m/%Y %H:%M", time.localtime(r.since))}'] + [f'  - {e}' for e in r.evidence]
@@ -374,7 +374,7 @@ class SuspectWatch:
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            log(f'Registro de amostras suspeitas ilegível ({type(e).__name__}): começa de novo. A galeria não é afetada')
+            log(f'Registro de amostras suspeitas ilegível ({type(e).__name__}): será reiniciado. A galeria não é afetada')
             try:
                 os.replace(self.path, self.path.with_name(self.path.name + '.ilegivel'))
             except OSError:

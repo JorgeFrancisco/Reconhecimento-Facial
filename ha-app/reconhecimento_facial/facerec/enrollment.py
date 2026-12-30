@@ -205,7 +205,7 @@ class Enrollment:
                 log(f'Visitante não guardado: só {len(good)} de {len(c.samples)} amostras com qualidade '
                     f'(mínimo {MIN_SAMPLES_VISITOR})')
             elif c.photo is None:
-                log('Visitante não guardado: nenhuma foto do rosto (sem foto não dá para saber quem é)')
+                log('Visitante não guardado: nenhuma foto do rosto (sem foto não é possível saber quem é)')
             else:
                 identity = self.gallery.enroll(good, night=c.night)  # sem nome: "Visitante"
                 photo_status = self._store_photo(identity)
@@ -229,7 +229,7 @@ class Enrollment:
             self.gallery.save_photo(identity, c.photo, score, minimum=0.0)
         if self.gallery.has_photo(identity):
             label = photo_label(identity.photo_score)
-            return 'com foto boa' if label == 'boa' else f'com foto {label} (troca sozinha quando aparecer uma boa)'
+            return 'com foto boa' if label == 'boa' else f'com foto {label} (substituída automaticamente quando houver uma boa)'
         log(f'{self.gallery.display_name(identity)} sem foto: nenhum quadro bom (rosto de frente, nítido e com luz estável)')
         return 'sem foto ainda (aparece quando a pessoa for vista de frente e com boa luz)'
 
@@ -441,7 +441,7 @@ class Enrollment:
         """Nenhuma amostra entrou: são de outra pessoa. A foto e o nome de quem está na imagem não mudam."""
         blocked = self.gallery.blocked
         self.close(f'Não cadastrado: as {len(blocked)} amostras parecem {blocked[0].resembles}, não {name}. Ficaram '
-                   f'suspensas, sem valer. Se forem de {name}, restaure em Amostra suspensa para restaurar')
+                   f'suspensas, fora do reconhecimento. Se forem de {name}, restaure em Amostra suspensa para restaurar')
         self.photos_version += 1
         return True
 

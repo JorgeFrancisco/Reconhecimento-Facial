@@ -83,7 +83,7 @@ class SuspectsSensorTest(base.AppTest):
         self.assertEqual((len(pub.pair_options), pub.pair_choice), (1, mqtt_module.CHOOSE_PAIR))
         pub.different_requested = True  # apertado sem escolher o par: nada muda
         app.handle_commands()
-        self.assertEqual((pub._last_pair, app.gallery.quarantine.different), ('Escolha um par na lista antes', []))
+        self.assertEqual((pub._last_pair, app.gallery.quarantine.different), ('Primeiro, escolha um par na lista', []))
         for suffix, button, confirmed in (('', 'diferentes', 1), (': diferentes', 'desfazer', 0)):
             pub._handle_message(self.client, message(f'{pub.base}/editar/par/escolha/set', label + suffix))
             pub._handle_message(self.client, message(f'{pub.base}/editar/par/{button}', ''))

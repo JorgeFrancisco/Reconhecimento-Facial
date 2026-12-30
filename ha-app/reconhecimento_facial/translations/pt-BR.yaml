@@ -1,10 +1,10 @@
 configuration:
   cameras:
     name: Câmeras
-    description: 'Uma por ambiente. room: nome do ambiente ("Sala", "Recepção"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada ambiente vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera na hora, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
+    description: 'Uma por ambiente. room: nome do ambiente ("Sala", "Recepção"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada ambiente vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera imediatamente, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
   names:
     name: Renomear IDs (opcional)
-    description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. O mais fácil é renomear na aba Gerenciamento (botão "Renomear ID").
+    description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. Recomenda-se renomear na aba Gerenciamento (botão "Renomear ID").
   threshold:
     name: Limiar de reconhecimento
     description: Similaridade mínima (0,2 a 0,9) para considerar que é a mesma pessoa. Maior = mais rigoroso.
@@ -37,13 +37,13 @@ configuration:
     description: Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.
   motion_sensitivity:
     name: Sensibilidade a movimento
-    description: Fração da imagem que precisa mudar para analisar na hora com o ambiente vazio. Alto ignora luzes piscando.
+    description: Fração da imagem que precisa mudar para analisar imediatamente com o ambiente vazio. Alto ignora luzes piscando.
   idle_interval:
     name: Intervalo com o ambiente vazio (segundos)
     description: Com ninguém no ambiente, procura rostos uma vez a cada este intervalo.
   quiet_interval:
     name: Intervalo com a câmera parada (segundos)
-    description: Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar na hora.
+    description: Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar imediatamente.
   confirm_people:
     name: Pessoa confirmada
     description: Cria em cada ambiente os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um ambiente, use o interruptor Confirmar pessoas dele.
@@ -55,7 +55,7 @@ configuration:
     description: Quando o reconhecimento acha alguém parecido, mas sem certeza (rosto escuro, borrado ou de lado), um modelo maior confere os melhores rostos e pode confirmar o nome, cerca de 1 segundo depois. Usa mais processador nesses momentos e mais memória, e baixa 174 MB na primeira vez. Ele só ajuda quem tiver pelo menos 10 amostras novas. Depois de ligar, use Juntar amostras com cada pessoa.
   export_gallery:
     name: Exportar galeria para o /share
-    description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. A cópia é feita uma vez, ao iniciar o App com a opção ligada, e apagada sozinha depois de 24 horas. Deixe desligado no uso normal.
+    description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. A cópia é feita uma vez, ao iniciar o App com a opção ligada, e apagada automaticamente depois de 24 horas. Deixe desligado no uso normal.
   delete_ids:
     name: Apagar IDs
-    description: Um ID por linha (FACE-XXXXXXXX). Ao iniciar, o App apaga esses IDs da galeria, com amostras e foto. Não tem volta; depois de apagar, pode esvaziar a lista.
+    description: Um ID por linha (FACE-XXXXXXXX). Ao iniciar, o App apaga esses IDs da galeria, com amostras e foto. Esta ação não pode ser desfeita; depois de apagar, pode esvaziar a lista.

@@ -15,7 +15,7 @@ from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
 from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
-from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
+from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.vision.view import Shift, View, measure
 
@@ -127,7 +127,16 @@ class ExclusionTest(unittest.TestCase):
         black = np.zeros((360, 640, 3), np.uint8)
         self.assertIsNone(self.region.check(black, 0.0, 106.0))
         self.assertTrue(self.blocks(1420, 420, 34))
-        self.assertEqual(self.region.check(black, 0.0, 100.0 + UNSURE_FOR), WAITING)
+        self.assertEqual(self.region.check(black, 0.0, 100.0 + UNSURE_FOR), LOST)
+        self.assertFalse(self.blocks(1420, 420, 34))
+        self.assertEqual(self.region.check(look(self.place), 0.0, 140.0), ON)
+
+    def test_a_place_never_recognized_is_not_checked_forever(self):
+        other = look(scene())  # a câmera foi virada para outro lado antes de o App começar
+        self.assertIsNone(self.region.check(other, 0.0, 100.0))
+        self.assertIsNone(self.region.check(other, 0.0, 99.0 + UNSURE_FOR))
+        self.assertEqual(self.region.state, WAITING)
+        self.assertEqual(self.region.check(other, 0.0, 105.0 + UNSURE_FOR), LOST)
         self.assertFalse(self.blocks(1420, 420, 34))
 
     def test_a_turned_camera_with_a_covered_image_stays_off(self):
@@ -295,8 +304,8 @@ class PanelTest(base.AppTest):
         kept = self.room.engine.exclusion.cells
         shown = self.panel.image('sala')['id']
         for request, why in ((None, 'inválido'), ({'room': 'nada', 'cells': []}, 'não encontrado'), ({'room': [1]}, 'não encontrado'),
-                             ({'room': 'sala', 'cells': [[99, 0]]}, 'inválido'), ({'room': 'sala', 'id': 'x', 'cells': [[1, 1]]}, 'velha'),
-                             ({'room': 'quarto', 'id': shown, 'cells': [[1, 1]]}, 'velha')):
+                             ({'room': 'sala', 'cells': [[99, 0]]}, 'inválido'), ({'room': 'sala', 'id': 'x', 'cells': [[1, 1]]}, 'desatualizada'),
+                             ({'room': 'quarto', 'id': shown, 'cells': [[1, 1]]}, 'desatualizada')):
             with self.subTest(request=request), self.assertRaisesRegex(Refused, why):
                 self.panel.save(request)
         with mock.patch.object(storage, 'save_regions', return_value=False), self.assertRaisesRegex(Refused, 'gravar'):
@@ -381,5 +390,5 @@ class PanelTest(base.AppTest):
 
     def test_the_grid_of_the_page_is_the_one_of_the_rules(self):
         self.assertIn(f'colunas = {rules.COLUMNS}, linhas = {rules.ROWS}', panel_module.PAGE.read_text(encoding='utf-8'))
-        for state in (NONE, ON, TURNED, WAITING):
+        for state in (NONE, ON, TURNED, WAITING, LOST):
             self.assertIn(f"'{state}'", panel_module.PAGE.read_text(encoding='utf-8'))

@@ -49,7 +49,7 @@ class ExportedCopy:
                 self._save()
         elif self.state and not self.state['option_off']:
             log('Exportar galeria: a cópia desta vez já foi feita. Para outra, desligue a opção, reinicie o App '
-                'e ligue de novo')
+                'e ligue novamente')
         else:
             self._export()
         self._warn_forgotten()
@@ -78,7 +78,7 @@ class ExportedCopy:
             self._forget()  # o próximo início tenta de novo
             return
         self._save()
-        log(f'Galeria e fotos exportadas para {storage.SHARE}. A cópia é apagada sozinha em 24 h. Desligue a opção '
+        log(f'Galeria e fotos exportadas para {storage.SHARE}. A cópia é apagada automaticamente em 24 h. Desligue a opção '
             '"Exportar galeria" depois da troca')
 
     @staticmethod
@@ -141,5 +141,5 @@ class ExportedCopy:
                  storage.SUSPENDED.name)
         found = [n for n in names if n not in ours and (storage.SHARE / n).exists()]
         if found:
-            log(f'Atenção: {storage.SHARE} tem dados de rostos que o App não apaga sozinho ({", ".join(found)}). '
+            log(f'Atenção: {storage.SHARE} tem dados de rostos que o App não apaga automaticamente ({", ".join(found)}). '
                 'Se não precisar mais deles, apague')

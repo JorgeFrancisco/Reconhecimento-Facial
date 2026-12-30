@@ -91,7 +91,7 @@ def parse_args() -> argparse.Namespace:
                     'com a tecla "c", ou a webcam 0)')
     ap.add_argument('--camera', metavar='NOME', help='câmera de <data>/cameras.txt pelo nome (com o secundário dela)')
     ap.add_argument('--detect-source', help='stream secundário (como a opção detect_source do App do HA); '
-                    'com uma câmera de cameras.txt, vale o secundário escrito lá')
+                    'com uma câmera de cameras.txt, é usado o secundário indicado no arquivo')
     ap.add_argument('--data', type=Path, default=DEFAULT_DATA, help='pasta da galeria e das fotos (padrão: data/)')
     ap.add_argument('--det-size', type=int, help='entrada do detector em px (padrão 320 na webcam, 640 no resto)')
     ap.add_argument('--threshold', type=float, help=f'semelhança mínima para dar o nome (padrão {d.threshold})')

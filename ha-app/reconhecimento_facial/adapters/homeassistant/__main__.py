@@ -389,7 +389,7 @@ class HomeAssistantApp:
         except Exception as e:  # noqa: BLE001 - um botão com problema não segura os outros
             if (text := error_text(f'botão {name}', e)) is not None:
                 log(text)
-            message = hide_password(f'{name}: não deu certo ({type(e).__name__}: {e}). Veja o log do App')
+            message = hide_password(f'{name}: falhou ({type(e).__name__}: {e}). Consulte o log do App')
         if message:
             status(message)
 

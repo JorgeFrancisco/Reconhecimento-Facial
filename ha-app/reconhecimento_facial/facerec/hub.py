@@ -166,7 +166,7 @@ class Hub:
         if done and (warning := self.suspects.tick()):
             self.enrollment.status = f'{warning}. {self.enrollment.status}'
         if done and self.gallery.unsaved:
-            self.enrollment.status = ('ATENÇÃO: ainda não gravado no disco (cheio?), novas tentativas a cada minuto. '
+            self.enrollment.status = ('ATENÇÃO: ainda não gravado (verifique o espaço em disco), novas tentativas a cada minuto. '
                                       + self.enrollment.status)
         if done and visitor is not None and all(i is not visitor for i in self.gallery.identities):
             # o visitante foi juntado a quem já tinha esse nome: o que estava em andamento segue nessa pessoa
@@ -186,14 +186,14 @@ class Hub:
             return 'Escolha uma amostra suspensa na lista antes de restaurar'
         done = self.gallery.restore_suspended(records)
         if not done:
-            return 'Não deu para gravar a restauração (disco cheio?). As amostras continuam suspensas e guardadas'
+            return 'Não foi possível gravar a restauração. Verifique o espaço em disco. As amostras continuam suspensas e guardadas'
         return self.suspects.note_restored(done)
 
     def set_different(self, choice: str, different: bool) -> str:
         """Botões "São pessoas diferentes" e "Desfazer pessoas diferentes": o par escolhido na lista."""
         found = self.suspects.pair_options().get(choice)
         if found is None:
-            return 'Escolha um par na lista antes'
+            return 'Primeiro, escolha um par na lista'
         ids, known = found
         if known == different:
             return 'Esse par já está confirmado' if known else 'Esse par não está confirmado: não há o que desfazer'
@@ -222,7 +222,7 @@ class Hub:
         if not new_name or reserved_name(new_name):
             return 'Digite o novo nome'
         if identity.id in self.settings.fixed_names:
-            return f'{identity.id} tem nome fixo na opção "Renomear IDs" do App. Tire de lá para editar aqui'
+            return f'{identity.id} tem nome fixo na opção "Renomear IDs" do App. Remova-o da opção para editar aqui'
         other = self.gallery.by_name(new_name, exclude=identity)
         if other is not None:
             return f'Já existe outro ID com o nome {new_name} ({other.id}). Escolha outro nome'
@@ -245,7 +245,7 @@ class Hub:
         name = self.gallery.display_name(identity)
         if self.gallery.has_name(identity):
             if clean_name(typed_name).casefold() != name.casefold():
-                return f'Nada foi apagado. Para apagar {name}, digite esse nome em "Nome para confirmar" e aperte de novo'
+                return f'Nada foi apagado. Para apagar {name}, digite esse nome em "Nome para confirmar" e aperte novamente'
             return self._remove(identity, None, f'{name} ({identity.id}): ID apagado, com amostras e foto')
         return self._remove(identity, None, f'Visitante {identity.id} apagado, com amostras e foto')
 
@@ -275,5 +275,5 @@ class Hub:
             engine.forget_identity(identity.id, name, shared, person)
         log(message)
         if self.gallery.unsaved or self.gallery.has_photo(identity):
-            return f'ATENÇÃO: ainda não gravado no disco (cheio?), veja o log do App. {message}'
+            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
         return message

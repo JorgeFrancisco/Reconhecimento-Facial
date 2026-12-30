@@ -51,7 +51,7 @@ class PhotoSwap:
             return 'Escolha um ID na lista antes de trocar a foto'
         name = self.gallery.display_name(identity)
         if not self.gallery.has_photo(identity):
-            return f'{name} ainda não tem foto: a primeira aceitável entra sozinha'
+            return f'{name} ainda não tem foto: a primeira aceitável será usada automaticamente'
         if self.swap is not None:
             if self.swap.identity is identity:
                 self.swap.until, self.swap.room = now + self.duration, room
@@ -68,7 +68,7 @@ class PhotoSwap:
     def _running_text(self, s: _Swap) -> str:
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
-            return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do tempo, uma melhor ainda a troca'
+            return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do prazo, uma melhor ainda pode substituí-la'
         camera = f'a câmera {s.room}' if s.room else 'a câmera'
         return f'Trocando a foto de {name}: fique de frente para {camera}, perto e com luz'
 

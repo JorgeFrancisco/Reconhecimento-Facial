@@ -32,7 +32,8 @@ LEARN = 50  # pontos em comum para uma imagem virar vista nova: com menos, a med
 LEARN_EVERY = 60.0  # s entre vistas novas
 KEPT = 6  # vistas guardadas, só em memória, contando a primeira
 
-NONE, ON, TURNED, WAITING = 'sem região', 'valendo', 'a câmera girou', 'conferindo'
+NONE, ON, TURNED, WAITING = 'sem região', 'válida', 'câmera movida', 'conferindo'
+LOST = 'não é válida'  # o App não reconhece o lugar há UNSURE_FOR: giro grande, luz muito diferente ou imagem tapada
 
 
 @dataclass(eq=False)  # procurada na lista por ser ela mesma, não pelo conteúdo
@@ -67,10 +68,11 @@ class Exclusion:
         if self.view is None or now - self._checked_at < (CHECK_SOON if change >= BIG_CHANGE else CHECK_EVERY):
             return None
         self._checked_at, before = now, self.state
+        self._sure_at = self._sure_at or now  # o prazo do "não sei" conta da primeira conferência
         moved = self._moved(View.of(frame), now)
         if moved is None:
-            if self.state == ON and now - self._sure_at >= UNSURE_FOR:
-                self.state = WAITING
+            if self.state in (ON, WAITING) and now - self._sure_at >= UNSURE_FOR:
+                self.state = LOST
         elif moved > MAX_SHIFT:
             self.state = TURNED
         else:

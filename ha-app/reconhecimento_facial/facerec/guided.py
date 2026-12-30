@@ -183,13 +183,13 @@ class Guided:
         seen = _refused_text(c)
         if len(c.samples) < MIN_SAMPLES:
             log(f'Cadastro guiado: {head}, nada guardado. {seen}')
-            return (f'{head} (mínimo {MIN_SAMPLES}), nada guardado. {seen} Tente de novo com a pessoa de frente, '
+            return (f'{head} (mínimo {MIN_SAMPLES}), nada guardado. {seen} Tente novamente com a pessoa de frente, '
                     'perto da câmera e com luz')
         mean = normalize(np.mean(c.samples, axis=0))
         same = [float(e @ mean) >= SIM_SAME_PERSON for e in c.samples]
         if sum(same) < MIN_SAMPLES:
             log(f'Cadastro guiado de {c.name}: amostras muito diferentes entre si, nada guardado')
-            return f'{c.name}: as amostras ficaram muito diferentes entre si (outra pessoa junto?), nada guardado'
+            return f'{c.name}: as amostras ficaram muito diferentes entre si (possivelmente havia outra pessoa na imagem), nada guardado'
         before = c.identity.samples_text()
         parts = []
         for night in (False, True):  # cada rosto vai para a gaveta da luz em que foi visto

@@ -40,7 +40,7 @@ RESTORE_HINT = 'Escolha a amostra suspensa e aperte Restaurar'
 NO_PAIR, CHOOSE_PAIR = 'Nenhum par parecido', 'Escolha um par'
 PAIR_HINT = 'Se os dois do par são pessoas diferentes, escolha o par e confirme'
 EDIT_HINT = 'Escolha um ID, digite o novo nome e aperte Renomear'
-DELETE_HINT = 'Escolha o ID e aperte Apagar ID. Não tem volta'
+DELETE_HINT = 'Escolha o ID e aperte Apagar ID. Esta ação não pode ser desfeita'
 CHOOSE_PERSON = 'Escolha a pessoa'
 PHOTO_HINT = 'Escolha o ID e a câmera e aperte Trocar foto, com a pessoa de frente para ela'
 GUIDED_HINT = 'Escolha o ID e a câmera e aperte Juntar amostras, com a pessoa sozinha na frente dela'
@@ -81,7 +81,7 @@ def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
         slug = camera.slug
         if not slug.strip('_'):
             log(f'Ambiente "{camera.room}" ignorado: o nome precisa ter letras ou números sem acento '
-                '(viram o identificador das entidades no HA)')
+                '(eles formam o identificador das entidades no HA)')
             continue
         uids = {f'{slug}{suffix}': f'"{camera.room}"' for suffix in ROOM_SUFFIXES}
         if not accepted:
@@ -89,7 +89,7 @@ def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
         clash = next((uid for uid in uids if uid in owner), None)
         if clash is not None:
             log(f'Ambiente "{camera.room}" ignorado: as entidades dele no HA teriam o mesmo identificador '
-                f'(reconhecimento_facial_{clash}) que as de {owner[clash]}. Dê um nome bem diferente')
+                f'(reconhecimento_facial_{clash}) que as de {owner[clash]}. Use um nome mais diferente')
             continue
         owner |= uids
         accepted.append(camera)

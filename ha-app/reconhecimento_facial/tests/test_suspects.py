@@ -165,7 +165,7 @@ class WatchTest(SuspectsTest):
             self.assertEqual(sample['amostra'], fingerprint(self.ana.prototypes[sample['posicao'] - 1]))
             self.assertIn(f'amostra {sample["amostra"]}', self.logs.getvalue())
             self.assertIn(alert['evidencias'][0], self.logs.getvalue())
-        self.assertIn('As suspeitas continuam valendo', watch.text())
+        self.assertIn('As suspeitas permanecem em uso', watch.text())
         self.assertNotIn('prototypes', json.dumps(saved))
 
     def test_restart_keeps_the_date_and_does_not_repeat_the_log(self):
@@ -392,7 +392,7 @@ class SuspensionTest(SuspectsTest):
 
     def test_mass_suspension_is_refused(self):
         self.ana.prototypes += photos_of(self.people['Bia'], 10)
-        self.assertIn('suspeitas demais', self.refusal())
+        self.assertIn('excesso de suspeitas', self.refusal())
 
     def test_limit_counts_what_is_already_suspended(self):
         self.ana.night_prototypes = []
@@ -569,7 +569,7 @@ class DifferentPeopleTest(SuspectsTest):
         self.watch.set_different(self.ids, True)
         self.watch.check_now()
         self.assertEqual((self.held(), self.watch.count), (0, 3))
-        self.assertTrue(all('suspeitas demais' in a['nao_suspensa'] for a in self.watch.alerts.values()))
+        self.assertTrue(all('excesso de suspeitas' in a['nao_suspensa'] for a in self.watch.alerts.values()))
 
     def test_batch_of_the_relative_is_blocked_after_confirming(self):
         batch = self.shots('Bia', 6)
@@ -603,7 +603,7 @@ class DifferentPeopleTest(SuspectsTest):
 
     def test_full_disk_changes_nothing(self):
         with mock.patch.object(SuspendedStore, 'save', return_value=False):
-            self.assertIn('Nada mudou', self.watch.set_different(self.ids, True))
+            self.assertIn('Nenhuma alteração foi feita', self.watch.set_different(self.ids, True))
         self.assertEqual(self.gallery.quarantine.different, [])
 
     def test_file_of_the_previous_version(self):

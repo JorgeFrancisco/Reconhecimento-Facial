@@ -138,7 +138,7 @@ class ExportTest(base.TempDataTest):
         self.now += 48 * HOUR
         copy.tick()
         self.assertEqual(self.shared(), {'gallery.json'})
-        self.assertTrue(self.said('não apaga sozinho (gallery.json)'))
+        self.assertTrue(self.said('não apaga automaticamente (gallery.json)'))
 
     def test_nothing_to_do_without_the_option(self):
         self.start(wanted=False).tick()

@@ -288,7 +288,7 @@ def _why_unknown(log: PassageLog, min_samples: int) -> str:
     good = log.outcomes[GOOD_UNKNOWN]
     if good < min_samples:
         return f'rosto bom em {good} quadros, poucos para pessoa nova (mínimo {min_samples})'
-    return f'rosto bom em {good} quadros, mas acompanhado por pouco tempo para virar pessoa nova'
+    return f'rosto bom em {good} quadros, mas acompanhado por pouco tempo para ser considerado pessoa nova'
 
 
 def _learn_summary(attempts: list) -> str | None:

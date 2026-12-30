@@ -3,7 +3,7 @@
 Lê uma ou mais câmeras RTSP (direto da câmera ou via go2rtc), reconhece rostos com o uniface e
 cria no Home Assistant, para cada ambiente, o sensor **Quem está na Sala**
 (`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
-"Desconhecido", "Alguém não identificado" (viu um rosto, mas não deu para saber de quem) ou
+"Desconhecido", "Alguém não identificado" (viu um rosto, mas não foi possível saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
 **Nenhum vídeo nem captura é gravado**, a não ser que você ligue **Gravar vídeo do Juntar amostras** (vem desligado; veja
@@ -112,7 +112,7 @@ automação não confundir isso com ambiente vazio:
   motivo, a contagem e a luz do ambiente mostram o mesmo texto e a lista fica vazia, com o aviso. Os
   outros ambientes seguem normais, e o log do App tem o erro completo.
 
-Uma falha isolada não muda nada. Quando a análise volta, o estado normal volta sozinho: o tempo
+Uma falha isolada não muda nada. Quando a análise volta, o estado normal volta automaticamente: o tempo
 sem ver o ambiente não conta como ausência, então quem estava lá continua até o **Tempo de presença**
 acabar. Numa automação que apaga a luz, espere o estado "Ninguém" em vez de "qualquer estado que não
 seja um nome".
@@ -150,13 +150,13 @@ chegar ao lugar certo.
   Quem passa na frente tem o rosto maior e continua sendo reconhecido. Alguém longe, bem atrás da região, pode ser
   ignorado: marque só a tela, sem muita folga.
 - O rosto ignorado não conta como pessoa, não aparece nas Passagens, não acelera a busca e não abre oferta de cadastro.
-- **Se a câmera girar**, a região para de valer em alguns segundos, para não esconder outro lugar, e volta sozinha quando a
+- **Se a câmera girar**, a região deixa de ser válida em alguns segundos, para não esconder outro lugar, e volta a ser válida quando a
   câmera voltar ao mesmo enquadramento. Mudar a luz, abrir uma porta ou mover uma cadeira não conta como giro.
   Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
-  conferir, e ela também para de valer até conseguir.
+  conferir, e ela também deixa de ser válida até conseguir.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
   servem para perceber o giro.
-- O log diz quando a região começa e deixa de valer, e o resumo de cada minuto mostra quantos rostos ela ignorou
+- O log diz quando a região passa a ser válida e quando deixa de ser, e o resumo de cada minuto mostra quantos rostos ela ignorou
   (`na_exclusao=`). Cada rosto ignorado ganha uma linha, com o tamanho e a posição. `parado em` é a foto da tela; se ele
   andou, pode ser uma pessoa: refaça a região com menos folga.
 
@@ -174,7 +174,7 @@ Quem passa sem parar também conta: imagens boas de passagens diferentes da mesm
 - **Foto ruim** (pessoa vista sempre de longe ou no escuro): a oferta aparece mesmo assim,
   com a melhor foto que houver e o aviso `foto ruim: confira quem é antes de cadastrar`. Se
   ela se parecer com alguém cadastrado, o status começa com `ATENÇÃO, parece Fulana`. A foto
-  é trocada sozinha quando aparecer uma aceitável.
+  é substituída automaticamente quando aparecer uma aceitável.
 - **Nome sugerido**: se a pessoa nova se parece com alguém cadastrado, o campo **Nome para
   cadastrar** já vem com o nome dele (só com o campo vazio); se não for, troque antes de
   cadastrar. Quando a oferta encerra, a sugestão sai do campo.
@@ -246,7 +246,7 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
   tem prioridade).
 - Se o nome digitado já existir, as amostras são somadas a essa pessoa.
 - Foto **aceitável** é nota 120 ou mais, **boa** 400 ou mais; abaixo disso é ruim. A foto é
-  trocada sozinha quando aparece uma melhor (nota pelo menos 15% maior). A nota conta nitidez, luz,
+  substituída automaticamente quando aparece uma melhor (nota pelo menos 15% maior). A nota conta nitidez, luz,
   cabeça de frente, olhos abertos e o olhar: quem olha para baixo, como para um monitor, fica com nota
   ruim. Ela só serve para mostrar quem é; o reconhecimento usa as amostras, não a foto.
 - Se ninguém der nome até o fim da oferta, a pessoa fica guardada como **Visitante**
@@ -259,7 +259,7 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 O App confere se alguma amostra de um cadastro é de outra pessoa (por exemplo, por um nome digitado errado). Conforme
 as evidências, ele avisa ou suspende. **Nada é apagado.**
 
-**Amostras suspeitas** continuam valendo. Nos atributos, cada alerta traz a pessoa e o ID, o tipo, com quem parece, as
+**Amostras suspeitas** permanecem em uso. Nos atributos, cada alerta traz a pessoa e o ID, o tipo, com quem parece, as
 evidências com os números, por que não foi suspensa, desde quando, e as amostras (código, gaveta de luz e posição).
 
 - **parece outra pessoa**: está mais perto do conjunto de outra pessoa cadastrada, com pelo menos três evidências.
@@ -331,7 +331,7 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
   **Trocar foto - resultado**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
   mas o App nem sempre percebe a mão.
 - Para apagar um ID: escolha em **ID para editar** e aperte **Apagar ID**. Quem tem nome só é apagado com esse nome
-  digitado em **Nome para confirmar**. Saem as amostras, a foto e a cópia de segurança; não tem volta. O resultado aparece em
+  digitado em **Nome para confirmar**. Saem as amostras, a foto e a cópia de segurança; esta ação não pode ser desfeita. O resultado aparece em
   **Apagar ID - resultado**.
 - Se um visitante era alguém já cadastrado, escolha o visitante em **ID para editar**, a pessoa em **Pessoa certa** e aperte
   **É esta pessoa**: o visitante é apagado, sem passar amostras nem foto para ela. Quem era fica anotado no log.
@@ -379,11 +379,11 @@ como outra pessoa e não herda o nome de quem estava ali.
 
 ## Atualização de versões antigas
 
-Ao atualizar, as opções e a galeria são convertidas sozinhas, mantendo os valores configurados:
+Ao atualizar, as opções e a galeria são convertidas automaticamente, mantendo os valores configurados:
 
 - **Da 0.6 para 0.7 ou mais nova:** as opções passaram a ter nomes em inglês (`limiar` virou
   `threshold`, por exemplo) e a galeria e as fotos mudaram de formato. A galeria antiga fica
-  guardada em `/data/galeria.json.migrada` e é apagada sozinha uma hora depois, quando a nova
+  guardada em `/data/galeria.json.migrada` e é apagada automaticamente uma hora depois, quando a nova
   já está em uso.
 - **Da 0.7 para 0.8 ou mais nova:** as opções `source` e `room` (uma câmera só) viraram a
   lista **Câmeras**.

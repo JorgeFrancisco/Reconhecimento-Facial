@@ -142,7 +142,7 @@ class SecondOpinion:
             reason = 'ilegíveis'
         aside = self.path.with_name(f'{self.path.name}.recusada-{time.strftime("%Y%m%d-%H%M%S")}')
         os.replace(self.path, aside)
-        log(f'Amostras do segundo modelo {reason}: guardadas como {aside.name}, e ele recomeça sem nenhuma')
+        log(f'Amostras do segundo modelo {reason}: guardadas como {aside.name}. Ele será reiniciado sem amostras')
         return {}
 
     def save(self, force: bool = False) -> None:

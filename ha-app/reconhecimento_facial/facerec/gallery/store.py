@@ -126,7 +126,7 @@ def parse_gallery(text: str, accept_v1: bool = False, model: EmbeddingModel | No
                 if model is not None and isinstance(made_with, str) and made_with != model.name:
                     raise OtherModelError(
                         f'galeria feita com outro modelo de reconhecimento ({made_with}; o deste App é {model.name}). '
-                        f'As amostras não se comparam: volte à versão anterior do App ou cadastre as pessoas de novo'
+                        f'As amostras não se comparam: volte à versão anterior do App ou cadastre as pessoas novamente'
                     )
                 plain = version == PLAIN_SAMPLES
                 found = _validate(content.get('items'), model, plain or model is not None and made_with != model.name)

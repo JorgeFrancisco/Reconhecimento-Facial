@@ -52,7 +52,7 @@ class Panel:
                 try:
                     room.engine.exclusion.load(self.saved[slug])
                 except (ValueError, KeyError, TypeError):
-                    log(f'Região de exclusão {room.camera.of_room} ilegível: marque de novo na página do App')
+                    log(f'Região de exclusão {room.camera.of_room} ilegível: marque novamente na página do App')
 
     # ------------------------------------------------ laço principal ---
     def tick(self) -> None:
@@ -83,11 +83,11 @@ class Panel:
         """A imagem de agora, com a região dela."""
         room = self._room(slug)
         if room.engine.seen is None or not room.on or not room.connected:
-            raise Refused('Sem imagem agora: o reconhecimento está desligado ou a câmera está fora do ar')
+            raise Refused('Sem imagem agora: o reconhecimento está desligado ou a câmera está indisponível')
         frame, aspect = room.engine.seen
         done, jpeg = cv2.imencode('.jpg', stretch(frame, aspect), [cv2.IMWRITE_JPEG_QUALITY, 85])
         if not done:
-            raise Refused('Não deu para preparar a imagem')
+            raise Refused('Não foi possível preparar a imagem')
         shown = secrets.token_hex(8)
         self.views[shown] = slug, View.of(frame)
         while len(self.views) > KEPT_VIEWS:
@@ -116,9 +116,9 @@ class Panel:
         if cells:
             shown, view = self.views.get(str(request.get('id')), (None, None))
             if view is None or shown != slug:
-                raise Refused('A imagem ficou velha. Atualize a imagem e marque de novo')
+                raise Refused('A imagem está desatualizada. Atualize a imagem e marque novamente')
             if not view.usable:
-                raise Refused('Imagem escura ou lisa demais: o App não perceberia a câmera girar. Tente com mais luz')
+                raise Refused('Imagem escura ou com poucos detalhes: não seria possível detectar o movimento da câmera. Tente com mais luz')
         exclusion = room.engine.exclusion
         old = exclusion.cells, exclusion.view
         exclusion.set(cells, view)
@@ -127,7 +127,7 @@ class Panel:
             del saved[slug]
         if not storage.save_regions(saved):
             exclusion.set(*old)
-            raise Refused('Não deu para gravar (disco cheio?). Nada mudou')
+            raise Refused('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
         self.saved = saved
         log(f'[{room.camera.room}] Região de exclusão ' + (f'marcada: {len(exclusion.cells)} quadradinhos' if cells else 'apagada'))
         return self._region(room)
@@ -141,7 +141,7 @@ class Panel:
             return answer.result(ANSWER)
         except TimeoutError:
             answer.cancel()
-            raise Refused('O App está ocupado. Tente de novo') from None
+            raise Refused('O App está ocupado. Tente novamente') from None
 
     def start(self, address: tuple[str, int] = ('0.0.0.0', PORT), allowed: str = SUPERVISOR_IP) -> ThreadingHTTPServer | None:
         """Começa a atender. Sem a página, o reconhecimento segue normalmente."""
@@ -186,7 +186,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 - um pedido com problema não derruba a página
             if (text := error_text('página do App', e)) is not None:
                 log(text)
-            self._json(500, {'error': 'Não deu certo. Veja o log do App'})
+            self._json(500, {'error': 'Ocorreu um erro. Consulte o log do App'})
 
     def _blocked(self) -> bool:
         if self.client_address[0] == self.allowed:

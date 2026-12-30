@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.73
+
+- **Região de exclusão que deixou de ser válida:** depois de girar a câmera, a página podia continuar mostrando os quadradinhos antigos, no lugar
+  errado, e dizendo "conferindo" sem fim. Agora ela só desenha a região **válida**. Se em 30 segundos o App não reconhecer o lugar,
+  a página e o log dizem que a região **não é válida**. Ela continua guardada e volta a ser válida se a câmera retornar
+  à posição anterior. No log, `valendo` passou a ser `válida`.
+- **Textos mais formais:** avisos, log, opções e documentação trocaram expressões como "não deu para", "não tem volta" e "continua valendo"
+  por "não foi possível", "esta ação não pode ser desfeita" e "permanece em uso".
+
 ## 1.3.72
 
 - **Quem a região de exclusão ignorou:** o log agora diz, para cada rosto ignorado, a hora, por quanto tempo, o tamanho e onde ele estava.

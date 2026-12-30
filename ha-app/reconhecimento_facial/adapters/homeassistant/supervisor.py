@@ -91,7 +91,7 @@ def mqtt_service() -> dict:
             reason = f'{type(e).__name__}: {e}'
         if not warned:
             warned = True  # uma vez só: a espera pode ser longa
-            log(f'Broker MQTT ainda não disponível ({reason}). Tentando de novo a cada {MQTT_RETRY} s')
+            log(f'Broker MQTT ainda não disponível ({reason}). Nova tentativa a cada {MQTT_RETRY} s')
         time.sleep(MQTT_RETRY)
 
 
@@ -116,5 +116,5 @@ def migrate_options(schema_keys: set[str]) -> dict | None:
         log('Opções do App convertidas para o formato novo (os valores configurados foram mantidos)')
         return options
     except Exception as e:  # noqa: BLE001 - sem migração, o App segue com as opções que recebeu
-        log(f'Não consegui converter as opções antigas do App: {e}')
+        log(f'Não foi possível converter as opções antigas do App: {e}')
         return None

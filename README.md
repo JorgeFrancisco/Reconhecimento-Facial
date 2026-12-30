@@ -241,7 +241,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
   de frente, ajustada pela pose da cabeça, pela qualidade do rosto (eDifFIQA) e por olhos
   abertos; não troca fotos logo depois de a luz mudar.
 - **Só cadastra com foto:** um ID novo só é criado com foto **aceitável** (nota 120 ou mais) ou
-  **boa** (400 ou mais). A foto é trocada sozinha quando aparece uma melhor.
+  **boa** (400 ou mais). A foto é substituída automaticamente quando aparece uma melhor.
 - **Economia:** com o ambiente vazio, detecta 2 vezes por segundo; movimento ou rosto ativam o
   modo rápido (até 4 quadros por segundo) por alguns segundos. Quem já foi reconhecido só é
   conferido de novo a cada 2 s, e com todos reconhecidos e nada se mexendo a detecção cai
