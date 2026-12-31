@@ -43,3 +43,50 @@ jobs:
         run: |
           python -m radon cc -s -n D facerec adapters | tee grandes.txt
           test ! -s grandes.txt
+
+  # O App pronto, para o HA só baixar. Só depois dos testes e só quando a versão do config.yaml ainda não foi publicada.
+  imagem:
+    needs: testes
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: imagem
+    env:
+      IMAGE: ghcr.io/jorgefrancisco/reconhecimento-facial
+    defaults:
+      run:
+        working-directory: ha-app/reconhecimento_facial
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versao
+        id: versao
+        run: |
+          V=$(sed -n 's/^version: "\(.*\)"$/\1/p' config.yaml)
+          test -n "$V"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "$IMAGE:$V" > /dev/null 2>&1; then echo "nova=nao"; else echo "nova=sim"; fi | tee -a "$GITHUB_OUTPUT"
+      - name: Montar
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          docker build --pull -t "$IMAGE:${{ steps.versao.outputs.v }}" -t "$IMAGE:latest" \
+            --label io.hass.type=addon --label io.hass.arch=amd64 --label io.hass.version=${{ steps.versao.outputs.v }} \
+            --label org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }} .
+      - name: Conferir (inicia sem o HA e sem nenhum rosto dentro)
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          test -z "$(docker run --rm "$IMAGE:latest" find /app -name '*galler*.json' -o -name 'galeria*')"
+          docker run -d --name teste -e FACEREC_STANDALONE=1 -p 127.0.0.1:8099:8099 "$IMAGE:latest"
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:8099/ && break; sleep 2; done
+          docker logs teste
+          curl -fs -o /dev/null http://127.0.0.1:8099/
+          docker rm -f teste
+      - name: Publicar
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          docker push "$IMAGE:${{ steps.versao.outputs.v }}"
+          docker push "$IMAGE:latest"
