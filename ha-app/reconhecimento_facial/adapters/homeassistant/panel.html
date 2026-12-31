@@ -52,6 +52,7 @@ h2{font-size:1.1rem;margin:0}
 .visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778))}
 .topo{display:flex;align-items:center;gap:6px;min-height:40px}.topo h2{flex:1;min-width:0;overflow-wrap:anywhere}
 .icone{flex:none;width:44px;padding:0;display:grid;place-items:center;border-color:transparent;background:none}.icone:hover{background:var(--fundo)}
+.atalho{color:var(--fraco)}.atalho[aria-pressed=true]{background:var(--destaque);color:var(--sobre);box-shadow:none}
 .icone svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .controle{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;background:var(--fundo);border-radius:14px;padding:14px;margin-top:12px}
 .girar{position:relative;width:176px;height:176px;border-radius:50%;background:var(--cartao);border:1px solid var(--linha);box-shadow:0 2px 10px #0004;overflow:hidden}
@@ -310,9 +311,14 @@ function chave(ambiente, comando, nome, nota) {
   const linha = criar('div', '', 'linha'), texto = criar('span', nome), b = criar('button', '', 'chave');
   if (nota) texto.append(criar('small', nota));
   b.setAttribute('role', 'switch'); b.setAttribute('aria-label', nome);
-  b.dataset.chave = (ambiente || '') + '/' + comando;
+  ligarDesligar(b, 'aria-checked', ambiente, comando);
+  linha.append(texto, b);
+  return linha;
+}
+function ligarDesligar(b, estado, ambiente, comando) {  // `estado`: atributo que diz se está ligado
+  b.dataset.chave = (ambiente || '') + '/' + comando; b.dataset.estado = estado;
   b.onclick = async () => {
-    const ligar = b.getAttribute('aria-checked') !== 'true';
+    const ligar = b.getAttribute(estado) !== 'true';
     b.disabled = true; mudando++; leitura++;
     try {
       const dados = await chamar('api/switch', {room: ambiente, command: comando, on: ligar});
@@ -321,8 +327,6 @@ function chave(ambiente, comando, nome, nota) {
     } catch (e) { mudando--; recado(e.message, true); }
     b.disabled = false; b.focus({preventScroll: true});
   };
-  linha.append(texto, b);
-  return linha;
 }
 function montar(dados) {
   $('geral').replaceChildren(chave(null, 'geral', dados.general.label));
@@ -351,6 +355,7 @@ const DESENHOS = {  // o App diz qual usar
   arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
   eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
   'eye-off': 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM4 3l16 18',
+  face: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1.2M15 9.5v1.2M8.8 14.3c1.7 1.9 4.7 1.9 6.4 0',
   full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   infrared: 'M12 10a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2',
 };
@@ -372,7 +377,12 @@ function cartaoAmbiente(r) {
   v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
   v.cheia.hidden = !document.fullscreenEnabled;
   v.cheia.title = 'Tela cheia'; v.cheia.setAttribute('aria-label', 'Tela cheia'); v.cheia.append(desenho('full'));
-  v.topo.append(criar('h2', r.name), v.ver, v.cheia);
+  v.atalhos = r.switches.filter(s => s.icon).map(s => {
+    const b = criar('button', '', 'icone atalho'); b.title = s.label; b.setAttribute('aria-label', s.label); b.append(desenho(s.icon));
+    ligarDesligar(b, 'aria-pressed', r.slug, s.command);
+    return b;
+  });
+  v.topo.append(criar('h2', r.name), ...v.atalhos, v.ver, v.cheia);
   c.append(v.topo, v.pessoas, v.detalhes, v.visor);
   if (r.move) {
     const girar = criar('div', '', 'girar'), miolo = criar('div', '', 'miolo'), passos = criar('div', '', 'passos'), opcoes = criar('div');
@@ -405,7 +415,7 @@ function arrumar(v) {
   const texto = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
   if (v.ver.title !== texto) { v.ver.title = texto; v.ver.setAttribute('aria-label', texto); v.ver.replaceChildren(desenho(v.aberto ? 'eye' : 'eye-off')); }
   v.ver.hidden = !v.video; v.visor.hidden = !v.video || !v.aberto;
-  for (const e of [v.cheia, v.controle]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
+  for (const e of [v.cheia, v.controle, ...(v.atalhos || [])]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
   if (!v.visor.hidden) aoVivo(v);
 }
 // O vídeo como a câmera o manda, com todos os quadros. Enquanto ele não toca, ou se o navegador não o aceita, ficam as imagens
@@ -748,11 +758,11 @@ function mostrar(dados) {
   if (forma !== desenhado) { desenhado = forma; montar(dados); }
   const ligados = {'/geral': dados.general.on};
   for (const r of dados.rooms) for (const s of r.switches) ligados[r.slug + '/' + s.command] = s.on;
-  for (const b of document.querySelectorAll('.chave')) b.setAttribute('aria-checked', ligados[b.dataset.chave]);
   const achar = Object.fromEntries(dados.rooms.map(r => [r.slug, r]));
   for (const e of document.querySelectorAll('[data-camera]')) e.textContent = achar[e.dataset.camera].camera;
   for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = achar[e.dataset.regiao].region;
   mostrarAmbientes(dados.rooms);
+  for (const b of document.querySelectorAll('[data-chave]')) b.setAttribute(b.dataset.estado, ligados[b.dataset.chave]);
   const avisos = JSON.stringify(dados.alerts);
   if ($('alertas').dataset.quais !== avisos) {
     $('alertas').dataset.quais = avisos;

@@ -141,7 +141,7 @@ class Panel:
             'camera': camera, 'details': self._details(room, entities, camera, light),
             'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
             'region': REGION_TEXTS[room.engine.exclusion.state][0],
-            'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
+            'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s), 'icon': s.drawing,
                           'note': 'Desligado na aba Ajustes' if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
         }

@@ -96,6 +96,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - Na página do App, dois botões por câmera mudam a lista de quem está no ambiente: **Malha facial na lista** (rosto ao vivo e malha
   de quem está na imagem) e **Foto do cadastro na lista**. Um não muda o outro, e a escolha da foto fica salva entre reinícios.
 - **Marcar rostos no vídeo** (desligado ao iniciar o App) desenha na página um quadrado sobre cada rosto que o detector acha.
+  Na aba **Agora**, o ícone de rosto ao lado do nome do ambiente faz o mesmo.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
   e a pessoa nova pode ser cadastrada de qualquer ambiente, na aba **Pessoas**.
 - Cada câmera a mais pesa na CPU: com alguém em dois ambientes ao mesmo tempo, cada um é

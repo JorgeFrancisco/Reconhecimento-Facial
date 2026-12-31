@@ -126,6 +126,7 @@ class Switch(NamedTuple):
     label: str  # nome na página do App
     kept: str = ''  # chave no arquivo dos ambientes fora do padrão (vazio: não é guardado)
     needs_sensor: bool = False  # só para câmera com sensor de movimento
+    drawing: str = ''  # desenho do atalho ao lado da imagem, na aba Agora (vazio: sem atalho)
     # só os que o HA também mostra:
     suffix: str = ''  # do unique_id: não pode mudar
     entity: str = ''  # começo do entity_id sugerido
@@ -146,7 +147,7 @@ SWITCHES = (
     Switch('malha', 'mesh_on', 'Malha facial', 'Malha facial na lista'),
     # só registro (log e Passagens); desligado, o modelo do ângulo não roda
     Switch('angulo', 'angle_on', 'Medir ângulo do rosto', 'Medir ângulo do rosto', 'angle_on'),
-    Switch('marcar', 'marks_on', 'Marcar rostos no vídeo', 'Marcar rostos no vídeo'),
+    Switch('marcar', 'marks_on', 'Marcar rostos no vídeo', 'Marcar rostos no vídeo', drawing='face'),
     # desligado, o App usa só a detecção de movimento dele, como numa câmera sem sensor
     Switch('movimento', 'motion_on', 'Usar o sensor de movimento', 'Usar o sensor de movimento da câmera', 'motion_off', needs_sensor=True),
 )

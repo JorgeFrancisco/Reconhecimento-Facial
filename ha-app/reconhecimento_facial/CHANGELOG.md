@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.91
+
+- **Marcar rostos na aba Agora:** um ícone ao lado do nome do ambiente liga e desliga os quadrados dos rostos no vídeo, sem ir à aba Câmeras.
+
 ## 1.3.90
 
 - **Usar a placa de vídeo** (aba Ajustes, desligada no padrão): os modelos que procuram e reconhecem rostos, e o segundo modelo, podem rodar na

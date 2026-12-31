@@ -435,6 +435,7 @@ class PanelTest(base.AppTest):
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
         self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '', 'notes': []}])
         self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])
+        self.assertEqual({s['command']: s['icon'] for s in sala['switches'] if s['icon']}, {'marcar': 'face'})  # atalho na aba Agora
         self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado na aba Ajustes')
         self.room.entities.region_invalid(True)
         self.app.rooms[1].camera.motion_entity = 'binary_sensor.x'  # só a câmera com sensor ganha o botão dele
