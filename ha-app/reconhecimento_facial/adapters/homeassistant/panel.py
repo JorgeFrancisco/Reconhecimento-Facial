@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 import cv2
 
 from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, valid_cells
+from facerec.history import History
 from facerec.log import error_text, log
 from facerec.ptz import DEFAULT_STEP, DIRECTIONS, STEPS, Motor, NoAnswer
 from facerec.room import RoomVideo
@@ -34,6 +35,7 @@ from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import storage
+from .history_page import history_rows
 from .mqtt import Publisher, Room
 from .people import PeoplePage, Refused
 
@@ -74,6 +76,7 @@ class Panel:
         self.pub, self.people, self.confirm_people = pub, people, confirm_people
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
         self.gallery: PeoplePage | None = None  # aba Pessoas
+        self.history: History | None = None  # aba Histórico
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], Any]]] = queue.SimpleQueue()
@@ -131,6 +134,11 @@ class Panel:
             raise Refused('Pedido inválido')
         self._room(request.get('room'))
         return request['room'], str(request.get(what))
+
+    def past(self, room: str, kind: str, limit: str) -> dict:
+        if self.history is None:
+            raise Refused('Histórico indisponível')
+        return history_rows(self.history, [r.camera for r in self.rooms.values()], room, kind, limit)
 
     def _step(self, slug: str) -> str:
         step = self.steps.get(slug)
@@ -403,6 +411,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(lambda: self._video(slug))
         elif path == 'api/boxes':
             self._reply(lambda: self._json(200, self.panel.boxes(slug, query.get('version', [''])[0])))
+        elif path == 'api/history':
+            kind, limit = query.get('kind', [''])[0], query.get('limit', [''])[0]
+            self._answer(lambda: self.panel.past(slug, kind, limit))
         elif path == 'api/people':
             self._answer(lambda: self._gallery().overview())
         elif path == 'api/person':

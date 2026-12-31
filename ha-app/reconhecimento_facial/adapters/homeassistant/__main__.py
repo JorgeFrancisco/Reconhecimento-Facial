@@ -33,6 +33,7 @@ from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
+from facerec.history import DAYS, LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
@@ -194,6 +195,7 @@ class HomeAssistantApp:
             motor.start()
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
+        self.history = self.panel.history = History(storage.HISTORY, storage.load_prefs().get('history_days', DAYS))
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -217,6 +219,7 @@ class HomeAssistantApp:
             if self.hub.second is not None:
                 self.guarded('gravar o segundo modelo', self.hub.second.save, True)
             self.guarded('vídeo do Juntar amostras', self.video.stop)
+            self.guarded('fechar o histórico', self.history.close)
 
     def loop(self) -> None:
         interval = 1.0 / self.settings.fps
@@ -248,6 +251,7 @@ class HomeAssistantApp:
             self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
+            self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
 
@@ -272,10 +276,10 @@ class HomeAssistantApp:
             room.engine.set_camera_motion(moving)
         room.sync_detail()
 
-    @staticmethod
-    def publish_passages(room: RoomRuntime) -> None:
+    def publish_passages(self, room: RoomRuntime) -> None:
         for passage in room.engine.take_passages():
             room.entities.passage(passage)
+            self.history.add(Event(time.time() - passage['duracao_s'], room.camera.slug, PASSAGE, passage['resultado'], passage_lines(passage)))
 
     @staticmethod
     def publish_angle(room: RoomRuntime) -> None:
@@ -529,6 +533,8 @@ class HomeAssistantApp:
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
             entities.light(light)
+            self.history.changed(LIGHT, room.camera.slug, light, time.time())
+        self.history.changed(PRESENCE, room.camera.slug, 'Desligado' if off else presence.text, time.time())
         entities.state(
             'Desligado' if off else presence.text,
             {

@@ -46,7 +46,7 @@ class TempDataTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(mock.patch.stopall)
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS'):
+        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY'):
             mock.patch.object(storage, name, self.dir / getattr(storage, name).name).start()
         mock.patch.object(storage, 'SHARE', self.dir / 'share').start()
         mock.patch.object(storage, 'RESTORE', self.dir / 'share' / 'juntar_amostras.json').start()
@@ -120,6 +120,7 @@ class AppTest(TempDataTest):
         mock.patch.object(mqtt_module, 'mqtt_service', lambda: {'host': 'x', 'port': 1}).start()
         self.client = mock.patch.object(mqtt_module.mqtt, 'Client').start().return_value
         self.app = app_module.HomeAssistantApp()
+        self.addCleanup(self.app.history.close)
         self.app.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
 
     def turns(self, n: int, each=lambda turn: None) -> int:

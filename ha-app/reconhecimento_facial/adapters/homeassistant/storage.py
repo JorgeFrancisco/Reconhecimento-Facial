@@ -29,6 +29,7 @@ MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de
 SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
 REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
+HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'

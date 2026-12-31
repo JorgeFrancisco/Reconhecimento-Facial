@@ -35,7 +35,7 @@ h2{font-size:1.1rem;margin:0}
 .grade{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .cartao{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:14px;min-width:0}
 .cartao p:last-child{margin:0}
-.pessoa{width:100%;min-height:66px;display:flex;flex-direction:column;justify-content:center;border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.pessoa{width:100%;min-height:72px;display:flex;flex-direction:column;justify-content:center;border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
 .pessoa b{display:block;font-size:1.25rem;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--cor) 55%,#000)}
 .pessoa small{color:var(--fraco)}
 .visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
@@ -80,6 +80,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;align-conte
 input{font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--linha);border-radius:8px;background:var(--fundo);color:var(--texto);min-width:0;max-width:100%}
 input:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}.segundos{width:92px}.escolha{display:flex;align-items:center;gap:8px;color:var(--fraco)}
 summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}.par .cartao{margin:0}.par+.cartao,.cartao+.par,.par+.par{margin-top:12px}
+.dia{margin:18px 0 6px;font-size:1rem}.registro{display:grid;grid-template-columns:auto 72px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--linha)}
+.registro svg{width:20px;height:20px;margin-top:2px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.registro time{color:var(--fraco);font-variant-numeric:tabular-nums}
+.registro b{overflow-wrap:anywhere}.registro small{display:block;color:var(--fraco)}
 .andamento{color:var(--texto);font-weight:600}
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
 #novidade{margin-bottom:12px}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
@@ -99,6 +102,11 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 <div id="novidade"></div>
 <div class="galeria" id="galeria"></div>
 <div id="conferencia"></div>
+</section>
+<section id="historico" aria-label="Histórico" hidden>
+<h1>Histórico</h1>
+<div class="barra" id="filtros"></div>
+<div id="registros"></div>
 </section>
 <section id="pessoa" aria-label="Ficha da pessoa" hidden>
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
@@ -253,7 +261,7 @@ $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
-const ABAS = {agora: 'Agora', pessoas: 'Pessoas', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
 const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
 const DENTRO = {regiao: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
@@ -317,6 +325,8 @@ const DESENHOS = {  // o App diz qual usar
   camera: CAMERA, 'camera-off': CAMERA + 'M3 3l18 18', 'camera-lost': CAMERA + 'M6.5 10l4 4M10.5 10l-4 4',
   sun: 'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+  person: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5',
+  home: 'M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-6h4v6',
   arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
   eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
   'eye-off': 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM4 3l16 18',
@@ -591,7 +601,27 @@ function mostrarFicha(d) {
   renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
   renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
 }
+const filtros = {room: '', kind: '', limit: 100};
+function mostrarHistorico(d) {
+  renovar('filtros', [d.rooms, d.kinds], () => [['room', 'Ambiente', d.rooms], ['kind', 'Mostrar', d.kinds]].map(([qual, nome, opcoes]) => {
+    const r = criar('label', nome, 'escolha'), s = criar('select'); s.append(...opcoes.map(o => new Option(o.name, o.value))); s.value = filtros[qual];
+    s.onchange = () => { filtros[qual] = s.value; filtros.limit = 100; atualizar(); }; r.append(s); return r;
+  }));
+  renovar('registros', [d.days, d.more, d.note], () => {
+    const c = criar('div', '', 'cartao');
+    for (const dia of d.days) {
+      c.append(criar('h2', dia.day, 'dia'), ...dia.rows.map(r => {
+        const e = criar('div', '', 'registro'), t = criar('div'); t.append(criar('b', r.title), criar('small', r.room + ' · ' + r.kind), ...r.lines.map(l => criar('small', l)));
+        e.append(desenho(r.icon), criar('time', r.time), t); return e;
+      }));
+    }
+    if (!d.days.length) c.append(criar('p', d.empty));
+    if (d.more) c.append(barra(botao('Mostrar mais', '', async () => { filtros.limit += 200; await atualizar(); })));
+    return [criar('p', d.note), c];
+  });
+}
 async function lerPessoas() {
+  if (aba === 'historico') { const d = await chamar('api/history?' + new URLSearchParams(filtros)); if (aba === 'historico') mostrarHistorico(d); }
   if (aba === 'pessoas') { const d = await chamar('api/people'); if (aba === 'pessoas') mostrarPessoas(d); }
   if (aba !== 'pessoa') return;
   const quem = ficha;

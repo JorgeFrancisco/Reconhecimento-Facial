@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.82
+
+- **Aba Histórico na página do App:** quem esteve em cada ambiente, cada passagem com o motivo e as mudanças de luz, com filtro por ambiente e
+  por tipo. O App guarda 30 dias no próprio banco, só com texto e números, sem imagem. O histórico começa vazio nesta versão.
+
 ## 1.3.81
 
 - **Aba Pessoas na página do App:** galeria com foto, amostras e último reconhecimento, e a ficha de cada pessoa. Na ficha: renomear, apagar,

@@ -148,6 +148,7 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra. São os mesmos comandos do painel do Home Assistant.
+- **Histórico:** quem esteve em cada ambiente, as passagens e as mudanças de luz dos últimos 30 dias, só com texto e números.
 - **Câmeras:** o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
   lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
 
