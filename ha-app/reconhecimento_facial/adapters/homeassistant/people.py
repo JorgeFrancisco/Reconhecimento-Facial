@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING
 
 from facerec import guided, photo_swap
 from facerec.config import clean_name
-from facerec.gallery import Identity
+from facerec.gallery import MIN_PHOTO_SCORE, Identity
 from facerec.gallery.sample import rooms_text, sample_rows, sides_count
 from facerec.render import row_color
 from facerec.vision.light import LOW, NORMAL
-from facerec.vision.quality import photo_label
+from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
@@ -37,6 +37,10 @@ def _when(at: float | None) -> str:
 
 def _amount(n: int, one: str, many: str) -> str:
     return f'{n} {one if n == 1 else many}'
+
+
+PHOTO_TIP = (f'A nota vai de 0 a 1000. Boa: {GOOD_PHOTO_SCORE:.0f} ou mais. Aceitável: de {MIN_PHOTO_SCORE:.0f} a {GOOD_PHOTO_SCORE - 1:.0f}. '
+             f'Ruim: menos de {MIN_PHOTO_SCORE:.0f}. Contam a nitidez, a luz, o tamanho do rosto, estar de frente e com os olhos abertos.')
 
 
 class PeoplePage:
@@ -196,7 +200,8 @@ class PeoplePage:
                 {'label': 'Último reconhecimento', 'value': self._last(identity)},
                 {'label': 'Reconhecimentos', 'value': str(identity.recognitions)},
                 {'label': 'Amostras', 'value': str(len(normal) + len(low))},
-                {'label': 'Qualidade da foto', 'value': photo_label(identity.photo_score).capitalize() if self.gallery.has_photo(identity) else 'Sem foto'},
+                {'label': 'Qualidade da foto', 'value': f'{photo_label(identity.photo_score).capitalize()}, nota {int(identity.photo_score)}'
+                 if self.gallery.has_photo(identity) else 'Sem foto', 'tip': PHOTO_TIP},
             ],
             'angles': {'head': ['Ângulo', NORMAL, LOW], 'rows': [[side.capitalize(), str(day.get(side, 0)), str(night.get(side, 0))] for side in dict.fromkeys([*day, *night])]},
             'rooms': {'head': ['Ambiente', 'Amostras'], 'rows': [[room[:1].upper() + room[1:], str(n)] for room, n in rooms_text(identity.all_prototypes).items()]},

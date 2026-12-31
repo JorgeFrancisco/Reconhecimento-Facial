@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.94
+
+- **Ficha da pessoa:** os cartões dos dados e da câmera têm a mesma altura, com o ID e o cadastro ao lado da foto e o restante abaixo.
+- **Nota da foto:** a ficha volta a mostrar a nota, de 0 a 1000, com um botão que explica as faixas.
+
 ## 1.3.93
 
 - **Ficha da pessoa em abas:** Juntar amostras, Trocar foto, Renomear, Amostras e Apagar. Os dados da pessoa e a câmera

@@ -96,6 +96,9 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 .partes{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--linha);margin:16px 0 12px}
 .partes button{border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:none;color:var(--fraco)}.partes button:hover{background:var(--cartao)}
 .partes button[aria-pressed=true]{color:var(--texto);border-color:var(--destaque);font-weight:600;box-shadow:none}
+.par.iguais{align-items:stretch}#dados{align-content:start}#dados dl{flex:1 1 170px;min-width:0;overflow-wrap:anywhere}#dados dl+dl{flex-basis:100%}
+.ajuda{position:relative;width:22px;min-height:22px;height:22px;padding:0;margin-left:8px;border-radius:50%;font-size:.8rem;line-height:1;color:var(--fraco)}.ajuda::before{content:"";position:absolute;inset:-10px}
+dd small{display:block;margin-top:4px;color:var(--fraco)}
 .andamento{color:var(--texto);font-weight:600}
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
 #novidade{margin-bottom:12px}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
@@ -125,7 +128,7 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 </section>
 <section id="pessoa" aria-label="Ficha da pessoa" hidden>
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
-<div class="par"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
+<div class="par iguais"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
 <div class="partes" id="partes" role="group" aria-label="Partes da ficha"></div>
 <div class="par" id="tarefas"></div>
 <div class="par" id="edicao"></div>
@@ -689,11 +692,22 @@ function tarefa(d, t) {
     {action: b.action, id: d.id, room: camera.slug, seconds: Number(tempo.value), record: gravar?.getAttribute('aria-checked') === 'true'})))));
   return c;
 }
+function valor(f) {  // com `tip`, um botão mostra a explicação: no celular não há como passar o mouse
+  const e = criar('dd', f.value);
+  if (f.tip) {
+    const b = criar('button', '?', 'ajuda'), t = criar('small', f.tip); t.hidden = true; b.title = f.tip;
+    b.setAttribute('aria-label', 'Explicar: ' + f.label); b.setAttribute('aria-expanded', false);
+    b.onclick = () => { t.hidden = !t.hidden; b.setAttribute('aria-expanded', !t.hidden); };
+    e.append(b, t);
+  }
+  return e;
+}
 function mostrarFicha(d) {
   $('quem').textContent = d.name; mostrarEscolha(d.camera);
   renovar('dados', [d.photo, d.facts, d.id, d.name], () => {
-    const l = criar('dl'); l.append(criar('dt', 'ID'), criar('dd', d.id), ...d.facts.flatMap(f => [criar('dt', f.label), criar('dd', f.value)]));
-    return [rosto(d.id, d.photo, d.name), l];
+    const lista = fatos => { const l = criar('dl'); l.append(...fatos.flatMap(f => [criar('dt', f.label), valor(f)])); return l; };
+    const [cadastro, ...outros] = d.facts;
+    return [rosto(d.id, d.photo, d.name), lista([{label: 'ID', value: d.id}, cadastro]), lista(outros)];  // os dois primeiros ao lado da foto
   });
   renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
   for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');

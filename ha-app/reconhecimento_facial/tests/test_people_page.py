@@ -81,6 +81,10 @@ class PeoplePageTest(AppTest):
     def test_photo_swap_from_the_page(self):
         self.gallery.photos.write(self.who, b'jpeg')
         self.assertEqual(self.page.photo(self.who), b'jpeg')
+        self.gallery.get(self.who).photo_score = 444.88
+        fact = self.page.person(self.who)['facts'][-1]
+        self.assertEqual(fact['value'], 'Boa, nota 444')
+        self.assertIn('Aceitável: de 120 a 399', fact['tip'])
         self.do('photo_start', id=self.who, room='sala', seconds=20)
         self.app.tick_commands()
         task = self.page.person(self.who)['tasks'][1]
