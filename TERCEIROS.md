@@ -16,7 +16,7 @@ Situação consultada em 31/12/2026 na [lista de licenças do uniface](https://y
 | HeadPose ([head-pose-estimation](https://github.com/yakhyo/head-pose-estimation)) | Ângulo do rosto | Não confirmados |
 | eDifFIQA ([eDifFIQA](https://github.com/LSIbabnikz/eDifFIQA)) | Qualidade do rosto | MIT |
 | FaceAttribNet ([Qualcomm AI Hub](https://github.com/qualcomm/ai-hub-models)) | Estado do rosto | BSD-3-Clause, segundo quem publica |
-| FairFace ([FairFace](https://github.com/dchen236/FairFace), de Kärkkäinen e Joo, convertido por [fairface-onnx](https://github.com/yakhyo/fairface-onnx)) | Faixa de idade (opcional) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br): exige citar os autores |
+| FairFace ([FairFace](https://github.com/dchen236/FairFace), de Kärkkäinen e Joo, convertido por [fairface-onnx](https://github.com/yakhyo/fairface-onnx)) | Faixa de idade (só no programa do computador) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br): exige citar os autores |
 | FaceMesh ([MediaPipe](https://github.com/google-ai-edge/mediapipe)) | Malha de 478 pontos | Código Apache-2.0; confira os termos dos pesos |
 
 O programa do computador tem também modelos de demonstração (olhar, pontos do rosto, emoção e idade), que o App não usa e que só são
