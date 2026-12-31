@@ -53,6 +53,7 @@ from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Publisher, accepted_cameras  # noqa: E402
 from .panel import Panel  # noqa: E402
+from .people import PeoplePage  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
@@ -191,6 +192,8 @@ class HomeAssistantApp:
         for camera in s.cameras:
             self.panel.motors[camera.slug] = motor = Motor(camera.source, camera.room)
             motor.start()
+        self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
+        self.panel.gallery = PeoplePage(self)
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -329,6 +332,9 @@ class HomeAssistantApp:
 
     def tick_commands(self) -> None:
         """Andamento da oferta de cadastro, do Juntar amostras e do Trocar foto."""
+        for what, task in (('guided', self.hub.guided.capture), ('photo', self.hub.photo_swap.swap)):
+            if task is not None:
+                self.task_of[what] = task.identity.id
         guided = self.hub.tick()
         name = self.hub.suggested_name(self.pub.enroll_name)
         if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
@@ -383,11 +389,11 @@ class HomeAssistantApp:
     def handle_commands(self) -> None:
         """Os botões apertados desde a última volta."""
         pub, hub = self.pub, self.hub
-        self._button('enroll_requested', 'Cadastrar pessoa', self._enroll, self._enroll_failed)
+        self._button('enroll_requested', 'Cadastrar pessoa', self.enroll, self._enroll_failed)
         self._button('rename_requested', 'Renomear ID', lambda: hub.rename(pub.selected_id(), pub.edit_name),
                      pub.edit_status)
-        self._button('delete_requested', 'Apagar ID', lambda: self._delete(hub.delete, pub.delete_name), pub.delete_status)
-        self._button('was_person_requested', 'É esta pessoa', lambda: self._delete(hub.was_person, pub.chosen_person()),
+        self._button('delete_requested', 'Apagar ID', lambda: self.delete_person(hub.delete, pub.delete_name), pub.delete_status)
+        self._button('was_person_requested', 'É esta pessoa', lambda: self.delete_person(hub.was_person, pub.chosen_person()),
                      pub.delete_status)
         self._button('restore_requested', 'Restaurar amostra suspensa', lambda: hub.restore_suspended(pub.restore_choice),
                      pub.restore_status)
@@ -395,12 +401,12 @@ class HomeAssistantApp:
                      pub.pair_status)
         self._button('undo_different_requested', 'Desfazer pessoas diferentes',
                      lambda: hub.set_different(pub.pair_choice, False), pub.pair_status)
-        self._button('photo_reset_requested', 'Trocar foto do ID', self._swap_photo, pub.photo_status)
+        self._button('photo_reset_requested', 'Trocar foto do ID', self.swap_photo, pub.photo_status)
         self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
         self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
-        self._button('guided_requested', 'Juntar amostras do ID', self._start_guided, pub.guided_status)
-        self._button('guided_cancel_requested', 'Cancelar e descartar', self._cancel_guided, pub.guided_status)
-        self._button('video_delete_requested', 'Apagar vídeo', self._delete_video, self._note_video)
+        self._button('guided_requested', 'Juntar amostras do ID', self.start_guided, pub.guided_status)
+        self._button('guided_cancel_requested', 'Cancelar e descartar', self.cancel_guided, pub.guided_status)
+        self._button('video_delete_requested', 'Apagar vídeo', self.delete_video, self._note_video)
         self._button('guided_stop_requested', 'Parar e guardar', hub.stop_guided, pub.guided_status)
 
     def _button(self, flag: str, name: str, action, status) -> None:
@@ -417,35 +423,37 @@ class HomeAssistantApp:
         if message:
             status(message)
 
-    def _delete(self, action, confirmation: str) -> str:
+    # sem `ident`, vale o ID escolhido no painel do HA; a página do App diz qual é
+    def delete_person(self, action, confirmation: str, ident: str | None = None) -> str:
         """Apaga o ID escolhido; o Juntar amostras e o Trocar foto dele, se estavam em andamento, avisam no painel."""
-        pub, hub, ident = self.pub, self.hub, self.pub.selected_id()
+        pub, hub, ident = self.pub, self.hub, self.pub.selected_id() if ident is None else ident
         guided, swap = hub.guided.active, hub.photo_swap.active
         message = action(ident, confirmation)
         if ident and self.gallery.get(ident) is None:
             self.guarded('apagar o vídeo do ID', self.video.forget, ident)
-            pub.deleted()
+            if ident == pub.selected_id():
+                pub.deleted()
         if guided and not hub.guided.active:
             pub.guided_status(hub.guided.status)
         if swap and not hub.photo_swap.active:
             pub.photo_status('Troca encerrada: o ID foi apagado')
         return message
 
-    def _enroll(self) -> None:
+    def enroll(self) -> None:
         if self.hub.enroll(self.pub.enroll_name):  # o resultado sai no status da oferta (publish_enrollment)
             self.pub.set_enroll_name('')
 
     def _enroll_failed(self, message: str) -> None:
         self.hub.enrollment.refuse(message, clean_name(self.pub.enroll_name), time.time())
 
-    def _swap_photo(self) -> str:
+    def swap_photo(self, ident: str | None = None) -> str:
         self.hub.photo_swap.set_duration(self.pub.photo_seconds)
-        return self.hub.swap_photo(self.pub.selected_id(), room=self.pub.photo_room)
+        return self.hub.swap_photo(self.pub.selected_id() if ident is None else ident, room=self.pub.photo_room)
 
-    def _start_guided(self) -> str:
+    def start_guided(self, ident: str | None = None) -> str:
         self.hub.guided.set_duration(self.pub.guided_seconds)
         before = self.hub.guided.capture
-        message = self.hub.start_guided(self.pub.selected_id(), room=self.pub.guided_room)
+        message = self.hub.start_guided(self.pub.selected_id() if ident is None else ident, room=self.pub.guided_room)
         capture = self.hub.guided.capture
         if capture is not None and capture is not before and self.pub.record_guided:
             self.guarded('gravar o vídeo do Juntar amostras', self._film, capture)
@@ -457,12 +465,12 @@ class HomeAssistantApp:
             self.video.start(capture.identity.id, room.camera.source, room.camera.room, capture.duration)
             self.filmed = capture, room
 
-    def _cancel_guided(self) -> str:
+    def cancel_guided(self) -> str:
         self.guarded('descartar o vídeo do Juntar amostras', self.video.stop, True)
         return self.hub.cancel_guided()
 
-    def _delete_video(self) -> str:
-        who = self.gallery.get(self.pub.selected_id())
+    def delete_video(self, ident: str | None = None) -> str:
+        who = self.gallery.get(self.pub.selected_id() if ident is None else ident)
         if who is None:
             return 'Escolha o ID para apagar o vídeo'
         name = self.gallery.display_name(who)
@@ -538,7 +546,7 @@ class HomeAssistantApp:
     def people_in(self, slug: str) -> list[dict]:
         """Quem está no ambiente, para a página do App: nome, ID e a cor da pessoa, a mesma da galeria."""
         names = next(room.names for room in self.rooms if room.camera.slug == slug)
-        rows = [self._person_row(name, '') for name in names if name != NEW_PERSON or self.hub.enrollment.active]
+        rows = [self.person_row(name, '') for name in names if name != NEW_PERSON or self.hub.enrollment.active]
         return [{'name': row.name, 'id': row.ident, 'color': '#{2:02x}{1:02x}{0:02x}'.format(*row_color(row))} for row in rows]
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
@@ -602,12 +610,12 @@ class HomeAssistantApp:
             in_view = view is not None or now - room.engine.presence.seen.get(name, 0.0) < IN_VIEW
             # a situação só aparece com a malha: desligada, a linha fica com foto, nome e ID
             status = ('na imagem agora' if in_view else 'fora de vista') if mesh_on else ''
-            rows.append((self._person_row(name, status), view))
+            rows.append((self.person_row(name, status), view))
         if mesh_on:  # rostos na imagem que ainda não têm nome também aparecem, com o recorte ao vivo
             rows += [(Row(v.title, v.detail, None, 'na imagem agora', known=False), v) for v in loose]
         return rows
 
-    def _person_row(self, name: str, status: str) -> Row:
+    def person_row(self, name: str, status: str) -> Row:
         if name == NEW_PERSON:
             candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está no painel
             return Row('Pessoa nova', 'digite o nome abaixo para cadastrar',

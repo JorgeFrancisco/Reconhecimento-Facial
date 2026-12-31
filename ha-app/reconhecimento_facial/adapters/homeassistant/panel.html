@@ -35,16 +35,28 @@ h2{font-size:1.1rem;margin:0}
 .grade{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .cartao{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:14px;min-width:0}
 .cartao p:last-child{margin:0}
-.pessoa{border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.pessoa{width:100%;min-height:66px;display:flex;flex-direction:column;justify-content:center;border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
 .pessoa b{display:block;font-size:1.25rem;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--cor) 55%,#000)}
 .pessoa small{color:var(--fraco)}
 .visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
-.visor img{width:100%;height:100%;object-fit:contain;display:block}
+.visor img,.visor video{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:fill;display:block}
+.visor i{position:absolute;inset:0;margin:auto}.visor s{position:absolute;border:2px solid #4caf50;border-radius:3px}
 .visor p{position:absolute;margin:0;padding:8px 14px;color:#fff;background:#000a;border-radius:8px}
-.visor:fullscreen{border-radius:0;margin:0}
-.girar{display:grid;grid-template-columns:repeat(3,56px);grid-template-areas:". up ." "left . right" ". down .";gap:6px;justify-content:center;margin:12px 0}
-.girar button{padding:0;font-size:1.3rem;min-height:52px}
-.comandos{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.girar+label{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:center;color:var(--fraco)}
+.visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778))}
+.topo{display:flex;align-items:center;gap:6px;min-height:40px}.topo h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.icone{flex:none;width:44px;padding:0;display:grid;place-items:center;border-color:transparent;background:none}.icone:hover{background:var(--fundo)}
+.icone svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.controle{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;background:var(--fundo);border-radius:14px;padding:14px;margin-top:12px}
+.girar{position:relative;width:176px;height:176px;border-radius:50%;background:var(--cartao);border:1px solid var(--linha);box-shadow:0 2px 10px #0004;overflow:hidden}
+.girar button{position:absolute;width:58px;height:58px;min-height:0;padding:0;border:0;border-radius:50%;background:none;display:grid;place-items:center;color:var(--texto);touch-action:manipulation}
+.girar button:hover{background:color-mix(in srgb,var(--destaque) 22%,transparent)}.girar button:active,.girar button:disabled{opacity:1;color:var(--sobre);background:var(--destaque)}
+.girar .up{left:59px;top:2px}.girar .down{left:59px;bottom:2px;rotate:180deg}.girar .left{left:2px;top:59px;rotate:-90deg}.girar .right{right:2px;top:59px;rotate:90deg}
+.girar button svg{width:32px;height:32px;fill:currentColor}
+.miolo{position:absolute;inset:0;margin:auto;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--fundo);border:1px solid var(--linha)}
+.miolo svg{width:28px;height:28px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.passos p{margin:0 0 8px;font-size:.9rem}.passos div{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px}
+.passos button{min-height:40px;padding:0 6px;font-size:.92rem}.passos button[aria-pressed=true]{background:var(--destaque);border-color:var(--destaque);color:var(--sobre);font-weight:600;box-shadow:none}
+@media (max-width:400px){.controle{grid-template-columns:1fr;justify-items:center}.passos{width:100%}}
 .detalhes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .detalhes span{display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 9px;border:1px solid var(--linha);border-radius:99px;background:var(--fundo)}
 .detalhes svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -57,7 +69,20 @@ h2{font-size:1.1rem;margin:0}
 .chave::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff}
 .chave::before{content:"";position:absolute;inset:-8px}
 .chave[aria-checked=true]{background:var(--destaque)}.chave[aria-checked=true]::after{left:28px}
+.galeria{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));margin-bottom:18px}
+.retrato{display:flex;gap:12px;align-items:center;text-align:left;width:100%;padding:10px;border-left:8px solid var(--cor);border-radius:12px}
+.retrato span{min-width:0;overflow-wrap:anywhere}.retrato b{display:block;font-size:1.1rem}.retrato small{display:block;color:var(--fraco)}
+.rosto{flex:none;width:84px;height:84px;border-radius:10px;object-fit:cover;background:var(--linha)}
+.grande .rosto{width:min(100%,200px);height:auto;aspect-ratio:1}.grande{display:flex;flex-wrap:wrap;gap:16px}
+.item{border-top:1px solid var(--linha);padding:12px 0}.item:last-child{padding-bottom:0}.item b{overflow-wrap:anywhere}.item p{margin:2px 0;overflow-wrap:anywhere}.item button{margin-top:8px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;align-content:start}dt{color:var(--fraco)}dd{margin:0}
+.tabela{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--linha);white-space:nowrap}th{white-space:normal;color:var(--fraco);font-weight:500;position:sticky;top:0;background:var(--cartao)}
+input{font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--linha);border-radius:8px;background:var(--fundo);color:var(--texto);min-width:0;max-width:100%}
+input:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}.segundos{width:92px}.escolha{display:flex;align-items:center;gap:8px;color:var(--fraco)}
+summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}.par .cartao{margin:0}.par+.cartao,.cartao+.par,.par+.par{margin-top:12px}
+.andamento{color:var(--texto);font-weight:600}
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
+#novidade{margin-bottom:12px}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
 #recado{min-height:1.45em}#recado.erro{color:var(--erro);font-weight:600}
 [hidden]{display:none!important}
 </style>
@@ -69,6 +94,20 @@ h2{font-size:1.1rem;margin:0}
 <div id="alertas"></div>
 <div id="recado" role="status" aria-live="polite">Carregando...</div>
 <section id="agora" aria-label="Agora" hidden><h1>Agora</h1><div class="grade" id="ambientes"></div></section>
+<section id="pessoas" aria-label="Pessoas" hidden>
+<h1>Pessoas</h1>
+<div id="novidade"></div>
+<div class="galeria" id="galeria"></div>
+<div id="conferencia"></div>
+</section>
+<section id="pessoa" aria-label="Ficha da pessoa" hidden>
+<div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
+<div class="par"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"><h2>Câmera</h2></div></div>
+<div class="par" id="tarefas"></div>
+<div class="par" id="edicao"></div>
+<div class="par" id="origens"></div>
+<div class="cartao" id="amostras"></div>
+</section>
 <section id="cameras" aria-label="Câmeras" hidden>
 <h1>Câmeras</h1>
 <div class="cartao geral" id="geral"></div>
@@ -214,8 +253,9 @@ $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
-const ABAS = {agora: 'Agora', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
-const ESPERA = 3000;  // ms entre atualizações, só com a página à vista
+const ABAS = {agora: 'Agora', pessoas: 'Pessoas', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
+const DENTRO = {regiao: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
 
 function criar(tipo, texto, classe) {  // os nomes vêm das opções: sempre como texto, nunca como HTML
@@ -225,16 +265,18 @@ function criar(tipo, texto, classe) {  // os nomes vêm das opções: sempre com
   return e;
 }
 function recado(texto, erro) { $('recado').textContent = texto; $('recado').className = erro ? 'erro' : ''; }
-function abrir(nome, ambiente) {
-  aba = ABAS[nome] || nome === 'regiao' ? nome : 'agora';
-  for (const id of [...Object.keys(ABAS), 'regiao']) $(id).hidden = id !== aba;
+function abrir(nome, alvo) {
+  aba = ABAS[nome] || DENTRO[nome] ? nome : 'agora';
+  for (const id of [...Object.keys(ABAS), ...Object.keys(DENTRO)]) $(id).hidden = id !== aba;
   for (const b of $('abas').children) {
-    b.dataset.aba === (aba === 'regiao' ? 'cameras' : aba) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    b.dataset.aba === (DENTRO[aba] || aba) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   }
-  history.replaceState(null, '', '#' + aba);
+  if (aba === 'pessoa') { ficha = alvo; limparFicha(); }
+  history.replaceState(null, '', '#' + aba + (aba === 'pessoa' ? '/' + ficha : ''));
+  scrollTo(0, 0);
   recado('');
   if (aba === 'regiao') {
-    if (ambiente) $('ambiente').value = ambiente;
+    if (alvo) $('ambiente').value = alvo;
     carregar();
   } else { pedido++; atualizar(); }
 }
@@ -270,12 +312,15 @@ function montar(dados) {
   $('ambiente').replaceChildren(...dados.rooms.map(r => new Option(r.name, r.slug)));
 }
 // ------------------------------------------------------------- Agora ---
-const SETAS = {up: '↑', left: '←', right: '→', down: '↓'};
 const CAMERA = 'M3 7h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM15 11l6-3v8l-6-3';
 const DESENHOS = {  // o App diz qual usar
   camera: CAMERA, 'camera-off': CAMERA + 'M3 3l18 18', 'camera-lost': CAMERA + 'M6.5 10l4 4M10.5 10l-4 4',
   sun: 'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+  arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
+  eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
+  'eye-off': 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM4 3l16 18',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   infrared: 'M12 10a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2',
 };
 function desenho(nome) {
@@ -289,51 +334,118 @@ function lembrar(nome, valor) { try { localStorage.setItem(nome, valor); } catch
 function lembrado(nome) { try { return localStorage.getItem(nome); } catch { return null; } }
 function cartaoAmbiente(r) {
   const c = criar('div', '', 'cartao'), v = {slug: r.slug, pessoas: criar('div'), detalhes: criar('div', '', 'detalhes'),
-    visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), comandos: criar('div', '', 'comandos'),
-    ver: criar('button'), cheia: criar('button', 'Tela cheia'), numero: 0, aberto: lembrado('imagem/' + r.slug) !== 'nao', rodando: false};
+    visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), topo: criar('div', '', 'topo'),
+    ver: criar('button', '', 'icone'), cheia: criar('button', '', 'icone'), numero: 0, valido: () => vistos[r.slug] === v && aba === 'agora', aberto: lembrado('imagem/' + r.slug) !== 'nao', rodando: false};
   v.img.alt = 'Imagem ao vivo: ' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota);
   v.ver.onclick = () => { v.aberto = !v.aberto; lembrar('imagem/' + r.slug, v.aberto ? 'sim' : 'nao'); arrumar(v); };
   v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
   v.cheia.hidden = !document.fullscreenEnabled;
-  v.comandos.append(v.ver, v.cheia);
-  c.append(criar('h2', r.name), v.pessoas, v.detalhes, v.visor, v.comandos);
+  v.cheia.title = 'Tela cheia'; v.cheia.setAttribute('aria-label', 'Tela cheia'); v.cheia.append(desenho('full'));
+  v.topo.append(criar('h2', r.name), v.ver, v.cheia);
+  c.append(v.topo, v.pessoas, v.detalhes, v.visor);
   if (r.move) {
-    v.girar = criar('div', '', 'girar');
-    for (const m of r.move.buttons) {
-      const b = criar('button', SETAS[m.direction]); b.style.gridArea = m.direction; b.setAttribute('aria-label', m.label);
+    const girar = criar('div', '', 'girar'), miolo = criar('div', '', 'miolo'), passos = criar('div', '', 'passos'), opcoes = criar('div');
+    girar.setAttribute('role', 'group'); girar.setAttribute('aria-label', 'Girar a câmera'); miolo.append(desenho('camera'));
+    girar.append(miolo, ...r.move.buttons.map(m => {
+      const b = criar('button', '', m.direction); b.append(desenho('arrow')); b.title = m.label; b.setAttribute('aria-label', m.label);
       b.onclick = async () => {
         b.disabled = true;
         try { await chamar('api/move', {room: r.slug, direction: m.direction}); recado(''); } catch (e) { recado(e.message, true); }
         b.disabled = false; b.focus({preventScroll: true});
       };
-      v.girar.append(b);
-    }
-    v.passo = criar('select'); v.passo.append(...r.move.steps.map(p => new Option(p, p)));
-    v.passo.onchange = async () => {
-      leitura++;
-      try { const d = await chamar('api/step', {room: r.slug, step: v.passo.value}); recado(d.warning, Boolean(d.warning)); } catch (e) { recado(e.message, true); }
-    };
-    v.rotulo = criar('label', 'Passo do movimento'); v.rotulo.append(v.passo);
-    c.append(v.girar, v.rotulo);
+      return b;
+    }));
+    v.passos = r.move.steps.map(p => {
+      const b = criar('button', p);
+      b.onclick = async () => {
+        leitura++; marcarPasso(v, p);
+        try { const d = await chamar('api/step', {room: r.slug, step: p}); recado(d.warning, Boolean(d.warning)); mostrar(d); } catch (e) { recado(e.message, true); }
+      };
+      return b;
+    });
+    opcoes.append(...v.passos); passos.append(criar('p', 'Passo do movimento'), opcoes);
+    v.controle = criar('div', '', 'controle'); v.controle.append(girar, passos); c.append(v.controle);
   }
   vistos[r.slug] = v;
   return c;
 }
+function marcarPasso(v, passo) { for (const b of v.passos) b.setAttribute('aria-pressed', b.textContent === passo); }
 function arrumar(v) {
-  v.ver.textContent = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
+  const texto = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
+  if (v.ver.title !== texto) { v.ver.title = texto; v.ver.setAttribute('aria-label', texto); v.ver.replaceChildren(desenho(v.aberto ? 'eye' : 'eye-off')); }
   v.ver.hidden = !v.video; v.visor.hidden = !v.video || !v.aberto;
-  for (const e of [v.cheia, v.girar, v.rotulo]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
+  for (const e of [v.cheia, v.controle]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
   if (!v.visor.hidden) aoVivo(v);
 }
+// O vídeo como a câmera o manda, com todos os quadros. Enquanto ele não toca, ou se o navegador não o aceita, ficam as imagens
+const Midia = window.ManagedMediaSource || window.MediaSource;
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const aberto = v => v.valido() && !document.hidden && !v.visor.hidden;
+async function tocar(v) {
+  const slug = v.slug, corte = new AbortController(), vale = () => aberto(v) && v.slug === slug;
+  const vigia = setInterval(() => { if (!vale() || Date.now() - chegou > 12000) corte.abort(); }, 500);
+  let chegou = Date.now(), url = '', video = null;
+  try {
+    const r = await fetch('api/video?room=' + encodeURIComponent(slug), {signal: corte.signal});
+    const tipo = `video/mp4; codecs="${r.headers.get('X-Codec')}"`;
+    if (!r.ok || !Midia.isTypeSupported(tipo)) return 60;  // sem vídeo que sirva: não insiste a toda hora
+    const midia = new Midia(); video = criar('video');
+    video.muted = video.playsInline = video.disableRemotePlayback = true;
+    video.src = url = URL.createObjectURL(midia); v.img.after(video); video.hidden = true;
+    await new Promise((ok, erro) => { midia.onsourceopen = ok; video.onerror = erro; });
+    const trecho = midia.addSourceBuffer(tipo), leitor = r.body.getReader();
+    const pronto = () => new Promise((ok, erro) => { trecho.onupdateend = ok; trecho.onerror = erro; });
+    for (;;) {
+      const {done, value} = await leitor.read();
+      if (done || !vale()) break;
+      chegou = Date.now();
+      trecho.appendBuffer(value); await pronto();
+      if (!trecho.buffered.length) continue;
+      const fim = trecho.buffered.end(trecho.buffered.length - 1), atraso = fim - video.currentTime;
+      if (atraso > 2 || video.currentTime < trecho.buffered.start(0)) video.currentTime = Math.max(fim - .3, trecho.buffered.start(0));
+      video.playbackRate = atraso > .7 ? 1.1 : 1;  // alcança a câmera sem pular
+      if (video.paused) video.play().catch(() => { });
+      if (video.currentTime - trecho.buffered.start(0) > 20) { trecho.remove(0, video.currentTime - 5); await pronto(); }
+      if (video.hidden && video.readyState > 2) { video.hidden = false; v.tocando = true; v.nota.hidden = true; quadrados(v, slug); }
+    }
+  } catch { } finally {
+    clearInterval(vigia); corte.abort(); v.tocando = false; v.marcas?.replaceChildren();
+    video?.remove(); if (url) URL.revokeObjectURL(url);
+  }
+}
+async function quadrados(v, slug) {
+  let versao = '';
+  if (!v.marcas) { v.marcas = criar('i'); v.visor.append(v.marcas); }
+  while (v.tocando && aberto(v) && v.slug === slug) {
+    try {
+      const d = await chamar('api/boxes?room=' + encodeURIComponent(slug) + '&version=' + encodeURIComponent(versao));
+      if (!v.tocando || v.slug !== slug) break;
+      versao = d.version;
+      v.marcas.replaceChildren(...d.boxes.map(([x, y, w, h]) => {
+        const s = criar('s'); Object.assign(s.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'}); return s;
+      }));
+    } catch { await espera(2000); }
+  }
+}
+async function filmar(v) {
+  if (v.filmando || !Midia) return;
+  v.filmando = true;
+  while (aberto(v)) { const pausa = await tocar(v) || 3; for (let i = 0; i < pausa && aberto(v); i++) await espera(1000); }
+  v.filmando = false;
+}
 async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos imagens, sem atraso acumulado
+  filmar(v);
   if (v.rodando) return;
   v.rodando = true;
-  while (vistos[v.slug] === v && aba === 'agora' && !document.hidden && !v.visor.hidden) {
+  while (aberto(v)) {
+    if (v.tocando) { await espera(300); continue; }
+    const slug = v.slug;
     try {
-      const r = await fetch('api/live?room=' + encodeURIComponent(v.slug) + '&after=' + v.numero);
+      const r = await fetch('api/live?room=' + encodeURIComponent(slug) + '&after=' + v.numero);
       if (!r.ok) throw new Error((await r.json()).error);
       v.numero = Number(r.headers.get('X-Image-Number'));
       const novo = URL.createObjectURL(await r.blob()), velho = v.img.src;
+      if (slug !== v.slug) { v.numero = 0; URL.revokeObjectURL(novo); continue; }  // trocou de câmera no meio
       v.img.src = novo; await v.img.decode(); if (velho) URL.revokeObjectURL(velho);
       v.img.hidden = false; v.nota.hidden = true;
     } catch (e) {
@@ -343,7 +455,7 @@ async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos im
   }
   v.rodando = false;
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const v of Object.values(vistos)) arrumar(v); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const v of Object.values(vistos)) arrumar(v); if (camera) aoVivo(camera); } });
 function mostrarAmbientes(ambientes) {
   const forma = JSON.stringify(ambientes.map(r => [r.slug, r.name, r.move && [r.move.steps, r.move.buttons]]));
   if (forma !== montados) {
@@ -357,9 +469,134 @@ function mostrarAmbientes(ambientes) {
       e.style.setProperty('--cor', p.color); e.append(criar('b', p.name)); if (p.id) e.append(criar('small', p.id)); return e;
     }));
     v.detalhes.replaceChildren(...r.details.map(d => { const e = criar('span', d.text, d.icon); e.prepend(desenho(d.icon)); return e; }));
-    if (r.move && document.activeElement !== v.passo) v.passo.value = r.move.step;
-    v.video = r.video; arrumar(v);
+    if (r.move) marcarPasso(v, r.move.step);
+    v.video = r.video; v.visor.style.setProperty('--forma', r.aspect); v.visor.style.aspectRatio = r.aspect; arrumar(v);
   }
+}
+// ----------------------------------------------------------- Pessoas ---
+let ficha = '', camera = null;
+function renovar(id, dados, fazer) {  // só redesenha o que mudou: não apaga o que está sendo digitado nem pisca as fotos
+  const e = $(id), quais = JSON.stringify(dados);
+  if (e.dataset.quais === quais) return;
+  e.dataset.quais = quais; e.replaceChildren(...[fazer(dados)].flat().filter(Boolean));
+}
+function rosto(id, versao, nome) {
+  if (!versao) return criar('span', '', 'rosto');
+  const f = criar('img', '', 'rosto'); f.alt = 'Foto: ' + nome; f.src = 'api/photo?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(versao);
+  return f;
+}
+function botao(texto, classe, fazer) {
+  const b = criar('button', texto, classe);
+  b.onclick = async () => { b.disabled = true; await fazer(); b.disabled = false; };
+  return b;
+}
+async function pedir(corpo) {
+  recado('Aguarde...');
+  try {
+    const r = await chamar('api/person', corpo);
+    if (r.gone && aba === 'pessoa') abrir('pessoas'); else await atualizar();
+    recado(r.message);
+  } catch (e) { recado(e.message, true); }
+}
+function campo(nome, valor) {
+  const r = criar('label', '', 'escolha'), i = criar('input'); i.value = valor || ''; i.maxLength = 40; i.autocomplete = 'off'; r.append(nome, i);
+  return [r, i];
+}
+function barra(...itens) { const b = criar('div', '', 'barra'); b.append(...itens); return b; }
+function cartao(titulo, ...itens) { const c = criar('div', '', 'cartao'); c.append(criar('h2', titulo), ...itens); return c; }
+function lista(titulo, itens, acao) {
+  return itens.length ? cartao(titulo, ...itens.map(i => {
+    const e = criar('div', '', 'item'); e.append(criar('b', i.title), ...i.lines.map(l => criar('p', l)));
+    if (acao) e.append(acao(i));
+    return e;
+  })) : null;
+}
+function tabela(dados) {
+  const caixa = criar('div', '', 'tabela'), t = criar('table'), topo = criar('tr'); caixa.tabIndex = 0;
+  topo.append(...dados.head.map(h => criar('th', h))); t.append(criar('thead'), criar('tbody')); t.tHead.append(topo);
+  t.tBodies[0].append(...dados.rows.map(l => { const r = criar('tr'); r.append(...l.map(v => criar('td', v))); return r; }));
+  caixa.append(t); return caixa;
+}
+function mostrarPessoas(d) {
+  renovar('novidade', [d.offer, d.offer_status], ([o, texto]) => {
+    if (!o) return texto ? criar('p', texto) : null;
+    const c = cartao('Pessoa nova'), g = criar('div', '', 'grande'), lado = criar('div');
+    const [rotulo, nome] = campo('Nome', $('novidade').dataset.oferta === o.key ? $('novidade').querySelector('input')?.value : o.name);
+    $('novidade').dataset.oferta = o.key;
+    lado.append(criar('p', texto), barra(rotulo, botao('Cadastrar', 'principal', () => pedir({action: 'enroll', name: nome.value, offer: o.key}))));
+    g.append(rosto('nova', o.photo, 'pessoa nova'), lado); c.append(g); return c;
+  });
+  renovar('galeria', d.people, pessoas => pessoas.length ? pessoas.map(p => {
+    const b = criar('button', '', 'retrato'), t = criar('span'); b.style.setProperty('--cor', p.color);
+    t.append(criar('b', p.name), criar('small', p.id), ...p.lines.map(l => criar('small', l)));
+    b.append(rosto(p.id, p.photo, p.name), t); b.onclick = () => abrir('pessoa', p.id); return b;
+  }) : criar('p', d.empty));
+  renovar('conferencia', [d.suspects, d.suspended, d.pairs], ([suspeitas, suspensas, parecidos]) => [
+    lista('Amostras suspeitas', suspeitas),
+    lista('Amostras suspensas', suspensas, i => botao('Restaurar', '', () => pedir({action: 'restore', choice: i.choice}))),
+    lista('Pares parecidos', parecidos, i => botao(i.button, '', () => pedir({action: i.action, choice: i.choice}))),
+  ]);
+}
+function limparFicha() {
+  for (const id of ['dados', 'tarefas', 'edicao', 'origens', 'amostras']) { $(id).replaceChildren(); delete $(id).dataset.quais; }
+  $('quem').textContent = '';
+}
+function verCamera(slug) {
+  if (!camera) {
+    camera = {visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), numero: 0, valido: () => aba === 'pessoa'};
+    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); $('visao').append(camera.visor);
+  }
+  if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = 'Carregando a imagem...'; }
+  aoVivo(camera);
+}
+function tarefa(d, t) {
+  const c = cartao(t.title, criar('p', t.text)), sala = criar('select'), tempo = criar('input', '', 'segundos'), r1 = criar('label', '', 'escolha'), r2 = criar('label', '', 'escolha');
+  sala.append(...t.rooms.map(r => new Option(r.name, r.slug))); sala.value = t.room; sala.onchange = () => verCamera(sala.value);
+  tempo.type = 'number'; tempo.min = t.min; tempo.max = t.max; tempo.value = t.seconds; sala.disabled = tempo.disabled = t.running;
+  r1.append('Câmera', sala); r2.append('Segundos', tempo);
+  let gravar = null;
+  c.append(barra(r1, r2));
+  if (t.record) {
+    const l = criar('div', '', 'linha'), x = criar('span', t.record.label); gravar = criar('button', '', 'chave'); x.append(criar('small', t.record.note));
+    gravar.setAttribute('role', 'switch'); gravar.setAttribute('aria-label', t.record.label); gravar.setAttribute('aria-checked', t.record.on); gravar.disabled = t.running;
+    gravar.onclick = () => gravar.setAttribute('aria-checked', gravar.getAttribute('aria-checked') !== 'true');
+    l.append(x, gravar); c.append(l);
+  }
+  const s = criar('p', '', 'andamento'); s.dataset.andamento = t.key; s.setAttribute('role', 'status');
+  c.append(s, barra(...t.buttons.map(b => botao(b.label, b.main ? 'principal' : '', () => pedir(
+    {action: b.action, id: d.id, room: sala.value, seconds: Number(tempo.value), record: gravar?.getAttribute('aria-checked') === 'true'})))));
+  return c;
+}
+function mostrarFicha(d) {
+  $('quem').textContent = d.name;
+  renovar('dados', [d.photo, d.facts, d.id, d.name], () => {
+    const l = criar('dl'); l.append(criar('dt', 'ID'), criar('dd', d.id), ...d.facts.flatMap(f => [criar('dt', f.label), criar('dd', f.value)]));
+    return [rosto(d.id, d.photo, d.name), l];
+  });
+  renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.rooms, t.room, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
+  for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');
+  if (!camera || camera.dona !== d.id) { verCamera((d.tasks.find(t => t.running) || d.tasks[0]).room); camera.dona = d.id; } else aoVivo(camera);
+  renovar('edicao', [d.id, d.rename, d.delete, d.was_person], () => {
+    const [r1, nome] = campo('Nome', d.rename), [r2, certeza] = campo('Nome', '');
+    const apagar = criar('details'); apagar.append(criar('summary', 'Apagar cadastro'), criar('p', d.delete.text),
+      barra(...(d.delete.typed ? [r2] : []), botao('Apagar definitivamente', 'perigo', () => pedir({action: 'delete', id: d.id, name: certeza.value}))));
+    const partes = [cartao('Renomear', barra(r1, botao('Salvar nome', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))];
+    if (d.was_person.length) {
+      const quem = criar('select'); quem.setAttribute('aria-label', 'Pessoa certa'); quem.append(new Option('Escolha a pessoa', ''), ...d.was_person.map(p => new Option(p.name, p.id)));
+      const b = botao('É esta pessoa', '', () => pedir({action: 'was_person', id: d.id, person: quem.value})); b.disabled = true; quem.onchange = () => { b.disabled = !quem.value; };
+      partes.push(cartao('Já é cadastrada', criar('p', 'Se este visitante é alguém da galeria, ele é apagado sem passar amostras nem foto.'), barra(quem, b)));
+    }
+    return [...partes, cartao('Apagar', apagar)];
+  });
+  renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
+  renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
+}
+async function lerPessoas() {
+  if (aba === 'pessoas') { const d = await chamar('api/people'); if (aba === 'pessoas') mostrarPessoas(d); }
+  if (aba !== 'pessoa') return;
+  const quem = ficha;
+  try { const d = await chamar('api/person?id=' + encodeURIComponent(quem)); if (aba === 'pessoa' && quem === ficha) mostrarFicha(d); }
+  catch (e) { if (aba === 'pessoa' && quem === ficha && !$('quem').textContent) { abrir('pessoas'); recado(e.message, true); } else throw e; }
 }
 function mostrar(dados) {
   situacaoGeral = dados; colunas = dados.columns; linhas = dados.rows;
@@ -391,16 +628,19 @@ async function atualizar() {
     if (esta !== leitura || mudando) return;
     if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
     mostrar(dados);
+    await lerPessoas();
   } catch (e) { if (esta === leitura) { recado(e.message, true); $('recado').dataset.queda = '1'; } }
 }
 $('voltar').onclick = () => abrir('cameras');
+$('sair').onclick = () => abrir('pessoas');
 (async () => {
   modo(true); ampliar(1);
   for (const [id, nome] of Object.entries(ABAS)) {
     const b = criar('button', nome); b.dataset.aba = id; b.onclick = () => abrir(id); $('abas').append(b);
   }
   await atualizar();
-  abrir(location.hash.slice(1) === 'cameras' ? 'cameras' : 'agora');
+  const [nome, alvo] = location.hash.slice(1).split('/');
+  abrir(nome === 'pessoa' && !alvo ? 'pessoas' : nome, alvo);
   setInterval(() => { if (!document.hidden && !mudando) atualizar(); }, ESPERA);
 })();
 </script>

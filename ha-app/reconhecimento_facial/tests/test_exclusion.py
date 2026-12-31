@@ -3,6 +3,7 @@
 import base64
 import http.client
 import json
+import sys
 import socket
 import threading
 import time
@@ -24,6 +25,7 @@ from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.presence import NEW_PERSON
 from facerec.ptz import NoAnswer
 from facerec.render import name_color
+from facerec.vision import live_video
 from facerec.vision.view import Shift, View, measure
 
 from tests import test_robustness as base
@@ -475,6 +477,43 @@ class PanelTest(base.AppTest):
         self.assertEqual(self.request(port, 'GET', '/api/live?room=sala')[0], 409)
         self.assertEqual(self.request(port, 'GET', '/api/live?room=nada')[0], 409)
         self.assertFalse(self.panel.status()['rooms'][0]['video'])
+
+    def test_the_video_goes_to_the_page_as_the_camera_sends_it(self):
+        self.turns(1)
+        port = self.serve()
+        script = ("import sys,time; o=sys.stdout.buffer; o.write(b'ftyp..avcC'+bytes([1,0x4d,0x40,0x16])+b'..'); o.flush(); "
+                  "time.sleep(.2); o.write(b'quadro'); o.flush()")
+        with mock.patch.object(live_video, 'copy_command', lambda source: [sys.executable, '-c', script]):
+            link = http.client.HTTPConnection('127.0.0.1', port, timeout=20)
+            self.addCleanup(link.close)
+            link.request('GET', '/api/video?room=sala')
+            answer = link.getresponse()
+            self.assertEqual((answer.status, answer.headers['X-Codec']), (200, 'avc1.4D4016'))
+            self.assertTrue(answer.read().endswith(b'quadro'))
+        with mock.patch.object(live_video, 'copy_command', lambda source: [sys.executable, '-c', "print('hvcC')"]):
+            self.assertEqual(self.request(port, 'GET', '/api/video?room=sala')[0], 409)
+        with mock.patch.object(live_video, 'copy_command', lambda source: [sys.executable, '-c', '']):
+            for _ in range(live_video.MAX_VIEWERS + 1):  # as que falham também devolvem o lugar
+                self.assertIn('não mandou', json.loads(self.request(port, 'GET', '/api/video?room=sala')[1])['error'])
+        with mock.patch.object(live_video, '_viewers', threading.BoundedSemaphore(1)) as places:
+            places.acquire()
+            self.assertIn('demais', json.loads(self.request(port, 'GET', '/api/video?room=sala')[1])['error'])
+        command = live_video.copy_command('rtsp://x/y')
+        self.assertEqual((command[command.index('-c') + 1], '-rtsp_transport' in command), ('copy', True))
+        self.app.pub.turn_all(False)
+        self.app.sync_video(self.room)
+        self.assertEqual(self.request(port, 'GET', '/api/video?room=sala')[0], 409)
+
+    def test_the_face_boxes_reach_the_page_as_soon_as_they_change(self):
+        self.turns(1)
+        port, entities = self.serve(), self.room.entities
+        entities.boxes = [[1.0, 2.0, 3.0, 4.0]]
+        self.assertEqual(json.loads(self.request(port, 'GET', '/api/boxes?room=sala')[1])['boxes'], [])  # botão desligado
+        entities.marks_on = True
+        first = json.loads(self.request(port, 'GET', '/api/boxes?room=sala')[1])
+        self.assertEqual(first['boxes'], entities.boxes)
+        with mock.patch.object(panel_module, 'NEW_BOXES', 0.1):
+            self.assertEqual(self.panel.boxes('sala', first['version']), first)
 
     def test_the_camera_turns_by_the_chosen_step(self):
         self.turns(1)

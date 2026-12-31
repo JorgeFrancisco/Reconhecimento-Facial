@@ -415,9 +415,9 @@ class Publisher:
         self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
         # campo "Câmera do Trocar foto" (salvo em /data): só essa câmera troca a foto
         self.photo_room = prefs.get('photo_swap_room') if prefs.get('photo_swap_room') in rooms else rooms[0]
-        self._last_photo = ''
+        self.photo_text = ''
         self._last_edit = ''
-        self._last_guided = ''
+        self.guided_text = ''
         self._new_person = False
         self._flush: dict[str, tuple[float, bytes]] = {}  # tópico -> (quando, imagem) da cópia que falta enviar
         self._last_enroll_status = ''
@@ -658,13 +658,13 @@ class Publisher:
         cli.publish(f'{b}/editar/apagar/nome', self.delete_name, retain=True)
         cli.publish(f'{b}/editar/apagar/status', self._last_delete or DELETE_HINT, retain=True)
         cli.publish(f'{b}/editar/era/escolha', self.person_choice, retain=True)
-        cli.publish(f'{b}/editar/juntar/status', guided_payload(self._last_guided or GUIDED_HINT), retain=True)
+        cli.publish(f'{b}/editar/juntar/status', guided_payload(self.guided_text or GUIDED_HINT), retain=True)
         cli.publish(f'{b}/editar/juntar/tempo', f'{self.guided_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/juntar/falta', self._guided_left, retain=True)
         cli.publish(f'{b}/editar/trocar_foto/tempo', f'{self.photo_seconds:g}', retain=True)
         cli.publish(f'{b}/editar/trocar_foto/falta', self._photo_left, retain=True)
         cli.publish(f'{b}/editar/trocar_foto/camera', self.photo_room, retain=True)
-        cli.publish(f'{b}/editar/trocar_foto/status', self._last_photo or PHOTO_HINT, retain=True)
+        cli.publish(f'{b}/editar/trocar_foto/status', self.photo_text or PHOTO_HINT, retain=True)
         cli.publish(f'{b}/editar/juntar/camera', self.guided_room, retain=True)
         cli.publish(f'{b}/editar/juntar/gravar', 'ON' if self.record_guided else 'OFF', retain=True)
         cli.publish(f'{b}/editar/juntar/video', self._video, retain=True)
@@ -861,6 +861,10 @@ class Publisher:
         'editar/juntar/gravar/set': _set_record_guided,
     }
 
+    def choose(self, topic: str, value: str) -> None:
+        """Uma escolha feita na página do App: vale o mesmo que a do painel do HA, que passa a mostrá-la."""
+        self.COMMANDS[topic](self, self.cli, value)
+
     def selected_id(self) -> str:
         """ID escolhido na lista "Nome (FACE-XXXXXXXX)"."""
         return self._id_in(self.edit_id)
@@ -969,12 +973,12 @@ class Publisher:
 
     def guided_status(self, msg: str) -> None:
         """Andamento e resultado do Juntar amostras (cadastro guiado)."""
-        self._last_guided = msg
+        self.guided_text = msg
         self.cli.publish(f'{self.base}/editar/juntar/status', guided_payload(msg), retain=True)
 
     def photo_status(self, msg: str) -> None:
         """Andamento e resultado do Trocar foto."""
-        self._last_photo = msg
+        self.photo_text = msg
         self.cli.publish(f'{self.base}/editar/trocar_foto/status', msg[:STATE_MAX], retain=True)
 
     def photo_left(self, text: str) -> None:

@@ -146,6 +146,8 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 
 - **Agora:** quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
+- **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
+  ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra. São os mesmos comandos do painel do Home Assistant.
 - **Câmeras:** o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
   lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
 

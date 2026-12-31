@@ -1,4 +1,4 @@
-"""Página do App dentro do HA (ingress): quem está em cada ambiente, os botões de cada câmera e a região de exclusão.
+"""Página do App dentro do HA (ingress): quem está em cada ambiente, as pessoas, as câmeras e a região de exclusão.
 
 O login é o do HA. O servidor só responde ao Supervisor, que é quem repassa a página. Os pedidos são atendidos pelo
 laço principal (`tick`), como os botões do MQTT: nada do motor muda no meio da análise de um quadro.
@@ -13,10 +13,12 @@ import json
 import queue
 import secrets
 import threading
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, TypeVar
 from urllib.parse import parse_qs, urlsplit
 
 import cv2
@@ -27,11 +29,13 @@ from facerec.ptz import DEFAULT_STEP, DIRECTIONS, STEPS, Motor, NoAnswer
 from facerec.room import RoomVideo
 from facerec.vision.compact import whole
 from facerec.vision.dual import stretch
+from facerec.vision.live_video import LiveVideo, NoVideo
 from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import storage
 from .mqtt import Publisher, Room
+from .people import PeoplePage, Refused
 
 PORT = 8099  # ingress_port do config.yaml (é o padrão do HA)
 SUPERVISOR_IP = '172.30.32.2'
@@ -55,13 +59,12 @@ CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera sem imagem', 
 # situação: desenho que a página mostra ao lado do texto
 ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-off', NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared'}
 MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
+NEW_BOXES = 5.0  # s de espera por quadrados novos
 NEW_FRAME = 1.0  # s de espera por uma imagem nova, para a página ao vivo
 GREEN = (80, 175, 76)  # quadrados dos rostos, como no painel do HA
 NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
 
-
-class Refused(Exception):
-    """Pedido que não dá para atender: a mensagem vai para a página."""
+Answer = TypeVar('Answer')
 
 
 class Panel:
@@ -70,9 +73,10 @@ class Panel:
         self.rooms = {room.camera.slug: room for room in rooms}
         self.pub, self.people, self.confirm_people = pub, people, confirm_people
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
+        self.gallery: PeoplePage | None = None  # aba Pessoas
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
-        self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], dict]]] = queue.SimpleQueue()
+        self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], Any]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
         self.saved = storage.load_regions()
         for slug, room in self.rooms.items():
@@ -114,7 +118,7 @@ class Panel:
             'slug': slug, 'name': room.camera.room, # sem ninguém na lista, o aviso (ex.: Ninguém) vai no mesmo formato, em cinza
             'people': self.people(slug) or [{'name': who or 'Aguardando', 'id': '', 'color': NOBODY_COLOR}],
             'camera': camera, 'details': [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])],
-            'video': room.on and room.connected, 'move': self._move_controls(slug),
+            'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
             'region': REGION_TEXTS[room.engine.exclusion.state][0],
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
                           'note': 'Desligado nas opções do App' if s.command == 'confirmar' and not self.confirm_people else ''}
@@ -159,6 +163,24 @@ class Panel:
             log(f'[{motor.room}] A câmera não girou: {e}')
             raise Refused('A câmera não respondeu ao comando de movimento. Tente novamente') from None
         return {}
+
+    def video(self, slug) -> LiveVideo:
+        """O vídeo contínuo, de preferência do stream leve. Fora do laço principal, como a imagem."""
+        room = self._room(slug)
+        if not room.on:
+            raise Refused('Reconhecimento desligado')
+        return LiveVideo(room.camera.detect_source or room.camera.source)
+
+    def boxes(self, slug, last: str) -> dict:
+        """Os quadrados dos rostos (em %), assim que mudarem: `last` é a versão que a página já tem."""
+        room, entities = self._room(slug), self.entities[slug]
+        until = time.monotonic() + NEW_BOXES
+        while True:
+            boxes = entities.boxes if entities.marks_on and room.on else []
+            version = json.dumps(boxes)
+            if version != last or time.monotonic() >= until:
+                return {'boxes': boxes, 'version': version}
+            time.sleep(0.05)
 
     def live(self, slug, after: int) -> tuple[bytes, int]:
         """Imagem mais nova que a de número `after`, em JPEG, e o número dela.
@@ -266,7 +288,7 @@ class Panel:
         return self._region(room) if cells else {**self._region(room), 'text': 'Região apagada.'}
 
     # ------------------------------------------------------- servidor ---
-    def ask(self, job: Callable[[], dict]) -> dict:
+    def ask(self, job: Callable[[], Answer]) -> Answer:
         """Chamado por outra linha de execução: espera o laço principal fazer."""
         answer: Future = Future()
         self.jobs.put((answer, job))
@@ -300,15 +322,19 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: bytes, kind: str, number: int | None = None) -> None:
         self.send_response(code)
-        for name, value in (('Content-Type', kind), ('Content-Length', str(len(body))), ('Cache-Control', 'no-store'),
-                            ('X-Content-Type-Options', 'nosniff'),
-                            ('Content-Security-Policy', "default-src 'self'; img-src data: blob:; style-src 'unsafe-inline'; "
-                                                        "script-src 'unsafe-inline'")):
-            self.send_header(name, value)
+        self._common(kind)
+        self.send_header('Content-Length', str(len(body)))
         if number is not None:
             self.send_header('X-Image-Number', str(number))
         self.end_headers()
         self.wfile.write(body)
+
+    def _common(self, kind: str) -> None:
+        for name, value in (('Content-Type', kind), ('Cache-Control', 'no-store'),
+                            ('X-Content-Type-Options', 'nosniff'),
+                            ('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'unsafe-inline'; "
+                                                        "script-src 'unsafe-inline'")):
+            self.send_header(name, value)
 
     def _json(self, code: int, content: dict) -> None:
         self._send(code, json.dumps(content).encode(), 'application/json')
@@ -328,6 +354,28 @@ class _Handler(BaseHTTPRequestHandler):
                 log(text)
             self._json(500, {'error': 'Ocorreu um erro. Consulte o log do App'})
 
+    def _gallery(self) -> PeoplePage:
+        if self.panel.gallery is None:
+            raise Refused('Galeria indisponível')
+        return self.panel.gallery
+
+    def _photo(self, ident: str) -> None:
+        self._send(200, self.panel.ask(lambda: self._gallery().photo(ident)), 'image/jpeg')
+
+    def _video(self, slug: str) -> None:
+        try:
+            with self.panel.video(slug) as video:
+                self.send_response(200)
+                self._common('video/mp4')
+                self.send_header('X-Codec', video.codec)
+                self.end_headers()
+                for data in video.pieces():
+                    if not self.panel.rooms[slug].on:
+                        return
+                    self.wfile.write(data)
+        except NoVideo as e:
+            raise Refused(f'Vídeo indisponível: {e}') from None
+
     def _live(self, slug: str, after: int) -> None:
         jpeg, number = self.panel.live(slug, after)
         self._send(200, jpeg, 'image/jpeg', number)
@@ -343,7 +391,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         query = parse_qs(url.query)
-        path, slug = url.path.strip('/'), query.get('room', [''])[0]
+        path, slug, ident = url.path.strip('/'), query.get('room', [''])[0], query.get('id', [''])[0]
         if path == '':
             self._send(200, self.page, 'text/html; charset=utf-8')
         elif path == 'api/status':
@@ -351,6 +399,16 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/live':
             after = query.get('after', [''])[0]
             self._reply(lambda: self._live(slug, int(after) if after.isdecimal() else 0))
+        elif path == 'api/video':
+            self._reply(lambda: self._video(slug))
+        elif path == 'api/boxes':
+            self._reply(lambda: self._json(200, self.panel.boxes(slug, query.get('version', [''])[0])))
+        elif path == 'api/people':
+            self._answer(lambda: self._gallery().overview())
+        elif path == 'api/person':
+            self._answer(lambda: self._gallery().person(ident))
+        elif path == 'api/photo':
+            self._reply(lambda: self._photo(ident))
         elif path == 'api/image':
             self._answer(lambda: self.panel.image(slug))
         elif path == 'api/state':
@@ -378,6 +436,8 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.strip('/')
         if path == 'api/region':
             self._answer(lambda: self.panel.save(request))
+        elif path == 'api/person':
+            self._answer(lambda: self._gallery().command(request))
         elif path == 'api/switch':
             self._answer(lambda: self.panel.switch(request))
         elif path == 'api/step':

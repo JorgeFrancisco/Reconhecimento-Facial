@@ -303,7 +303,7 @@ class CommandsTest(base.AppTest):
                 mock.patch.object(self.app.hub.photo_swap, 'tick', return_value='trocando'), \
                 mock.patch.object(self.app.hub, 'suggested_name', return_value='Ana'):
             self.app.tick_commands()
-        self.assertEqual((self.pub._last_guided, self.pub._last_photo, self.pub.enroll_name), ('juntando', 'trocando', 'Ana'))
+        self.assertEqual((self.pub.guided_text, self.pub.photo_text, self.pub.enroll_name), ('juntando', 'trocando', 'Ana'))
 
 
 class ConfirmedTest(base.AppTest):

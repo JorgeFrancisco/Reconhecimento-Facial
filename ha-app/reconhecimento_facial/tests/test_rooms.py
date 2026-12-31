@@ -30,7 +30,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     pub.base = f'{m.PREFIX}/{pub.shared_slug}'
     pub.availability = f'{pub.base}/status'
     pub.all_on, pub.enroll_name, pub.edit_name, pub.edit_id = True, '', '', ''
-    pub._last_edit = pub._last_guided = pub._last_enroll_status = ''
+    pub._last_edit = pub.guided_text = pub._last_enroll_status = ''
     pub._new_person, pub.id_options = False, []
     pub.guided_seconds, pub.guided_room, pub._guided_left = 30.0, pub.rooms[0].camera.room, '—'
     pub.record_guided, pub._video = False, '—'
@@ -38,7 +38,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     pub.suspended_options, pub.restore_choice, pub._last_restore = [], m.NO_SUSPENDED, ''
     pub.pair_options, pub.pair_choice, pub._last_pair = [], m.NO_PAIR, ''
     pub.person_options, pub.person_choice, pub.delete_name, pub._last_delete = [], m.CHOOSE_PERSON, '', ''
-    pub.photo_room, pub._last_photo = pub.rooms[0].camera.room, ''
+    pub.photo_room, pub.photo_text = pub.rooms[0].camera.room, ''
     pub.cli = cli = FakeClient()
     pub._on_connect(cli)
     found = []

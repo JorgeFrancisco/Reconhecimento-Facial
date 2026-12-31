@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.81
+
+- **Aba Pessoas na página do App:** galeria com foto, amostras e último reconhecimento, e a ficha de cada pessoa. Na ficha: renomear, apagar,
+  "É esta pessoa", Juntar amostras e Trocar foto, com a câmera ao lado, e as amostras por ângulo, por ambiente e uma a uma.
+- **Pessoa nova pela página:** a foto e o campo do nome aparecem na aba Pessoas. O cadastro só é aceito para a foto que estava na tela.
+- **Amostras suspeitas, suspensas e pares parecidos** também ficam na aba Pessoas, com os botões Restaurar e São pessoas diferentes.
+- **Vídeo contínuo na página:** a câmera aparece com todos os quadros, como no Home Assistant, sem recodificar. Se o navegador não aceitar o
+  formato, continuam as imagens de antes. Nada é gravado.
+- **Botões de girar redesenhados:** controle redondo com setas cheias e a câmera no centro, com os passos ao lado. Ocultar imagem e Tela cheia
+  viraram ícones no topo do cartão.
+- **Cartões iguais:** o aviso de ambiente vazio tem o mesmo tamanho do cartão de uma pessoa.
+
 ## 1.3.80
 
 - **Correção:** ao restaurar a única amostra de uma pessoa, que continua no cadastro mesmo suspensa, ela voltava em dobro.
