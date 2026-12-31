@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.95
+
+- **Cadastro de câmera:** os exemplos do sensor de movimento seguem o padrão de nomes do App (`binary_sensor.movimento_no_ambiente_sala`).
+
 ## 1.3.94
 
 - **Ficha da pessoa:** os cartões dos dados e da câmera têm a mesma altura, com o ID e o cadastro ao lado da foto e o restante abaixo.

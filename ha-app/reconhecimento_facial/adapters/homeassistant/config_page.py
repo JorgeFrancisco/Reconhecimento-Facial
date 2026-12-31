@@ -147,7 +147,7 @@ class ConfigPage:
         if not name:
             raise Refused('Digite o nome do ambiente')
         if motion and not ENTITY.fullmatch(motion):
-            raise Refused('Sensor de movimento inválido. Exemplo: binary_sensor.sala_movimento')
+            raise Refused('Sensor de movimento inválido. Exemplo: binary_sensor.movimento_no_ambiente_sala')
         if any(c.room.casefold() == name.casefold() for c in self.settings.cameras if c is not old):
             raise Refused('Já existe uma câmera com esse nome')
         key = old.slug if old else CameraConfig(name, source).slug
