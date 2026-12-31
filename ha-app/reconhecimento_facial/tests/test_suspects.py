@@ -90,7 +90,7 @@ class RuleTest(SuspectsTest):
                 ana.night_prototypes += intruders
                 found = find_suspects(self.gallery)
                 self.assertEqual({s.sample for s in found}, {fingerprint(e) for e in intruders})
-                self.assertEqual({(s.kind, s.drawer) for s in found}, {(MISFIT, 'baixa luminosidade')})
+                self.assertEqual({(s.kind, s.drawer) for s in found}, {(MISFIT, 'luminosidade baixa')})
 
     def test_one_high_similarity_alone_is_not_enough(self):
         ana, bia = self.add('Ana', 10), self.add('Bia', 10)

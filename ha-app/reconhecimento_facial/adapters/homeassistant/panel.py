@@ -59,7 +59,9 @@ REGION_TEXTS = {
     LOST: ('Inválida', f'A região salva não é válida: a imagem atual não corresponde à da marcação. {REVALIDATE}'),
 }
 NOBODY_COLOR = '#969696'  # o cinza de quem não tem nome
-CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera sem imagem', 'Câmera desligada'
+CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera desconectada', 'Reconhecimento desligado'
+# os sensores do HA mantêm os valores curtos, usados em painéis e automações; a página mostra a situação por extenso
+IN_FULL = {'Desligado': CAMERA_OFF, 'Sem câmera': CAMERA_LOST}
 # situação: desenho que a página mostra ao lado do texto
 ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-off', NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared'}
 MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
@@ -69,6 +71,10 @@ GREEN = (80, 175, 76)  # quadrados dos rostos, como no painel do HA
 NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
 
 Answer = TypeVar('Answer')
+
+
+def in_full(text: str) -> str:
+    return IN_FULL.get(text, text)
 
 
 def _inline(image) -> str:
@@ -149,7 +155,7 @@ class Panel:
 
     @staticmethod
     def _nobody(text: str) -> list[dict]:
-        return [{'name': text or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': []}]
+        return [{'name': in_full(text) or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': []}]
 
     def faces(self, slug, last: str) -> dict:
         """A lista com o rosto e a malha ao vivo, assim que houver outra: `last` é a versão que a página já tem.
@@ -220,7 +226,7 @@ class Panel:
         """O vídeo contínuo, de preferência do stream leve. Fora do laço principal, como a imagem."""
         room = self._room(slug)
         if not room.on:
-            raise Refused('Reconhecimento desligado')
+            raise Refused(CAMERA_OFF)
         return LiveVideo(room.camera.detect_source or room.camera.source)
 
     def boxes(self, slug, last: str) -> dict:
@@ -242,11 +248,11 @@ class Panel:
         room = self._room(slug)
         video = room.pacing
         if video is None or not room.on:
-            raise Refused('Reconhecimento desligado')
+            raise Refused(CAMERA_OFF)
         image, number = video.wait(after, NEW_FRAME)
         frame = whole(image)
         if frame is None or not room.connected:
-            raise Refused('Câmera sem imagem')
+            raise Refused(CAMERA_LOST)
         height, width = room.main_size or frame.shape[:2]
         shown = stretch(frame, width / height)
         entities = self.entities[slug]

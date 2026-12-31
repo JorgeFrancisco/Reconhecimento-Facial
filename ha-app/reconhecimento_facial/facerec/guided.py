@@ -204,7 +204,7 @@ class Guided:
 
     def _store(self, identity: Identity, group: list, night: bool) -> str:
         """Guarda os rostos de uma luz; devolve quantas amostras foram aceitas, trocadas e recusadas."""
-        light = 'Baixa luminosidade' if night else 'Luminosidade normal'
+        light = 'Luminosidade baixa' if night else 'Luminosidade normal'
         if len(group) < MIN_GROUP:
             return f'{light}: só {_count(len(group), "rosto", "rostos")}, poucos para guardar.'
         before = identity.night_prototypes if night else identity.prototypes

@@ -115,7 +115,7 @@ def face_light(frame: np.ndarray, face) -> tuple[float, float, float]:
     return mean, abs(left - right) / max(mean, 1.0), float(gray.std()) / max(mean, 1.0)
 
 
-NORMAL, LOW, INFRARED = 'Luminosidade normal', 'Baixa luminosidade', 'Infravermelho'
+NORMAL, LOW, INFRARED = 'Luminosidade normal', 'Luminosidade baixa', 'Infravermelho ligado'
 
 
 def _hysteresis(value: float, enter: float, leave: float, previous: str | None) -> str:
@@ -130,7 +130,7 @@ def _hysteresis(value: float, enter: float, leave: float, previous: str | None) 
 
 def light_mode(color: float, brightness: float, previous: str | None = None, bright: float | None = None,
                reference: float | None = None) -> str:
-    """Luz normal, Pouca luz (colorida, mas escura) ou Infravermelho (imagem sem cor).
+    """Luminosidade normal, Luminosidade baixa (colorida, mas escura) ou Infravermelho ligado (imagem sem cor).
 
     Com `reference` (referência de dia da câmera) e `bright` (parte clara do quadro), decide pela
     fração da referência: abaixo de REF_LOW é pouca luz, acima de REF_NORMAL é luz normal. Sem

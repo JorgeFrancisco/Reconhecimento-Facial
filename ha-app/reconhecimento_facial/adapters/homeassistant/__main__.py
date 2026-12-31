@@ -55,7 +55,7 @@ from .guided_video import GuidedVideo  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
 from .mqtt import Listed, Publisher, accepted_cameras  # noqa: E402
-from .panel import Panel  # noqa: E402
+from .panel import Panel, in_full  # noqa: E402
 from .people import PeoplePage  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
@@ -553,8 +553,9 @@ class HomeAssistantApp:
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
             entities.light(light)
-            self.history.changed(LIGHT, room.camera.slug, light, time.time())
-        self.history.changed(PRESENCE, room.camera.slug, 'Desligado' if off else presence.text, time.time())
+        if engine.light and connected and not error:
+            self.history.changed(LIGHT, room.camera.slug, engine.light, time.time())
+        self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time())
         entities.state(
             'Desligado' if off else presence.text,
             {

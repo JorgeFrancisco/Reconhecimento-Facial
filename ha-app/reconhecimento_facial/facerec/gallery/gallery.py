@@ -142,8 +142,8 @@ class Identity:
         return self.prototypes + self.night_prototypes
 
     def samples_text(self) -> str:
-        """Ex.: '45' ou '45 + 15 com baixa luminosidade' (para o log e o painel)."""
-        night = f' + {len(self.night_prototypes)} com baixa luminosidade' if self.night_prototypes else ''
+        """Ex.: '45' ou '45 + 15 com luminosidade baixa' (para o log e o painel)."""
+        night = f' + {len(self.night_prototypes)} com luminosidade baixa' if self.night_prototypes else ''
         return f'{len(self.prototypes)}{night}'
 
     @classmethod

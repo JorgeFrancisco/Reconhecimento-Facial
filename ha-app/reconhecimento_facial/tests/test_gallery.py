@@ -123,7 +123,7 @@ class GalleryTest(unittest.TestCase):
         self.gallery.save(force=True)
         again = make_gallery(self.dir).by_name('Ana')
         self.assertEqual((len(again.prototypes), len(again.night_prototypes)), (0, 1))
-        self.assertEqual(again.samples_text(), '0 + 1 com baixa luminosidade')
+        self.assertEqual(again.samples_text(), '0 + 1 com luminosidade baixa')
 
     def test_delete_removes_samples_and_photo(self):
         ana = self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')

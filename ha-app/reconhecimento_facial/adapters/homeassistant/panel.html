@@ -94,6 +94,8 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
 #novidade{margin-bottom:12px}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
 #recado{min-height:1.45em}#recado.erro{color:var(--erro);font-weight:600}
+/* só visual: todo campo começa com maiúscula */
+:is(td,th,dt,dd,.item p,.registro b,.registro small,.pessoa small,.retrato small,.linha small,.andamento)::first-letter{text-transform:uppercase}
 [hidden]{display:none!important}
 </style>
 </head>

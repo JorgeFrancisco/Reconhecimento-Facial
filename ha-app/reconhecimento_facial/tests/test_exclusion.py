@@ -451,7 +451,7 @@ class PanelTest(base.AppTest):
         self.turns(1)
         self.assertEqual(self.app.people_in('sala'), [])
         self.assertEqual(self.panel.status()['rooms'][0]['people'],  # o aviso vai no mesmo formato, em cinza
-                         [{'name': self.room.entities.shown[0] or 'Aguardando', 'id': '', 'color': '#969696', 'photo': '', 'notes': []}])
+                         [{'name': 'Reconhecimento desligado', 'id': '', 'color': '#969696', 'photo': '', 'notes': []}])
 
     def test_the_live_image_shows_the_faces_only_when_asked(self):
         self.turns(2)

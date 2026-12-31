@@ -43,6 +43,11 @@ class HistoryTest(unittest.TestCase):
         again.changed(PRESENCE, 'sala', 'Ana', NOW + 1)
         self.assertEqual([(e.room, e.title) for e in again.find()], [('quarto', 'Ana'), ('sala', 'Ana'), ('sala', 'Ninguém')])
 
+    def test_the_old_light_texts_are_updated(self):
+        self.history.add(Event(NOW, 'sala', LIGHT, 'Baixa ' + 'luminosidade'))
+        self.history.close()
+        self.assertEqual(self.open().find()[0].title, 'Luminosidade baixa')
+
     def test_filters_and_limit(self):
         for n in range(5):
             self.history.add(Event(NOW + n, 'sala' if n % 2 else 'quarto', PASSAGE if n < 3 else LIGHT, str(n), ['x']))
@@ -79,7 +84,7 @@ class HistoryTest(unittest.TestCase):
 
     def test_the_page_groups_by_day_and_says_when_there_is_more(self):
         for n in range(3):
-            self.history.add(Event(NOW - n * 86400, 'sala', LIGHT, 'Infravermelho'))
+            self.history.add(Event(NOW - n * 86400, 'sala', LIGHT, 'Infravermelho ligado'))
         shown = history_page.history_rows(self.history, [CameraConfig('Sala', 'x')], 'sala', LIGHT, '2')
         self.assertEqual([(d['day'], len(d['rows'])) for d in shown['days']], [('31/12/2026', 1), ('30/12/2026', 1)])
         self.assertEqual((shown['more'], shown['days'][0]['rows'][0]['room'], shown['days'][0]['rows'][0]['icon']), (True, 'Sala', 'infrared'))
@@ -97,9 +102,9 @@ class HistoryInTheAppTest(AppTest):
         self.assertIn((PRESENCE, 'Ana'), {(k, t.split(' (')[0]) for k, t in kinds})
         room = self.app.rooms[0]
         passage = {'resultado': 'Desconhecido', 'motivo': 'rosto ruim em 3 de 4 quadros', 'duracao_s': 4.2, 'maior_rosto_px': 40,
-                   'semelhanca': {'Ana': 0.41}, 'cadastro_guiado': 'Ana', 'angulo_rosto': {'lateral': 40}, 'luz_rosto': {'luz': 'Infravermelho'}}
+                   'semelhanca': {'Ana': 0.41}, 'cadastro_guiado': 'Ana', 'angulo_rosto': {'lateral': 40}, 'luz_rosto': {'luz': 'Infravermelho ligado'}}
         self.assertEqual(passage_lines(passage), ['Rosto ruim em 3 de 4 quadros', 'Juntar amostras de Ana', 'Semelhança: Ana 0,41',
-                                                  'Duração: 4 s, maior rosto: 40 px, virado, infravermelho'])
+                                                  'Duração: 4 s · Maior rosto: 40 px · Virado · Infravermelho ligado'])
         self.app.history = self.app.panel.history = kept
         with mock.patch.object(room.engine, 'take_passages', return_value=[passage]), mock.patch.object(room.entities, 'passage'):
             self.app.publish_passages(room)

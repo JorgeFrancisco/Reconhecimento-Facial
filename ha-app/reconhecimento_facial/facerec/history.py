@@ -15,8 +15,10 @@ from pathlib import Path
 
 from .log import error_text, log
 from .passages import angle_label
+from .vision.light import INFRARED, LOW
 
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
+OLD_LIGHTS = {'Baixa luminosidade': LOW, 'Infravermelho': INFRARED}  # textos da versão 1.3.82
 DAYS = 30  # dias guardados (padrão)
 MIN_DAYS, MAX_DAYS = 1, 365
 CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
@@ -40,12 +42,12 @@ def passage_lines(passage: dict) -> list[str]:
     if passage.get('semelhanca'):
         lines.append('Semelhança: ' + ', '.join(f'{name} {value:.2f}'.replace('.', ',') for name, value in passage['semelhanca'].items()))
     seconds = f'{passage["duracao_s"]:.0f} s'
-    parts = [f'Duração: {seconds}', f'maior rosto: {passage["maior_rosto_px"]} px']
+    parts = [f'Duração: {seconds}', f'Maior rosto: {passage["maior_rosto_px"]} px']
     if angle := passage.get('angulo_rosto'):
-        parts.append(angle_label(angle['lateral']))
+        parts.append(angle_label(angle['lateral']).capitalize())
     if (light := passage.get('luz_rosto')) and light.get('luz'):
-        parts.append(light['luz'].lower())
-    return [*lines, ', '.join(parts)]
+        parts.append(light['luz'])
+    return [*lines, ' · '.join(parts)]
 
 
 class History:
@@ -70,6 +72,8 @@ class History:
             db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL NOT NULL, room TEXT NOT NULL, '
                        'kind TEXT NOT NULL, title TEXT NOT NULL, lines TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS events_at ON events (at)')
+            for old, new in OLD_LIGHTS.items():
+                db.execute('UPDATE events SET title = ? WHERE kind = ? AND title = ?', (new, LIGHT, old))
             db.execute('SELECT count(*) FROM events').fetchone()
         except sqlite3.DatabaseError:
             db.close()

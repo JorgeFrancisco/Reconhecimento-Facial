@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.84
+
+- **Textos de situação padronizados:** Luminosidade normal, Luminosidade baixa, Infravermelho ligado, Câmera conectada, Câmera desconectada e
+  Reconhecimento desligado, na página, no histórico, no log e no sensor da luz. No Home Assistant, os sensores "Quem está" continuam com os
+  valores "Desligado" e "Sem câmera", usados em painéis e automações.
+- **Campos com inicial maiúscula** nas tabelas, no histórico e nos detalhes da página.
+
 ## 1.3.83
 
 - **Câmeras pela página do App:** acrescentar, editar, testar e remover câmeras. O teste mostra uma imagem antes de salvar. A senha salva nunca

@@ -946,7 +946,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(ana.night_prototypes), 1)
         self.assertEqual(len(ana.prototypes), len(normal))
         notes = [t for track in self.engine.tracker.tracks for t in track.passage.learn]
-        self.assertIn('aprendeu (baixa luminosidade pelo rosto; ambiente: Luminosidade normal)', notes)
+        self.assertIn('aprendeu (luminosidade baixa pelo rosto; ambiente: Luminosidade normal)', notes)
 
     def test_recognized_good_faces_build_the_persons_face_reference(self):
         ana = self.gallery.by_name('Ana')
@@ -1003,7 +1003,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
         self.assertEqual(len(weak.prototypes), len(day))  # as de luz normal ficam como estavam
         self.assertTrue(all(any(p is d for d in day) for p in weak.prototypes))
-        self.assertIn('Baixa luminosidade: ', self.hub.guided.status)
+        self.assertIn('Luminosidade baixa: ', self.hub.guided.status)
 
     def test_learning_in_the_dark_never_replaces_normal_light_samples(self):
         ana = self.gallery.by_name('Ana')
@@ -1029,16 +1029,16 @@ class EngineTest(unittest.TestCase):
                 self.now += 0.25
                 self.engine.process(image, self.now)
         run(DARK, 1)
-        self.assertEqual(self.engine.light, 'Infravermelho')  # a primeira luz vale na hora
+        self.assertEqual(self.engine.light, 'Infravermelho ligado')  # a primeira luz vale na hora
         run(FRAME, 3)
         run(DARK, 1)  # tentou sair do infravermelho por 3 s e voltou: não conta
-        self.assertEqual(self.engine.light, 'Infravermelho')
+        self.assertEqual(self.engine.light, 'Infravermelho ligado')
         run(FRAME, 9)
-        self.assertEqual(self.engine.light, 'Infravermelho')
+        self.assertEqual(self.engine.light, 'Infravermelho ligado')
         run(FRAME, 2)
         self.assertEqual(self.engine.light, 'Luminosidade normal')
         run(dim, 11)
-        self.assertEqual(self.engine.light, 'Baixa luminosidade')
+        self.assertEqual(self.engine.light, 'Luminosidade baixa')
 
     def test_minute_log_shows_the_bright_part_and_the_faces_brightness(self):
         half_dark = np.zeros_like(FRAME)
@@ -1076,10 +1076,10 @@ class EngineTest(unittest.TestCase):
             self.assertEqual(self.engine.light, 'Luminosidade normal')
             self.assertFalse(self.engine.night)  # amostras continuam no conjunto de luz normal
         run(90, 11)  # escureceu de verdade
-        self.assertEqual(self.engine.light, 'Baixa luminosidade')
+        self.assertEqual(self.engine.light, 'Luminosidade baixa')
         for b in (99, 102, 98, 104):
             run(b, 15)
-            self.assertEqual(self.engine.light, 'Baixa luminosidade')
+            self.assertEqual(self.engine.light, 'Luminosidade baixa')
         run(108, 11)
         self.assertEqual(self.engine.light, 'Luminosidade normal')
 
@@ -1099,9 +1099,9 @@ class EngineTest(unittest.TestCase):
         run(135, 11)  # fim de tarde, ~90% da referência
         self.assertEqual(self.engine.light, 'Luminosidade normal')
         run(85, 11)  # 57%: escureceu de verdade
-        self.assertEqual(self.engine.light, 'Baixa luminosidade')
+        self.assertEqual(self.engine.light, 'Luminosidade baixa')
         run(100, 11)  # 67%: no meio da faixa, fica como estava
-        self.assertEqual(self.engine.light, 'Baixa luminosidade')
+        self.assertEqual(self.engine.light, 'Luminosidade baixa')
         run(110, 11)  # 73%
         self.assertEqual(self.engine.light, 'Luminosidade normal')
 
@@ -1260,7 +1260,7 @@ class EngineTest(unittest.TestCase):
             guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'na Sala', i % 2 == 1, self.now)
         message = guided.stop()
         self.assertIn('Luminosidade normal: 6 amostras aceitas (6 sem ângulo)', message)
-        self.assertIn('Baixa luminosidade: 6 amostras aceitas', message)
+        self.assertIn('Luminosidade baixa: 6 amostras aceitas', message)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
 

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 OTHER_PERSON = 'parece outra pessoa'
 MISFIT = 'não combina com o cadastro'
 ENTRY = 'entrou sem combinar com o cadastro'
-NORMAL, DARK = 'luminosidade normal', 'baixa luminosidade'
+NORMAL, DARK = 'luminosidade normal', 'luminosidade baixa'
 
 CLOSER = 0.10  # mediana com a outra pessoa - mediana com o próprio cadastro
 ALIKE = 0.40  # semelhança a partir da qual duas amostras contam como parecidas
