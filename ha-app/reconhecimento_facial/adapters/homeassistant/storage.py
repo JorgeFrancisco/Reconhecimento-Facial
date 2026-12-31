@@ -27,6 +27,7 @@ SHARE = Path('/share/reconhecimento_facial')  # cópia temporária para trocar d
 MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
 MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
 SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
+CARD_TRIAL = DATA / 'testando_placa'  # existe só enquanto a placa de vídeo é testada, na partida (ver facerec/device.py)
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
 REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
 HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números

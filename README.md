@@ -104,8 +104,8 @@ as opções do HA, copie-as para uma pasta própria (fora do git, como `data-ha/
 
 **Placa de vídeo (tecla `g`):** os modelos que procuram e reconhecem rostos rodam no processador (padrão). A tecla
 liga e desliga a placa de vídeo, e `--device` escolhe onde abrir: `cpu`, `gpu` (Intel), `nvidia` ou `npu`. A primeira
-resposta é comparada com a do processador; se diferir demais, ou se a placa falhar, o modelo volta sozinho a ele. Só no
-programa do computador: o App do HA usa a placa apenas para o vídeo das câmeras.
+resposta é comparada com a do processador; se diferir demais, ou se a placa falhar, o modelo volta sozinho a ele. No
+App do HA, a placa é ligada na opção **Usar a placa de vídeo**, na aba Ajustes.
 
 **Ritmo (tecla `r`):** o modo **HA** (padrão) analisa no ritmo do App, com a mesma economia
 quando o ambiente está vazio ou calmo, e é o que vale para medir e otimizar. O modo **notebook**

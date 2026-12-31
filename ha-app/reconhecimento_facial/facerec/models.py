@@ -11,6 +11,7 @@ import numpy as np
 import cv2
 import onnxruntime as ort
 
+from .device import Devices, DeviceSession
 from .gallery import EmbeddingModel
 from .log import error_text, log
 
@@ -144,25 +145,39 @@ def second_recognizer_model() -> EmbeddingModel:
     return EmbeddingModel(f'{weights.value}:{MODEL_REGISTRY[weights].sha256[:12]}', 512)
 
 
-def load_second_recognizer(threads: int):
+class OpenVinoSession:
+    """O modelo no processador pelo OpenVINO, com o `run` da sessão do onnxruntime."""
+
+    def __init__(self, core, path: str, shape: list[int], threads: int) -> None:
+        model = core.read_model(path)
+        model.reshape(shape)
+        self.names = [model.output(0).any_name]
+        self.request = core.compile_model(model, 'CPU', {'PERFORMANCE_HINT': 'LATENCY',
+                                                         'INFERENCE_NUM_THREADS': threads}).create_infer_request()
+
+    def run(self, names: list[str], feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
+        [blob] = feeds.values()
+        self.request.infer({0: blob})
+        return [np.array(self.request.get_tensor(name).data, np.float32) for name in names]
+
+
+def load_second_recognizer(threads: int, devices: Devices | None = None):
     """ArcFace ResNet-50 (174 MB, baixado na primeira vez): função que recebe o `face_crop` e devolve o embedding.
 
-    Pelo OpenVINO: num Celeron J4125, 1,0 s por rosto, contra 2,5 s no onnxruntime.
+    Pelo OpenVINO: num Celeron J4125, 1,0 s por rosto (2,5 s no onnxruntime), e 0,15 s na placa de vídeo (`devices`).
     """
     import openvino as ov
     from uniface.constants import ArcFaceWeights
     from uniface.model_store import verify_model_weights
 
-    core = ov.Core()
-    model = core.read_model(verify_model_weights(ArcFaceWeights.RESNET))
-    model.reshape([1, 3, 112, 112])
-    request = core.compile_model(model, 'CPU', {'PERFORMANCE_HINT': 'LATENCY',
-                                                'INFERENCE_NUM_THREADS': threads}).create_infer_request()
+    path = verify_model_weights(ArcFaceWeights.RESNET)
+    on_cpu = OpenVinoSession(ov.Core(), path, [1, 3, 112, 112], threads)
+    names = on_cpu.names
+    session = on_cpu if devices is None else DeviceSession(on_cpu, path, str(devices.name), devices.core)
 
     def embed(crop: np.ndarray) -> np.ndarray:
         rgb = np.ascontiguousarray(crop[:, :, ::-1], np.float32)
-        request.infer({0: ((rgb - 127.5) / 127.5).transpose(2, 0, 1)[None]})
-        raw = np.array(request.get_output_tensor(0).data, np.float32).ravel()
+        raw = session.run(names, {'': ((rgb - 127.5) / 127.5).transpose(2, 0, 1)[None]})[0].ravel()
         return raw / max(float(np.linalg.norm(raw)), 1e-9)
 
     return embed

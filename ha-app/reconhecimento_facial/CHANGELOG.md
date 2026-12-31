@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.90
+
+- **Usar a placa de vídeo** (aba Ajustes, desligada no padrão): os modelos que procuram e reconhecem rostos, e o segundo modelo, podem rodar na
+  placa de vídeo Intel, com menos uso do processador. As respostas são conferidas com as do processador na partida e de tempos em tempos.
+  Se a placa falhar ou responder diferente, o App volta sozinho ao processador. A partida demora mais com a opção ligada.
+- O App traz o driver da Intel que funciona em placas antigas, como a UHD 600 do Celeron J4125.
+
 ## 1.3.89
 
 Menos uso do processador:

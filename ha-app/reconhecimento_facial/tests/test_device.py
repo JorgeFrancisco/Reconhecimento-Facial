@@ -1,13 +1,16 @@
-"""Modelos na placa de vídeo, no programa do computador: escolha, conferência e volta ao processador."""
+"""Modelos na placa de vídeo: escolha, conferência e volta ao processador."""
 
+import tempfile
+import threading
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
-from adapters.desktop import device
-from adapters.desktop.device import CPU, DeviceSession, Devices, find_device
+from facerec import device
+from facerec.device import CPU, DeviceSession, Devices, find_device, start_on_card
 
 BLOB = np.ones((1, 3, 8, 8), np.float32)
 
@@ -70,6 +73,33 @@ class SessionTest(unittest.TestCase):
         self.assertIn('driver', session.failed)
 
 
+    def test_answers_are_checked_again_from_time_to_time(self):
+        core = FakeCore()
+        with mock.patch.object(device, 'RECHECK', 3):
+            session, _found = self.run_with(core, 2)
+            core.answer = 1.5
+            self.assertEqual(float(session.run(['saida'], {'entrada': BLOB})[0][0, 0]), 1.0)
+        self.assertIn('diferente', session.failed)
+
+    def test_two_cameras_never_use_it_together(self):
+        inside, most = [], []
+
+        class SlowCore(FakeCore):
+            def _fail(self):
+                inside.append(1)
+                most.append(len(inside))
+                threading.Event().wait(0.01)
+                inside.pop()
+
+        session = DeviceSession(self.original, 'modelo.onnx', 'GPU.0', SlowCore())
+        threads = [threading.Thread(target=session.run, args=(['saida'], {'entrada': BLOB})) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((max(most), len(most), session.failed), (1, 4, ''))
+
+
 class PrecisionTest(unittest.TestCase):
     def test_the_video_card_uses_32_bits(self):
         self.assertEqual(device.options('GPU.0')['INFERENCE_PRECISION_HINT'], 'f32')
@@ -109,6 +139,63 @@ class DevicesTest(unittest.TestCase):
         devices.core.available_devices = ['CPU']
         self.assertIn('não tem NPU', devices.toggle(self.models))
         self.assertEqual((devices.choice, self.reco.session), (CPU, 'original'))
+
+
+class Model:
+    """Reconhecedor que só passa a imagem para a sessão."""
+
+    model_path = 'r.onnx'
+
+    def __init__(self, session):
+        self.session = session
+
+    def get_embedding(self, _image):
+        return self.session.run(['saida'], {'entrada': BLOB})[0]
+
+
+class Detector(Model):
+    detect = Model.get_embedding
+
+
+class StartTest(unittest.TestCase):
+    def setUp(self):
+        self.log = mock.patch.object(device, 'log').start()
+        self.addCleanup(mock.patch.stopall)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.trial = Path(folder.name) / 'testando'
+        self.original = mock.Mock(**{'run.return_value': [np.ones((1, 4), np.float32)]})
+        self.models = [Detector(self.original), Model(self.original)]
+
+    def start(self, core, wanted=True):
+        with mock.patch('openvino.Core', return_value=core):
+            return start_on_card(wanted, self.models, self.trial)
+
+    def test_models_are_ready_and_checked_before_the_cameras(self):
+        core = FakeCore()
+        self.assertEqual(self.start(core).name, 'GPU.0')
+        self.assertEqual((core.compiled, self.original.run.call_count, self.trial.exists()), (['GPU.0', 'GPU.0'], 2, False))
+
+    def test_off_uses_the_processor_and_forgets_the_failure(self):
+        self.trial.touch()
+        self.assertIsNone(self.start(FakeCore(), wanted=False))
+        self.assertEqual((self.trial.exists(), self.models[1].session), (False, self.original))
+
+    def test_the_driver_took_the_app_down_last_time(self):
+        self.trial.touch()
+        core = FakeCore()
+        self.assertIsNone(self.start(core))
+        self.assertEqual((core.compiled, self.trial.exists()), ([], True))
+        self.assertIn('partida anterior', self.log.call_args.args[0])
+
+    def test_without_a_card_or_with_a_broken_driver(self):
+        core = FakeCore()
+        core.available_devices = ['CPU']
+        self.assertIsNone(self.start(core))
+        broken = FakeCore()
+        broken.get_property = mock.Mock(side_effect=RuntimeError('driver'))
+        self.assertIsNone(self.start(broken))
+        self.assertEqual((self.models[0].session, self.trial.exists()), (self.original, False))
 
 
 if __name__ == '__main__':

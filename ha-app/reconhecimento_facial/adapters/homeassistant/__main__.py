@@ -32,6 +32,7 @@ from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_li
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
+from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, face_boxes, face_live, row_color  # noqa: E402
@@ -89,13 +90,13 @@ def open_gallery(settings: Settings) -> Gallery:
     return gallery
 
 
-def open_second(settings: Settings, gallery: Gallery) -> SecondOpinion | None:
+def open_second(settings: Settings, gallery: Gallery, devices: Devices | None = None) -> SecondOpinion | None:
     """Segundo modelo, para os rostos em dúvida. Ele só é carregado (e baixado) quando for usado."""
     if not settings.second_model:
         return None
     log('Segundo modelo: ligado, só para os rostos em dúvida')
     return SecondOpinion(gallery, settings.threshold, settings.margin, second_recognizer_model(), storage.SECOND,
-                         Worker(functools.partial(load_second_recognizer, settings.threads)))
+                         Worker(functools.partial(load_second_recognizer, settings.threads, devices)))
 
 
 def camera_text(c) -> str:
@@ -158,6 +159,7 @@ class HomeAssistantApp:
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
+        devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.CARD_TRIAL)
         cpu.model(detector, 'procurar rostos', 'detect')
         cpu.model(recognizer, 'reconhecer', 'get_embedding')
         if refiner is not None:
@@ -177,7 +179,7 @@ class HomeAssistantApp:
         self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
-                       open_second(s, self.gallery))
+                       open_second(s, self.gallery, devices))
         s.shared = s.shared or s.cameras[0].slug
         self.pub = Publisher(s.cameras, s.shared)
         self.tasks = Tasks([c.room for c in s.cameras])

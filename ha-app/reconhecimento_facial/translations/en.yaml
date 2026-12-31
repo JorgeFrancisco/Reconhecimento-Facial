@@ -53,6 +53,9 @@ configuration:
   second_model:
     name: Second model when in doubt
     description: 'Used only the first time the app starts. After that, change it on the app page. When recognition finds someone similar but is not sure (dark, blurred or turned face), a larger model checks the best faces and may confirm the name about 1 second later. It uses more CPU at those moments and more memory, and downloads 174 MB the first time. It only helps people with at least 10 new samples. After turning it on, use Juntar amostras with each person.'
+  video_card:
+    name: Use the video card
+    description: 'Used only the first time the app starts. After that, change it on the app page. The models that find and recognize faces run on the Intel video card, using less CPU. Its answers are checked against the CPU; if the card fails, the App goes back to the CPU.'
   export_gallery:
     name: Export gallery to /share
     description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. The copy is made once, when the App starts with this option on, and is deleted automatically after 24 hours. Keep it off in normal use.

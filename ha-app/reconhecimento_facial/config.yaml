@@ -1,5 +1,5 @@
 name: Reconhecimento Facial
-version: "1.3.89"
+version: "1.3.90"
 slug: reconhecimento_facial
 description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada ambiente, sem gravar vídeo (só no Juntar amostras, se você ligar)
 url: https://github.com/yakhyo/uniface
@@ -15,7 +15,7 @@ ingress: true  # página do App: ambientes, câmeras e região de exclusão (por
 panel_icon: mdi:face-recognition
 homeassistant_api: true  # lê o sensor de movimento das câmeras (opção motion_entity)
 devices:
-  - /dev/dri/renderD128  # placa de vídeo: o ffmpeg decodifica as câmeras RTSP nela
+  - /dev/dri/renderD128  # placa de vídeo: decodifica as câmeras RTSP e, com a opção video_card, roda os modelos de rosto
 map:
   - share:rw
   - media:rw  # vídeo do Juntar amostras, se o interruptor dele for ligado (vem desligado)
@@ -40,6 +40,7 @@ options:
   confirm_people: true
   suspend_samples: true
   second_model: false
+  video_card: false
   export_gallery: false
   delete_ids: []
 schema:
@@ -66,6 +67,7 @@ schema:
   confirm_people: bool
   suspend_samples: bool
   second_model: bool
+  video_card: bool
   export_gallery: bool
   delete_ids:
     - str

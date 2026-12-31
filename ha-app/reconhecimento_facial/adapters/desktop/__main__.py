@@ -28,6 +28,7 @@ import numpy as np
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore
+from facerec.device import CPU, NAMES, Devices
 from facerec.log import log
 from facerec.models import DETECTORS, REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
 from facerec.render import LIVE_CROP, square_crop
@@ -37,7 +38,6 @@ from facerec.vision.dual import iou, stretch
 from facerec.vision.quality import QualityModels
 
 from . import overlay
-from .device import CPU, NAMES, Devices
 from .lab import LAB_KEYS, Lab
 from .sources import Source, WebcamFinder, choices, find_source, last_source, network_sources, save_last_source
 
