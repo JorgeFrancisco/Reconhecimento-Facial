@@ -22,6 +22,7 @@ from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.presence import NEW_PERSON
+from facerec.ptz import NoAnswer
 from facerec.render import name_color
 from facerec.vision.view import Shift, View, measure
 
@@ -419,8 +420,7 @@ class PanelTest(base.AppTest):
         status = json.loads(json.dumps(self.panel.status()))  # como chega à página
         sala, quarto = status['rooms']
         self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
-        self.assertEqual(sala['details'], ['Câmera conectada', 'Luminosidade normal'])
-        self.assertEqual(sala['who'], self.room.entities.shown[0])
+        self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'}])
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
         self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}'}])
@@ -443,6 +443,65 @@ class PanelTest(base.AppTest):
         self.app.pub.turn_all(False)
         self.turns(1)
         self.assertEqual(self.app.people_in('sala'), [])
+        self.assertEqual(self.panel.status()['rooms'][0]['people'],  # o aviso vai no mesmo formato, em cinza
+                         [{'name': self.room.entities.shown[0] or 'Aguardando', 'id': '', 'color': '#969696'}])
+
+    def test_the_live_image_shows_the_faces_only_when_asked(self):
+        self.turns(2)
+        self.image = np.full((360, 640, 3), 90, np.uint8)
+        port, entities = self.serve(), self.room.entities
+        link = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        self.addCleanup(link.close)
+        entities.boxes = [[50.0, 50.0, 20.0, 20.0]]
+
+        def picture(after='0'):
+            link.request('GET', f'/api/live?room=sala&after={after}')
+            answer = link.getresponse()
+            return int(answer.headers['X-Image-Number']), cv2.imdecode(np.frombuffer(answer.read(), np.uint8), cv2.IMREAD_COLOR)
+
+        number, plain = picture()
+        self.assertLess(plain.std(), 2)
+        self.assertEqual(self.image.std(), 0)  # a imagem do reconhecimento não é riscada
+        entities.marks_on = True
+        after, marked = picture('x')
+        self.assertGreater(after, number)
+        self.assertGreater(marked.std(), 2)
+        self.assertEqual(self.image.std(), 0)
+        self.room.main_size = (1080, 1920)  # secundário achatado: mostrado na proporção do principal
+        self.image = np.full((480, 640, 3), 90, np.uint8)
+        self.assertEqual(picture()[1].shape[:2], (480, 853))
+        self.app.pub.turn_all(False)
+        self.app.sync_video(self.room)
+        self.assertEqual(self.request(port, 'GET', '/api/live?room=sala')[0], 409)
+        self.assertEqual(self.request(port, 'GET', '/api/live?room=nada')[0], 409)
+        self.assertFalse(self.panel.status()['rooms'][0]['video'])
+
+    def test_the_camera_turns_by_the_chosen_step(self):
+        self.turns(1)
+        port, motor = self.serve(), self.panel.motors['sala']
+
+        def post(path, **request):
+            code, answer = self.request(port, 'POST', path, json.dumps(request))
+            return code, json.loads(answer)
+
+        self.assertIsNone(self.panel.status()['rooms'][0]['move'])
+        self.assertEqual(post('/api/move', room='sala', direction='up')[0], 409)
+        motor.ready = True
+        controls = self.panel.status()['rooms'][0]['move']
+        self.assertEqual(([b['direction'] for b in controls['buttons']], controls['step']), (['up', 'left', 'right', 'down'], 'Médio'))
+        with mock.patch.object(motor, 'move') as move:
+            self.assertEqual(post('/api/step', room='sala', step='Alto')[1]['rooms'][0]['move']['step'], 'Alto')
+            self.assertEqual(post('/api/move', room='sala', direction='up')[0], 200)
+            move.assert_called_once_with('up', 'Alto')
+            for path, wrong in (('/api/move', {'room': 'sala', 'direction': 'x'}), ('/api/move', {'room': 'quarto', 'direction': 'up'}),
+                                ('/api/step', {'room': 'sala', 'step': 'x'}), ('/api/step', {'room': 'nada', 'step': 'Alto'})):
+                with self.subTest(wrong=wrong):
+                    self.assertEqual(post(path, **wrong)[0], 409)
+            self.assertEqual(self.request(port, 'POST', '/api/move', '[]')[0], 409)
+            move.side_effect = NoAnswer('sem resposta')
+            code, answer = post('/api/move', room='sala', direction='up')
+        self.assertEqual((code, 'não respondeu' in answer['error']), (409, True))
+        self.assertEqual(Panel(self.app.rooms, self.app.pub, self.app.people_in)._step('sala'), 'Alto')  # vale depois de reiniciar
 
     def test_a_button_of_the_page_is_the_switch_of_home_assistant(self):
         self.turns(1)

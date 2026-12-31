@@ -180,6 +180,7 @@ class Room:
         self.enabled = self.photo_on = self.confirm_on = self.motion_on = True
         self.mesh_on = self.angle_on = self.marks_on = False
         self.photos_pending = True  # republica a lista de quem está no ambiente
+        self.boxes: list[list[float]] = []  # os quadrados de agora (em %)
         self._last_marks: str | None = None
         self._last_countdown = '—'
         self._last_state: tuple | None = None
@@ -307,6 +308,7 @@ class Room:
 
     def marks(self, boxes: list[list[float]], cli=None) -> None:
         """Caixas dos rostos na imagem (em %), para o painel desenhar sobre o vídeo; só publica quando mudam."""
+        self.boxes = boxes
         payload = json.dumps({'quantidade': len(boxes), 'rostos': boxes})
         if payload == self._last_marks:
             return

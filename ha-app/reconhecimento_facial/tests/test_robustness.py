@@ -92,6 +92,9 @@ class FakeCamera:
         self.seq += 1
         return np.full((480, 640, 3), (90, 140, 200), np.uint8), self.seq
 
+    def wait(self, last_seq, timeout=2.0):
+        return self.read()
+
     def stop(self):
         pass
 

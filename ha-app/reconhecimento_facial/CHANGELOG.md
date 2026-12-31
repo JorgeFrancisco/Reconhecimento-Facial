@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.79
+
+- **Imagem ao vivo na página do App:** a aba Agora mostra a câmera de cada ambiente, com opção de tela cheia e de ocultar a imagem. Os quadrados
+  dos rostos aparecem com o botão de marcar os rostos no vídeo ligado. A imagem só é preparada com a aba aberta e não é gravada.
+- **Girar a câmera pela página:** câmeras com movimento ganham os botões de direção e o **Passo do movimento**, de Ajuste fino a Máximo. O App fala
+  direto com a câmera (ONVIF), com o usuário e a senha que já estão no endereço dela (`source`). Sem movimento, os botões não aparecem.
+- **Ambiente vazio no mesmo cartão:** "Ninguém" e os outros avisos aparecem no cartão das pessoas, em cinza.
+- **Situação com ícones:** a câmera e a luz de cada ambiente aparecem separadas, cada uma com o seu ícone.
+
 ## 1.3.78
 
 - **Termos da luz:** o sensor **Luz** de cada ambiente, o log e os resultados do Juntar amostras passam a dizer **Luminosidade normal** e

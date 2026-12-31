@@ -23,8 +23,11 @@ import cv2
 
 from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, valid_cells
 from facerec.log import error_text, log
+from facerec.ptz import DEFAULT_STEP, DIRECTIONS, STEPS, Motor, NoAnswer
 from facerec.room import RoomVideo
+from facerec.vision.compact import whole
 from facerec.vision.dual import stretch
+from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import storage
@@ -47,6 +50,13 @@ REGION_TEXTS = {
     TURNED: ('Inválida: câmera movida', f'A região salva não é válida: a câmera foi movida. {REVALIDATE}'),
     LOST: ('Inválida', f'A região salva não é válida: a imagem atual não corresponde à da marcação. {REVALIDATE}'),
 }
+NOBODY_COLOR = '#969696'  # o cinza de quem não tem nome
+CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera sem imagem', 'Câmera desligada'
+# situação: desenho que a página mostra ao lado do texto
+ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-off', NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared'}
+MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
+NEW_FRAME = 1.0  # s de espera por uma imagem nova, para a página ao vivo
+GREEN = (80, 175, 76)  # quadrados dos rostos, como no painel do HA
 NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
 
 
@@ -60,6 +70,8 @@ class Panel:
         self.rooms = {room.camera.slug: room for room in rooms}
         self.pub, self.people, self.confirm_people = pub, people, confirm_people
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
+        self.motors: dict[str, Motor] = {}  # câmeras que podem girar
+        self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], dict]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
         self.saved = storage.load_regions()
@@ -97,15 +109,83 @@ class Panel:
     def _status(self, slug: str, room: RoomVideo) -> dict:
         entities = self.entities[slug]
         who, light = entities.shown
-        camera = 'Câmera desligada' if not room.on else 'Câmera conectada' if room.connected else 'Câmera sem imagem'
+        camera = CAMERA_OFF if not room.on else CAMERA_ON if room.connected else CAMERA_LOST
         return {
-            'slug': slug, 'name': room.camera.room, 'who': who or 'Aguardando', 'people': self.people(slug),
-            'camera': camera, 'details': [camera, light] if room.on and light else [camera],
+            'slug': slug, 'name': room.camera.room, # sem ninguém na lista, o aviso (ex.: Ninguém) vai no mesmo formato, em cinza
+            'people': self.people(slug) or [{'name': who or 'Aguardando', 'id': '', 'color': NOBODY_COLOR}],
+            'camera': camera, 'details': [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])],
+            'video': room.on and room.connected, 'move': self._move_controls(slug),
             'region': REGION_TEXTS[room.engine.exclusion.state][0],
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
                           'note': 'Desligado nas opções do App' if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
         }
+
+    def _asked(self, request, what: str) -> tuple[str, str]:
+        """(ambiente, valor pedido), com o ambiente conferido."""
+        if not isinstance(request, dict):
+            raise Refused('Pedido inválido')
+        self._room(request.get('room'))
+        return request['room'], str(request.get(what))
+
+    def _step(self, slug: str) -> str:
+        step = self.steps.get(slug)
+        return step if step in STEPS else DEFAULT_STEP
+
+    def _move_controls(self, slug: str) -> dict | None:
+        """Os botões de girar (None: a câmera não gira)."""
+        motor = self.motors.get(slug)
+        if motor is None or not motor.ready:
+            return None
+        return {'buttons': [{'direction': d, 'label': MOVES[d]} for d in DIRECTIONS], 'steps': list(STEPS), 'step': self._step(slug)}
+
+    def choose_step(self, request) -> dict:
+        slug, step = self._asked(request, 'step')
+        if step not in STEPS:
+            raise Refused('Pedido inválido')
+        self.steps = {**self.steps, slug: step}
+        saved = storage.save_prefs({**storage.load_prefs(), 'ptz_steps': self.steps})
+        return {**self.status(), 'warning': '' if saved else NOT_SAVED}
+
+    def move(self, request) -> dict:
+        """Gira a câmera um passo. Fora do laço principal: dura até alguns segundos e não mexe no motor."""
+        slug, direction = self._asked(request, 'direction')
+        motor = self.motors.get(slug)
+        if motor is None or not motor.ready or direction not in DIRECTIONS:
+            raise Refused('Esta câmera não tem esse movimento')
+        try:
+            motor.move(direction, self._step(slug))
+        except NoAnswer as e:
+            log(f'[{motor.room}] A câmera não girou: {e}')
+            raise Refused('A câmera não respondeu ao comando de movimento. Tente novamente') from None
+        return {}
+
+    def live(self, slug, after: int) -> tuple[bytes, int]:
+        """Imagem mais nova que a de número `after`, em JPEG, e o número dela.
+
+        Fora do laço principal, para não atrasar o reconhecimento: só lê a última imagem que o vídeo entregou.
+        """
+        room = self._room(slug)
+        video = room.pacing
+        if video is None or not room.on:
+            raise Refused('Reconhecimento desligado')
+        image, number = video.wait(after, NEW_FRAME)
+        frame = whole(image)
+        if frame is None or not room.connected:
+            raise Refused('Câmera sem imagem')
+        height, width = room.main_size or frame.shape[:2]
+        shown = stretch(frame, width / height)
+        entities = self.entities[slug]
+        if entities.marks_on and entities.boxes:
+            shown = shown.copy() if shown is frame else shown
+            high, wide = shown.shape[:2]
+            for x, y, w, h in entities.boxes:
+                corners = [(int(px * wide / 100), int(py * high / 100)) for px, py in ((x, y), (x + w, y + h))]
+                cv2.rectangle(shown, corners[0], corners[1], GREEN, 2)
+        done, jpeg = cv2.imencode('.jpg', shown, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not done:
+            raise Refused('Não foi possível preparar a imagem')
+        return jpeg.tobytes(), number
 
     def switch(self, request) -> dict:
         """Liga ou desliga um botão de uma câmera (ou o geral, sem ambiente), como o interruptor do HA."""
@@ -218,13 +298,15 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args) -> None:
         """Os pedidos não vão para o log."""
 
-    def _send(self, code: int, body: bytes, kind: str) -> None:
+    def _send(self, code: int, body: bytes, kind: str, number: int | None = None) -> None:
         self.send_response(code)
         for name, value in (('Content-Type', kind), ('Content-Length', str(len(body))), ('Cache-Control', 'no-store'),
                             ('X-Content-Type-Options', 'nosniff'),
-                            ('Content-Security-Policy', "default-src 'self'; img-src data:; style-src 'unsafe-inline'; "
+                            ('Content-Security-Policy', "default-src 'self'; img-src data: blob:; style-src 'unsafe-inline'; "
                                                         "script-src 'unsafe-inline'")):
             self.send_header(name, value)
+        if number is not None:
+            self.send_header('X-Image-Number', str(number))
         self.end_headers()
         self.wfile.write(body)
 
@@ -232,14 +314,23 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(content).encode(), 'application/json')
 
     def _answer(self, job: Callable[[], dict]) -> None:
+        self._reply(lambda: self._json(200, self.panel.ask(job)))
+
+    def _reply(self, action: Callable[[], None]) -> None:
         try:
-            self._json(200, self.panel.ask(job))
+            action()
+        except (ConnectionError, TimeoutError):
+            pass  # a página foi fechada no meio
         except Refused as e:
             self._json(409, {'error': str(e)})
         except Exception as e:  # noqa: BLE001 - um pedido com problema não derruba a página
             if (text := error_text('página do App', e)) is not None:
                 log(text)
             self._json(500, {'error': 'Ocorreu um erro. Consulte o log do App'})
+
+    def _live(self, slug: str, after: int) -> None:
+        jpeg, number = self.panel.live(slug, after)
+        self._send(200, jpeg, 'image/jpeg', number)
 
     def _blocked(self) -> bool:
         if self.client_address[0] == self.allowed:
@@ -251,11 +342,15 @@ class _Handler(BaseHTTPRequestHandler):
         if self._blocked():
             return
         url = urlsplit(self.path)
-        path, slug = url.path.strip('/'), parse_qs(url.query).get('room', [''])[0]
+        query = parse_qs(url.query)
+        path, slug = url.path.strip('/'), query.get('room', [''])[0]
         if path == '':
             self._send(200, self.page, 'text/html; charset=utf-8')
         elif path == 'api/status':
             self._answer(self.panel.status)
+        elif path == 'api/live':
+            after = query.get('after', [''])[0]
+            self._reply(lambda: self._live(slug, int(after) if after.isdecimal() else 0))
         elif path == 'api/image':
             self._answer(lambda: self.panel.image(slug))
         elif path == 'api/state':
@@ -285,5 +380,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(lambda: self.panel.save(request))
         elif path == 'api/switch':
             self._answer(lambda: self.panel.switch(request))
+        elif path == 'api/step':
+            self._answer(lambda: self.panel.choose_step(request))
+        elif path == 'api/move':
+            self._reply(lambda: self._json(200, self.panel.move(request)))
         else:
             self._json(404, {'error': 'Página não encontrada'})

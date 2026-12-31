@@ -75,8 +75,8 @@ def load_prefs() -> dict:
         return {}
 
 
-def save_prefs(prefs: dict) -> None:
-    _write_json(PREFS, prefs)
+def save_prefs(prefs: dict) -> bool:
+    return _write_json(PREFS, prefs)
 
 
 def load_regions() -> dict:

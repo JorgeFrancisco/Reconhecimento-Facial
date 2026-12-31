@@ -42,6 +42,7 @@ from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
 from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
+from facerec.ptz import Motor  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
@@ -187,6 +188,9 @@ class HomeAssistantApp:
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
+        for camera in s.cameras:
+            self.panel.motors[camera.slug] = motor = Motor(camera.source, camera.room)
+            motor.start()
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')

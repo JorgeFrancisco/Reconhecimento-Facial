@@ -32,14 +32,23 @@ nav button[aria-current=page]{background:var(--destaque);color:var(--sobre);font
 h2{font-size:1.1rem;margin:0}
 .titulo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}.titulo h1{margin:0}
 .cartao .barra:first-child{margin-top:0}.cartao .barra:last-child{margin-bottom:0}.cartao+.cartao{margin-top:12px}.grade .cartao{margin:0}
-.grade{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.grade{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .cartao{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:14px;min-width:0}
-.quem{font-size:1.25rem;font-weight:600;color:var(--texto);margin:8px 0;overflow-wrap:anywhere}
 .cartao p:last-child{margin:0}
 .pessoa{border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
 .pessoa b{display:block;font-size:1.25rem;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--cor) 55%,#000)}
 .pessoa small{color:var(--fraco)}
-.detalhes{display:flex;flex-wrap:wrap;gap:2px 16px}
+.visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
+.visor img{width:100%;height:100%;object-fit:contain;display:block}
+.visor p{position:absolute;margin:0;padding:8px 14px;color:#fff;background:#000a;border-radius:8px}
+.visor:fullscreen{border-radius:0;margin:0}
+.girar{display:grid;grid-template-columns:repeat(3,56px);grid-template-areas:". up ." "left . right" ". down .";gap:6px;justify-content:center;margin:12px 0}
+.girar button{padding:0;font-size:1.3rem;min-height:52px}
+.comandos{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.girar+label{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:center;color:var(--fraco)}
+.detalhes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.detalhes span{display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 9px;border:1px solid var(--linha);border-radius:99px;background:var(--fundo)}
+.detalhes svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.detalhes .camera-lost,.detalhes .camera-off{color:var(--erro)}.detalhes .camera-lost svg,.detalhes .camera-off svg{stroke:currentColor}
 @media (prefers-color-scheme:dark){.pessoa b{color:var(--cor)}}
 .linha{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--linha)}
 .linha small{display:block;color:var(--fraco)}
@@ -260,6 +269,98 @@ function montar(dados) {
   }));
   $('ambiente').replaceChildren(...dados.rooms.map(r => new Option(r.name, r.slug)));
 }
+// ------------------------------------------------------------- Agora ---
+const SETAS = {up: '↑', left: '←', right: '→', down: '↓'};
+const CAMERA = 'M3 7h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM15 11l6-3v8l-6-3';
+const DESENHOS = {  // o App diz qual usar
+  camera: CAMERA, 'camera-off': CAMERA + 'M3 3l18 18', 'camera-lost': CAMERA + 'M6.5 10l4 4M10.5 10l-4 4',
+  sun: 'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+  infrared: 'M12 10a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2',
+};
+function desenho(nome) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', DESENHOS[nome] || ''); s.append(p);
+  return s;
+}
+const vistos = {};  // ambiente -> partes do cartão, criadas uma vez: refazer piscaria a imagem
+let montados = '';
+function lembrar(nome, valor) { try { localStorage.setItem(nome, valor); } catch { } }
+function lembrado(nome) { try { return localStorage.getItem(nome); } catch { return null; } }
+function cartaoAmbiente(r) {
+  const c = criar('div', '', 'cartao'), v = {slug: r.slug, pessoas: criar('div'), detalhes: criar('div', '', 'detalhes'),
+    visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), comandos: criar('div', '', 'comandos'),
+    ver: criar('button'), cheia: criar('button', 'Tela cheia'), numero: 0, aberto: lembrado('imagem/' + r.slug) !== 'nao', rodando: false};
+  v.img.alt = 'Imagem ao vivo: ' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota);
+  v.ver.onclick = () => { v.aberto = !v.aberto; lembrar('imagem/' + r.slug, v.aberto ? 'sim' : 'nao'); arrumar(v); };
+  v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
+  v.cheia.hidden = !document.fullscreenEnabled;
+  v.comandos.append(v.ver, v.cheia);
+  c.append(criar('h2', r.name), v.pessoas, v.detalhes, v.visor, v.comandos);
+  if (r.move) {
+    v.girar = criar('div', '', 'girar');
+    for (const m of r.move.buttons) {
+      const b = criar('button', SETAS[m.direction]); b.style.gridArea = m.direction; b.setAttribute('aria-label', m.label);
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await chamar('api/move', {room: r.slug, direction: m.direction}); recado(''); } catch (e) { recado(e.message, true); }
+        b.disabled = false; b.focus({preventScroll: true});
+      };
+      v.girar.append(b);
+    }
+    v.passo = criar('select'); v.passo.append(...r.move.steps.map(p => new Option(p, p)));
+    v.passo.onchange = async () => {
+      leitura++;
+      try { const d = await chamar('api/step', {room: r.slug, step: v.passo.value}); recado(d.warning, Boolean(d.warning)); } catch (e) { recado(e.message, true); }
+    };
+    v.rotulo = criar('label', 'Passo do movimento'); v.rotulo.append(v.passo);
+    c.append(v.girar, v.rotulo);
+  }
+  vistos[r.slug] = v;
+  return c;
+}
+function arrumar(v) {
+  v.ver.textContent = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
+  v.ver.hidden = !v.video; v.visor.hidden = !v.video || !v.aberto;
+  for (const e of [v.cheia, v.girar, v.rotulo]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
+  if (!v.visor.hidden) aoVivo(v);
+}
+async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos imagens, sem atraso acumulado
+  if (v.rodando) return;
+  v.rodando = true;
+  while (vistos[v.slug] === v && aba === 'agora' && !document.hidden && !v.visor.hidden) {
+    try {
+      const r = await fetch('api/live?room=' + encodeURIComponent(v.slug) + '&after=' + v.numero);
+      if (!r.ok) throw new Error((await r.json()).error);
+      v.numero = Number(r.headers.get('X-Image-Number'));
+      const novo = URL.createObjectURL(await r.blob()), velho = v.img.src;
+      v.img.src = novo; await v.img.decode(); if (velho) URL.revokeObjectURL(velho);
+      v.img.hidden = false; v.nota.hidden = true;
+    } catch (e) {
+      v.nota.textContent = e instanceof TypeError || !e.message ? 'Sem resposta do App' : e.message; v.nota.hidden = false;
+      v.numero = 0; await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+  v.rodando = false;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const v of Object.values(vistos)) arrumar(v); });
+function mostrarAmbientes(ambientes) {
+  const forma = JSON.stringify(ambientes.map(r => [r.slug, r.name, r.move && [r.move.steps, r.move.buttons]]));
+  if (forma !== montados) {
+    montados = forma; for (const k of Object.keys(vistos)) delete vistos[k];
+    $('ambientes').replaceChildren(...ambientes.map(cartaoAmbiente));
+  }
+  for (const r of ambientes) {
+    const v = vistos[r.slug];
+    v.pessoas.replaceChildren(...r.people.map(p => {
+      const e = criar('div', '', 'pessoa');
+      e.style.setProperty('--cor', p.color); e.append(criar('b', p.name)); if (p.id) e.append(criar('small', p.id)); return e;
+    }));
+    v.detalhes.replaceChildren(...r.details.map(d => { const e = criar('span', d.text, d.icon); e.prepend(desenho(d.icon)); return e; }));
+    if (r.move && document.activeElement !== v.passo) v.passo.value = r.move.step;
+    v.video = r.video; arrumar(v);
+  }
+}
 function mostrar(dados) {
   situacaoGeral = dados; colunas = dados.columns; linhas = dados.rows;
   // os cartões só são refeitos se as câmeras ou os botões mudarem: refazer sempre tiraria o foco de quem usa o teclado
@@ -271,17 +372,7 @@ function mostrar(dados) {
   const achar = Object.fromEntries(dados.rooms.map(r => [r.slug, r]));
   for (const e of document.querySelectorAll('[data-camera]')) e.textContent = achar[e.dataset.camera].camera;
   for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = achar[e.dataset.regiao].region;
-  $('ambientes').replaceChildren(...dados.rooms.map(r => {
-    const c = criar('div', '', 'cartao');
-    c.append(criar('h2', r.name));
-    for (const p of r.people) {
-      const e = criar('div', '', 'pessoa');
-      e.style.setProperty('--cor', p.color); e.append(criar('b', p.name), criar('small', p.id)); c.append(e);
-    }
-    if (!r.people.length) c.append(criar('p', r.who, 'quem'));
-    const detalhes = criar('p', '', 'detalhes'); detalhes.append(...r.details.map(d => criar('span', d))); c.append(detalhes);
-    return c;
-  }));
+  mostrarAmbientes(dados.rooms);
   const avisos = JSON.stringify(dados.alerts);
   if ($('alertas').dataset.quais !== avisos) {
     $('alertas').dataset.quais = avisos;
