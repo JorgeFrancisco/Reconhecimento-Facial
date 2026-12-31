@@ -592,7 +592,8 @@ class HomeAssistantApp:
 def main() -> None:
     # processo 1 do contêiner: sem isto o SIGTERM é ignorado, e cada parada levava 10 s e um SIGKILL
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    storage.DATA.mkdir(parents=True, exist_ok=True)
+    if mode.STANDALONE:  # no HA, a pasta já existe
+        storage.DATA.mkdir(parents=True, exist_ok=True)
     app = HomeAssistantApp()
     app.guarded('abrir a página do App', app.panel.start, mode.listen())
     app.run()
