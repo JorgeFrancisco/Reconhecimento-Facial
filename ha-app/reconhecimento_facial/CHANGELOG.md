@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.85
+
+- **Ângulo do rosto ao vivo na aba Agora**, com o botão "Medir ângulo do rosto" ligado.
+- **Vídeo da página com menos atraso:** o navegador não guarda mais quadros à toa. No teste, a página ficou 0,15 s atrás do vídeo do
+  Home Assistant, sem perder quadros.
+
 ## 1.3.84
 
 - **Textos de situação padronizados:** Luminosidade normal, Luminosidade baixa, Infravermelho ligado, Câmera conectada, Câmera desconectada e

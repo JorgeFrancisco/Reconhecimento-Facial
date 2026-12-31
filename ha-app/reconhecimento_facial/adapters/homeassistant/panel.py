@@ -151,6 +151,8 @@ class Panel:
             details.append({'text': entities.in_view, 'icon': 'eye'})
         if room.on and entities.confirmed_names:
             details.append({'text': 'Confirmado: ' + ', '.join(entities.confirmed_names), 'icon': 'check'})
+        if room.on and room.connected and entities.angle_on and entities.angle_now:
+            details.append({'text': f'Ângulo: {entities.angle_now}', 'icon': 'person'})
         return details
 
     @staticmethod

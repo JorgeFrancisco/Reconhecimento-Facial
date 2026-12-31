@@ -428,6 +428,9 @@ class PanelTest(base.AppTest):
         self.room.entities.confirmed('Ana', [{'nome': 'Ana', 'confianca': 90}], None)
         self.assertEqual(self.panel.status()['rooms'][0]['details'][2:],
                          [{'text': 'Fora de vista, sai em 00:12', 'icon': 'eye'}, {'text': 'Confirmado: Ana', 'icon': 'check'}])
+        self.room.entities.angle_on = True
+        self.room.entities._last_angle = 'de frente'
+        self.assertEqual(self.panel.status()['rooms'][0]['details'][-1], {'text': 'Ângulo: de frente', 'icon': 'person'})
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
         self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '', 'notes': []}])
@@ -503,6 +506,12 @@ class PanelTest(base.AppTest):
         with mock.patch.object(live_video, '_viewers', threading.BoundedSemaphore(1)) as places:
             places.acquire()
             self.assertIn('demais', json.loads(self.request(port, 'GET', '/api/video?room=sala')[1])['error'])
+        sps = bytes([0x67, 0x4d, 0, 22, 9, 9])
+        header = b'stsd....' + b'avc1' + bytes(24) + (640).to_bytes(2, 'big') + (360).to_bytes(2, 'big') + b'..avcC' + bytes(
+            [1, 0x4d, 0, 22, 255, 225, 0, 6]) + sps
+        fixed, old, new = live_video.without_wait(header)
+        self.assertEqual((old, new[3], live_video.codec_of(fixed), len(fixed)), (sps, 11, 'avc1.4D000B', len(header)))
+        self.assertEqual(live_video.without_wait(fixed), (fixed, b'', b''))  # já não espera: fica como está
         command = live_video.copy_command('rtsp://x/y')
         self.assertEqual((command[command.index('-c') + 1], '-rtsp_transport' in command), ('copy', True))
         self.app.pub.turn_all(False)

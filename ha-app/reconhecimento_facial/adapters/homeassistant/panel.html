@@ -424,17 +424,22 @@ async function tocar(v) {
     video.muted = video.playsInline = video.disableRemotePlayback = true;
     video.src = url = URL.createObjectURL(midia); v.img.after(video); video.hidden = true;
     await new Promise((ok, erro) => { midia.onsourceopen = ok; video.onerror = erro; });
+    let folga = .12; const sobras = [];  // s de vídeo guardados: o mínimo para não engasgar nesta rede
+    video.onwaiting = () => { if (!video.hidden) { folga = Math.min(folga + .03, .4); sobras.length = 0; } };
     const trecho = midia.addSourceBuffer(tipo), leitor = r.body.getReader();
     const pronto = () => new Promise((ok, erro) => { trecho.onupdateend = ok; trecho.onerror = erro; });
     for (;;) {
       const {done, value} = await leitor.read();
       if (done || !vale()) break;
       chegou = Date.now();
+      if (trecho.buffered.length) sobras.push(trecho.buffered.end(trecho.buffered.length - 1) - video.currentTime);
+      if (sobras.length > 45) sobras.shift();
       trecho.appendBuffer(value); await pronto();
       if (!trecho.buffered.length) continue;
-      const fim = trecho.buffered.end(trecho.buffered.length - 1), atraso = fim - video.currentTime;
-      if (atraso > 2 || video.currentTime < trecho.buffered.start(0)) video.currentTime = Math.max(fim - .3, trecho.buffered.start(0));
-      video.playbackRate = atraso > .7 ? 1.1 : 1;  // alcança a câmera sem pular
+      const fim = trecho.buffered.end(trecho.buffered.length - 1), sobra = Math.min(...sobras);
+      if (fim - video.currentTime > 1.5 || video.currentTime < trecho.buffered.start(0)) { video.currentTime = Math.max(fim - folga, trecho.buffered.start(0)); sobras.length = 0; }
+      // o que sobrou no pior momento dos últimos 3 s é atraso à toa: acelera um pouco até ficar só a folga
+      video.playbackRate = sobra > folga + .3 ? 1.25 : sobra > folga + .04 ? 1.08 : 1;
       if (video.paused) video.play().catch(() => { });
       if (video.currentTime - trecho.buffered.start(0) > 20) { trecho.remove(0, video.currentTime - 5); await pronto(); }
       if (video.hidden && video.readyState > 2) { video.hidden = false; v.tocando = true; v.nota.hidden = true; quadrados(v, slug); }

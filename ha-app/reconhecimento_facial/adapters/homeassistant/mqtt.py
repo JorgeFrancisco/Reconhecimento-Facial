@@ -310,6 +310,11 @@ class Room:
         return 'Visto agora' if left == 'agora' else f'Fora de vista, sai em {left}' if ':' in left else ''
 
     @property
+    def angle_now(self) -> str:
+        """Ângulo de quem está na imagem, como publicado por último."""
+        return self._last_angle or ''
+
+    @property
     def region_warning(self) -> bool:
         return self._last_region is True
 
