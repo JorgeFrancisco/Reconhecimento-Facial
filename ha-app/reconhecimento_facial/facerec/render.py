@@ -62,7 +62,7 @@ class Row:
     name: str
     ident: str  # ID (FACE-XXXXXXXX) ou explicação curta
     photo: bytes | None = None  # foto do cadastro (JPEG); com a malha ligada e na imagem, dá lugar ao rosto ao vivo
-    status: str = ''  # "na imagem agora", "fora de vista" (só com a malha ligada)
+    status: str = ''  # "Na imagem agora", "Fora de vista, sai em 00:12"
     known: bool = True  # cor do nome (conhecido) ou cinza
     live: tuple | None = None  # (recorte do rosto, malha), quando a malha está ligada e a pessoa está na imagem
     extra: str = ''  # semelhança e tamanho do rosto, quando está na imagem

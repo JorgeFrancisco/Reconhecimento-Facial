@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 NEW_PERSON = 'Desconhecido (pessoa nova)'
 UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no ambiente
@@ -18,6 +18,11 @@ def join_names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' e ' + names[-1]
 
 
+def situation(countdown: str) -> str:
+    """A contagem por extenso: à vista agora ou em quanto tempo sai ('' se não há contagem)."""
+    return 'Na imagem agora' if countdown == 'agora' else f'Fora de vista, sai em {countdown}' if ':' in countdown else ''
+
+
 @dataclass
 class PresenceState:
     known: list[str]  # nomes de quem está no ambiente
@@ -25,6 +30,7 @@ class PresenceState:
     text: str  # "Ana", "Ana e Desconhecido", "Alguém não identificado", "Ninguém"...
     countdown: str  # "agora", "mm:ss" até ficar vazio, ou "—"
     unidentified: bool = False  # só há rosto que não deu para identificar
+    left: dict[str, str] = field(default_factory=dict)  # a contagem de cada nome: um pode estar à vista e o outro não
 
 
 class Presence:
@@ -71,6 +77,13 @@ class Presence:
         times = [*self.seen.values(), *([] if self.unidentified_at is None else [self.unidentified_at])]
         return all(now - seen >= self.timeout for seen in times)
 
+    def _countdown(self, seen: float, now: float) -> str:
+        unseen = now - seen
+        if unseen < 1.5:
+            return 'agora'  # rosto aparecendo agora
+        remaining = max(0, int(self.timeout - unseen + 0.999))
+        return f'{remaining // 60:02d}:{remaining % 60:02d}'
+
     def update(self, now: float) -> PresenceState:
         """Tira quem passou do tempo e devolve o estado atual."""
         for name in [n for n, t in self.seen.items() if now - t >= self.timeout]:
@@ -85,13 +98,5 @@ class Presence:
         unidentified = self.unidentified_at is not None
         text = UNIDENTIFIED if unidentified else join_names(known + (['Desconhecido'] if unknown else []))
         last = max(self.seen.values(), default=self.unidentified_at)
-        if last is not None:
-            unseen = now - last
-            if unseen < 1.5:
-                countdown = 'agora'  # rosto aparecendo agora
-            else:
-                remaining = max(0, int(self.timeout - unseen + 0.999))
-                countdown = f'{remaining // 60:02d}:{remaining % 60:02d}'
-        else:
-            countdown = '—'
-        return PresenceState(known, unknown, text, countdown, unidentified)
+        countdown = '—' if last is None else self._countdown(last, now)
+        return PresenceState(known, unknown, text, countdown, unidentified, {n: self._countdown(t, now) for n, t in self.seen.items()})

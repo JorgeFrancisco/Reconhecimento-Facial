@@ -18,6 +18,7 @@ import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
 from facerec.log import error_text, log
+from facerec.presence import situation
 
 from . import mode, storage
 from .supervisor import mqtt_service
@@ -242,9 +243,8 @@ class Room:
 
     @property
     def in_view(self) -> str:
-        """Se alguém está à vista agora ou em quanto tempo o ambiente fica vazio, por extenso ('': ninguém)."""
-        left = self.countdown
-        return 'Visto agora' if left == 'agora' else f'Fora de vista, sai em {left}' if ':' in left else ''
+        """Para o rosto sem nome: se está à vista agora ou em quanto tempo o ambiente fica vazio, por extenso ('': ninguém)."""
+        return situation(self.countdown)
 
     @property
     def region_warning(self) -> bool:

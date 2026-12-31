@@ -149,7 +149,7 @@ Cada passagem traz também o motivo, a duração, o maior tamanho do rosto em px
 
 Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**. O login é o do Home Assistant.
 
-- **Agora:** a pessoa nova ou o visitante que espera um nome, com um botão para informar quem é, e quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
+- **Agora:** a pessoa nova ou o visitante que espera um nome, com um botão para informar quem é, e quem está em cada ambiente, com o ID, a cor de cada pessoa (a mesma da galeria) e se ela está na imagem agora ou em quanto tempo sai do ambiente, a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra.

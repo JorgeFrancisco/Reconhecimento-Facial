@@ -148,7 +148,7 @@ class Panel:
         camera = CAMERA_OFF if not room.on else CAMERA_ON if room.connected else CAMERA_LOST
         return {
             'slug': slug, 'name': room.camera.room, # sem ninguém na lista, o aviso (ex.: Ninguém) vai no mesmo formato, em cinza
-            'people': self.people(slug) or self._nobody(who),
+            'people': self.people(slug) or self._nobody(who, entities.in_view if room.on and room.connected else ''),
             'pictures': entities.photo_on or entities.mesh_on, 'mesh': entities.mesh_on and room.on,
             'camera': camera, 'details': self._details(room, entities, camera, light),
             'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
@@ -161,8 +161,6 @@ class Panel:
     @staticmethod
     def _details(room: RoomVideo, entities: Room, camera: str, light: str) -> list[dict]:
         details = [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])]
-        if room.on and room.connected and entities.in_view:
-            details.append({'text': entities.in_view, 'icon': 'eye'})
         if room.on and entities.confirmed_names:
             details.append({'text': 'Confirmado: ' + ', '.join(entities.confirmed_names), 'icon': 'check'})
         if room.on and room.connected and entities.angle_on and entities.angle_now:
@@ -170,8 +168,9 @@ class Panel:
         return details
 
     @staticmethod
-    def _nobody(text: str) -> list[dict]:
-        return [{'name': in_full(text) or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': []}]
+    def _nobody(text: str, note: str) -> list[dict]:
+        """O aviso no lugar das pessoas; `note` é a situação do rosto que não deu para identificar."""
+        return [{'name': in_full(text) or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': [note] if note else []}]
 
     def watching(self, slug: str) -> bool:
         """Há alguma página aberta mostrando a malha deste ambiente?"""
@@ -191,7 +190,7 @@ class Panel:
         if listed is None or not entities.mesh_on:
             return {'people': [], 'version': ''}
         people = [{**card, **({'face': _inline(live[0]), 'mesh': _inline(live[1])} if live else {})} for card, live in zip(listed.cards, listed.live)]
-        return {'people': people or self._nobody(entities.shown[0]), 'version': listed.version}
+        return {'people': people or self._nobody(entities.shown[0], entities.in_view), 'version': listed.version}
 
     def _asked(self, request, what: str) -> tuple[str, str]:
         """(ambiente, valor pedido), com o ambiente conferido."""

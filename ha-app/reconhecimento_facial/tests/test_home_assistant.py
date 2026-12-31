@@ -209,10 +209,10 @@ class ListTest(base.AppTest):
         self.room.open()
         self.room.frame = np.full((480, 640, 3), 120, np.uint8)
 
-    def publish(self, *views, known=(), unknown=()):
+    def publish(self, *views, known=(), unknown=(), left=None):
         self.room.faces, self.room.faces_at = list(views), time.monotonic()
         self.room.list_key = None
-        self.app.publish_list(self.room, types.SimpleNamespace(known=list(known), unknown=list(unknown), unidentified=False))
+        self.app.publish_list(self.room, types.SimpleNamespace(known=list(known), unknown=list(unknown), unidentified=False, left=left or {}))
         return self.room.entities.listed
 
     def view(self, **kwargs):
@@ -226,7 +226,7 @@ class ListTest(base.AppTest):
     def test_person_with_and_without_the_mesh(self):
         ana = self.app.gallery.identities[0]
         listed = self.publish(self.view(), known=['Ana'])
-        self.assertEqual([(c['name'], c['id'], c['notes']) for c in listed.cards], [('Ana', ana.id, [])])
+        self.assertEqual([(c['name'], c['id'], c['notes']) for c in listed.cards], [('Ana', ana.id, ['Na imagem agora'])])
         self.assertEqual(listed.live, [None])
         self.room.entities.mesh_on = True
         with mock.patch.object(app_module, 'load_mesher') as load:  # nenhuma página aberta: nada é desenhado
@@ -241,8 +241,8 @@ class ListTest(base.AppTest):
         self.assertEqual(listed.cards[0]['notes'], ['Na imagem agora', 'Semelhança 0,80, rosto 120 px'])
         self.assertIsNotNone(listed.live[0])
         self.assertEqual((listed.cards[1]['name'], listed.cards[1]['id']), ('Desconhecido', '4 amostras'))
-        listed = self.publish(known=['Ana'])
-        self.assertEqual((listed.cards[0]['notes'], listed.live), (['Fora de vista'], [None]))
+        listed = self.publish(known=['Ana'], left={'Ana': '00:12'})
+        self.assertEqual((listed.cards[0]['notes'], listed.live), (['Fora de vista, sai em 00:12'], [None]))
 
     def test_new_person_appears_only_with_the_offer_open(self):
         new, view = app_module.NEW_PERSON, self.stranger(new_person=True)
@@ -258,7 +258,7 @@ class ListTest(base.AppTest):
 
     def test_same_list_is_made_again_only_from_time_to_time(self):
         first = self.publish(known=['Ana'])
-        ana = types.SimpleNamespace(known=['Ana'], unknown=[], unidentified=False)
+        ana = types.SimpleNamespace(known=['Ana'], unknown=[], unidentified=False, left={})
         self.app.publish_list(self.room, ana)
         self.assertIs(self.room.entities.listed, first)
         self.room.list_sent_at -= app_module.LIST_RESEND  # tira o rosto ao vivo de quem saiu da imagem
@@ -267,7 +267,7 @@ class ListTest(base.AppTest):
 
     def test_no_list_with_the_photo_and_the_mesh_off(self):
         self.publish(known=['Ana'])
-        entities, ana = self.room.entities, types.SimpleNamespace(known=['Ana'], unknown=[], unidentified=False)
+        entities, ana = self.room.entities, types.SimpleNamespace(known=['Ana'], unknown=[], unidentified=False, left={})
         entities.photo_on = False
         self.app.publish_list(self.room, ana)
         self.assertIsNone(entities.listed)

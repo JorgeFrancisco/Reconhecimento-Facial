@@ -34,10 +34,10 @@ from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  #
 from facerec.log import error_text, log  # noqa: E402
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
-from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
+from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
 from facerec.render import Row, face_boxes, face_live, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
-from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
+from facerec.room import MinuteReport, RoomVideo  # noqa: E402
 from facerec.ptz import Motor  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
@@ -128,6 +128,7 @@ class RoomRuntime(RoomVideo):
         self.health = AnalysisHealth()
         self.open_retry_at = 0.0
         self.names: list[str] = []  # quem está no ambiente, como publicado por último
+        self.left: dict[str, str] = {}  # a contagem de cada um até sair do ambiente
         self.region_bad_since: float | None = None  # desde quando a região de exclusão não é válida
 
     def open(self) -> None:
@@ -472,6 +473,7 @@ class HomeAssistantApp:
         entities.countdown = presence.countdown
         off = not room.on
         room.names = [] if off else presence.known + presence.unknown
+        room.left = presence.left
         connected = not off and room.connected
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
@@ -495,11 +497,11 @@ class HomeAssistantApp:
 
     def people_in(self, slug: str) -> list[dict]:
         """Quem está no ambiente, para a página do App: nome, ID e a cor da pessoa, a mesma da galeria."""
-        names = next(room.names for room in self.rooms if room.camera.slug == slug)
-        listed = next(room.entities.listed for room in self.rooms if room.camera.slug == slug)
+        room = next(room for room in self.rooms if room.camera.slug == slug)
+        listed, left = room.entities.listed, room.left
         if listed is not None:
             return listed.cards
-        return [self._card(self.person_row(name, ''), False) for name in names if name != NEW_PERSON or self.hub.enrollment.active]
+        return [self._card(self.person_row(name, situation(left.get(name, ''))), False) for name in room.names if name != NEW_PERSON or self.hub.enrollment.active]
 
     def _card(self, row: Row, photo_on: bool) -> dict:
         """Uma linha da lista, pronta para a página do App."""
@@ -511,14 +513,14 @@ class HomeAssistantApp:
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
 
-        Só para a página do App. Com a foto e a malha desligadas, ela mostra só os nomes.
+        Só para a página do App. Com a foto e a malha desligadas, ela mostra só os nomes e a situação.
         """
         engine, entities = room.engine, room.entities
-        now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
+        tick, mesh_on = time.monotonic(), entities.mesh_on
         if not (mesh_on or entities.photo_on):
             entities.listed = room.list_key = None
             return
-        rows = self._list_rows(room, presence, now, tick)
+        rows = self._list_rows(room, presence, tick)
         # a malha gasta muito: só é desenhada com alguma página aberta mostrando
         live = mesh_on and self.panel.watching(room.camera.slug) and any(view is not None for _, view in rows)
         key = (
@@ -548,7 +550,7 @@ class HomeAssistantApp:
                 loose.append(view)
         return by_person, loose
 
-    def _list_rows(self, room: RoomRuntime, presence, now: float, tick: float) -> list[tuple[Row, FaceView | None]]:
+    def _list_rows(self, room: RoomRuntime, presence, tick: float) -> list[tuple[Row, FaceView | None]]:
         """As linhas da lista, cada uma com o rosto que está na imagem agora (ou None)."""
         mesh_on, enrollment = room.entities.mesh_on, self.hub.enrollment
         by_person, loose = self._faces_by_person(room.faces_in_view(tick))
@@ -561,12 +563,9 @@ class HomeAssistantApp:
                 if view is not None:
                     loose.append(view)
                 continue
-            in_view = view is not None or now - room.engine.presence.seen.get(name, 0.0) < IN_VIEW
-            # a situação só aparece com a malha: desligada, a linha fica com foto, nome e ID
-            status = ('na imagem agora' if in_view else 'fora de vista') if mesh_on else ''
-            rows.append((self.person_row(name, status), view))
+            rows.append((self.person_row(name, situation('agora' if view is not None else presence.left.get(name, ''))), view))
         if mesh_on:  # rostos na imagem que ainda não têm nome também aparecem, com o recorte ao vivo
-            rows += [(Row(v.title, v.detail, None, 'na imagem agora', known=False), v) for v in loose]
+            rows += [(Row(v.title, v.detail, None, situation('agora'), known=False), v) for v in loose]
         return rows
 
     def person_row(self, name: str, status: str) -> Row:

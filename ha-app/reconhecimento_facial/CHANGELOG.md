@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3
+
+- **Aba Agora:** **Na imagem agora** e **Fora de vista, sai em 00:12** passam a aparecer no cartão de cada pessoa, junto do nome e do ID, com a
+  contagem de cada uma. Antes, havia uma só para o ambiente, sem indicar de quem era quando havia mais de uma pessoa.
+
 ## 1.4.2
 
 - **Região de exclusão depois de reiniciar:** o App passa a guardar em disco os pontos das vistas mais recentes do lugar, e não só os de quando

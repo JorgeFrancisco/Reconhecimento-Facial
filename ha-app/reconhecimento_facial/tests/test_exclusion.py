@@ -492,18 +492,17 @@ class PanelTest(base.AppTest):
         status = json.loads(json.dumps(self.panel.status()))  # como chega à página
         sala, quarto = status['rooms']
         self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
-        self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'},
-                                           {'text': 'Visto agora', 'icon': 'eye'}])
-        self.room.entities.countdown = '00:12'
+        self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'}])
         self.room.entities.confirmed('Ana', [{'nome': 'Ana', 'confianca': 90}], None)
         self.assertEqual(self.panel.status()['rooms'][0]['details'][2:],
-                         [{'text': 'Fora de vista, sai em 00:12', 'icon': 'eye'}, {'text': 'Confirmado: Ana', 'icon': 'check'}])
+                         [{'text': 'Confirmado: Ana', 'icon': 'check'}])
         self.room.entities.angle_on = True
         self.room.entities.angle_now = 'de frente'
         self.assertEqual(self.panel.status()['rooms'][0]['details'][-1], {'text': 'Ângulo: de frente', 'icon': 'person'})
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
-        self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '', 'notes': []}])
+        self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '',
+                                            'notes': ['Na imagem agora']}])
         self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])
         self.assertEqual({s['command']: s['icon'] for s in sala['switches'] if s['icon']}, {'marcar': 'face'})  # atalho na aba Agora
         self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado na aba Ajustes')
@@ -512,6 +511,37 @@ class PanelTest(base.AppTest):
         status = self.panel.status()
         self.assertEqual(status['alerts'], [{'room': 'sala', 'text': 'Sala: a região de exclusão não é válida.'}])
         self.assertEqual([s['command'] for s in status['rooms'][1]['switches']], [s.command for s in SWITCHES])
+
+    def test_each_person_shows_the_own_situation(self):
+        """Duas pessoas no ambiente: a contagem fica no cartão de quem saiu de vista, não solta no do ambiente."""
+        self.turns(1)
+        self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
+        presence, now = self.room.engine.presence, time.time()
+
+        def shown():
+            self.app.publish_list(self.room, self.app.publish_presence(self.room))
+            sala = self.panel.status()['rooms'][0]
+            self.assertEqual([d['icon'] for d in sala['details']], ['camera', 'sun'])
+            return [(p['name'], p['notes']) for p in sala['people']]
+        presence.timeout = 60.0
+        for photos in (True, False):
+            with self.subTest(photos=photos):
+                self.room.entities.photo_on = photos
+                presence.mark('Ana', now)
+                presence.mark('Bia', now - 20)
+                [ana, bia] = shown()
+                self.assertEqual(ana, ('Ana', ['Na imagem agora']))
+                self.assertEqual(bia[0], 'Bia')
+                self.assertRegex(bia[1][0], r'^Fora de vista, sai em 00:(40|39)$')
+                presence.clear()
+                presence.mark_unidentified(now)  # sem nome: a situação vai no cartão do aviso
+                self.assertEqual(shown(), [('Alguém não identificado', ['Na imagem agora'])])
+                presence.mark_unidentified(now - 20)
+                [(name, [note])] = shown()
+                self.assertEqual(name, 'Alguém não identificado')
+                self.assertRegex(note, r'^Fora de vista, sai em 00:(40|39)$')
+                presence.clear()
+                self.assertEqual(shown(), [('Ninguém', [])])
 
     def test_the_page_lists_visitors_in_gray_and_nobody_when_off(self):
         self.turns(1)
