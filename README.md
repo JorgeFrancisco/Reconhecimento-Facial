@@ -1,25 +1,32 @@
 # Reconhecimento Facial
 
-Reconhecimento facial com [uniface](https://github.com/yakhyo/uniface) para o Home Assistant,
-com um único motor usado em dois lugares:
+Reconhecimento facial com [uniface](https://github.com/yakhyo/uniface) para câmeras RTSP, feito para o Home Assistant.
+Um único motor é usado de três formas:
 
-1. **App (add-on) do Home Assistant**: lê uma ou mais câmeras RTSP e informa no HA **quem está em
-   cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e uma
-   página própria para vídeo, cadastro, histórico, câmeras e ajustes.
-   Também roda **sem o Home Assistant**, em um contêiner comum e com login próprio: veja [avulso](avulso/README.md).
-2. **Programa do computador** (`app.py`): o mesmo processamento com uma janela, para testar e
-   otimizar no notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA. Com as
-   opções do App copiadas do HA, ele lê os mesmos streams, no mesmo ritmo e com os mesmos ajustes.
+| Forma | Para que serve |
+|---|---|
+| **App do Home Assistant** | Informa no HA **quem está em cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só para todas as câmeras e uma página própria para vídeo, cadastro, histórico, câmeras e ajustes |
+| **[App avulso](avulso/README.md)** | O mesmo App e a mesma página, **sem o Home Assistant**, em um contêiner comum: login próprio, MQTT opcional e cópia diária da galeria |
+| **Programa do computador** (`app.py`) | O mesmo processamento em uma janela, para testar e otimizar com webcam, câmera RTSP ou arquivo de vídeo |
 
-Modelos usados: RetinaFace (detecção), ArcFace (reconhecimento), eDifFIQA (qualidade do rosto),
-HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478 pontos).
+Modelos usados:
+
+| Modelo | Função |
+|---|---|
+| SCRFD (padrão) ou RetinaFace | Procurar rostos |
+| ArcFace MobileNet | Reconhecer |
+| ArcFace ResNet-50 (opcional, vem desligado) | Segundo modelo, maior, só para os rostos em dúvida |
+| MiniFASNet | Prova de vida da pessoa confirmada |
+| eDifFIQA, HeadPose e FaceAttribNet | Qualidade, ângulo e estado do rosto: foto e filtro do aprendizado |
+| FaceMesh | Malha de 478 pontos |
 
 ## Privacidade
 
-- Nenhum vídeo, captura ou histórico de imagens é gravado. A única exceção vem desligada: no App do HA, a opção
+- Nenhum vídeo, captura ou histórico de imagens é gravado. A única exceção vem desligada: no App, a opção
   **Gravar vídeo** do Juntar amostras guarda por 1 hora o vídeo do último Juntar amostras de cada pessoa.
-- Só ficam guardados os **embeddings** (vetores numéricos dos rostos) e **uma foto por pessoa**,
-  a melhor já vista.
+- De cada pessoa ficam guardados só os **embeddings** (vetores numéricos do rosto) e **uma foto**, a melhor já vista.
+- O **histórico** de quem esteve em cada ambiente tem só texto e números e é apagado depois de 30 dias (o prazo é ajustável).
+- O reconhecimento é todo local: nenhuma imagem sai do seu equipamento. A internet é usada na instalação e para baixar os modelos.
 - A galeria de rostos (`data/`, `*gallery*.json`, `galeria*.json`) **não é versionada** (veja o `.gitignore`).
 - O programa do computador registra em `data/eventos.csv` o horário, o nome e a similaridade do
   rosto principal (sem imagens), separado por `;`. Campo com `;`, aspas ou quebra de linha sai
@@ -28,7 +35,7 @@ HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478
 ## Limite de segurança
 
 **A presença não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera
-pode ser reconhecida como a pessoa. Por isso, **não use o reconhecimento sozinho para abrir fechadura ou
+pode ser reconhecida como a pessoa, e a prova de vida da **pessoa confirmada** também pode ser enganada. Por isso, **não use o reconhecimento sozinho para abrir fechadura ou
 portão, nem para desarmar alarme**: exija também algo que uma foto não tenha, como senha, chave ou
 confirmação no celular. Ele serve para presença e conforto (luz, avisos, música), em que um engano não
 põe a casa em risco.
@@ -39,26 +46,34 @@ O código fica dentro da pasta do App (`ha-app/reconhecimento_facial`), porque o
 imagem só com o que está nela. Código em inglês; comentários e textos em português.
 
 ```
-facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
-  config.py              opções e valores padrão
-  models.py              carga dos modelos com CPU limitada
-  hub.py                 junta as câmeras: galeria e cadastro comuns, comandos (cadastrar, renomear)
-  room.py                vídeos de um ambiente (um ou dois streams) e resumo de minuto, iguais no HA e no computador
-  engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
-  room_light.py          luz do ambiente e em que conjunto cada amostra fica
-  exclusion.py           região de exclusão (rosto pequeno ali não conta)
-  pace.py                ritmo da detecção (rápido com movimento, devagar com o ambiente parado)
-  detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
-  tracking.py            acompanha cada rosto entre quadros
-  enrollment.py          pessoa nova, oferta de cadastro e visitantes
-  presence.py            quem está no ambiente
-  render.py              recorte, cor e malha dos rostos
-  gallery/               pessoas, amostras, fotos e gravação segura em disco
-  vision/                câmera, movimento/luz e qualidade do rosto
-adapters/
-  homeassistant/         App do HA: página do App, MQTT discovery, Supervisor, /share
-  desktop/               janela do computador e extras de laboratório
-tests/                   testes do núcleo (sem câmera e sem fotos de ninguém)
+ha-app/reconhecimento_facial/
+  facerec/               núcleo: não sabe nada de HA, MQTT ou janela
+    config.py, tuning.py   opções, valores padrão e os textos dos ajustes
+    models.py, device.py   carga dos modelos e onde rodam: processador, placa de vídeo ou NPU
+    hub.py, together.py    junta as câmeras (galeria e cadastro comuns) e as analisa ao mesmo tempo
+    room.py                vídeos de um ambiente (um ou dois streams), iguais no App e no computador
+    engine.py              motor de uma câmera: recebe quadros, mantém trilhas e presença
+    tracking.py, pace.py   acompanha cada rosto entre quadros e define o ritmo da detecção
+    detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
+    presence.py            quem está no ambiente
+    confirm.py             pessoa confirmada, com regras mais rigorosas
+    second_opinion.py      segundo modelo, para os rostos em dúvida
+    enrollment.py          pessoa nova, oferta de cadastro e visitantes
+    guided.py, photo_swap.py   Juntar amostras e Trocar foto
+    suspect_watch.py       amostras que podem ser de outra pessoa
+    exclusion.py           região de exclusão (rosto pequeno ali não conta)
+    room_light.py          luz do ambiente e em que conjunto cada amostra fica
+    history.py             histórico, só com texto e números
+    ptz.py                 girar a câmera (ONVIF)
+    render.py              recorte, cor e malha dos rostos
+    gallery/               pessoas, amostras, fotos e gravação segura em disco
+    vision/                câmera, movimento, luz e qualidade do rosto
+  adapters/
+    homeassistant/       o App: página, MQTT, Supervisor e, no modo avulso, login e cópia da galeria
+    desktop/             janela do computador e extras de laboratório
+  tests/                 testes (sem câmera e sem fotos de ninguém)
+avulso/                  instalação sem o Home Assistant
+app.py                   abre o programa do computador
 ```
 
 Para rodar os testes:
@@ -134,9 +149,10 @@ Teclas:
 | `b` | Aviso de rosto coberto (máscara, mão na boca), só informação; custa ~20 ms por análise e confunde rosto de lado com coberto (`--covered`) |
 | `m` | Modo de desenho da malha (com ela ligada, tecla `2`) |
 | `r` | Ritmo: modo HA ou notebook |
+| `g` | Liga e desliga a placa de vídeo nos modelos de rosto (`--device` escolhe qual) |
 | `c` | Escolhe a câmera |
 | `n` | Dá nome: cadastra a pessoa nova (quando o painel mostra a oferta) ou renomeia o rosto reconhecido (Enter salva, Esc cancela) |
-| `q` | Sai |
+| `q` ou Esc | Sai |
 
 Modelos extras de laboratório (desligados por padrão; cada um só é carregado quando ligado):
 
@@ -180,10 +196,24 @@ Câmera RTSP ─┬─ principal (3 MP) ─────────────�
   achatado (640x480), o App estica de volta.
 - As entidades são criadas por **MQTT discovery**, sem configuração manual no HA.
 - Várias câmeras (uma por ambiente) são analisadas pelo mesmo App, com uma galeria só.
+- **Placa de vídeo Intel:** o vídeo das câmeras é decodificado nela, quando há uma. Os modelos de rosto também podem usá-la, com
+  a opção **Usar a placa de vídeo** (vem desligada). Se ela falhar ou responder diferente, o App volta sozinho ao processador.
+
+### Página do App
+
+Abre pelo menu lateral do HA, com o login dele.
+
+| Aba | O que tem |
+|---|---|
+| **Agora** | Quem está em cada ambiente, vídeo ao vivo, luminosidade e botões para girar a câmera |
+| **Pessoas** | Pessoa nova, ficha de cada pessoa (Juntar amostras, Trocar foto, Renomear, Amostras e Apagar), amostras suspeitas e pares parecidos |
+| **Histórico** | Quem esteve em cada ambiente, passagens e trocas de luz |
+| **Câmeras** | Acrescentar, testar e editar câmeras, os interruptores de cada uma e a região de exclusão |
+| **Ajustes** | Limiares, ritmo, modelos e prazo do histórico |
 
 ### Entidades criadas no HA
 
-Cada câmera (opção **Câmeras**: `room` e `source`) vira um
+Cada câmera vira um
 dispositivo do ambiente, que pode ser posto na área dele. A tabela mostra a Sala; um
 Escritório ganha `sensor.quem_esta_no_ambiente_escritorio` e assim por diante. O HA recebe só o que serve às automações: vídeo,
 cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
@@ -211,6 +241,12 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
   ele vira outra trilha e não herda o nome de quem estava ali.
 - **Galeria segura:** gravação atômica, cópia da versão anterior (`gallery.json.bak`) e conversão
   automática de formatos antigos; arquivo ilegível nunca é apagado.
+- **Segundo modelo na dúvida** (vem desligado): um modelo maior confere os rostos em que o primeiro achou alguém parecido, mas sem
+  certeza. Ele pode confirmar esse nome, nunca dar o de outra pessoa.
+- **Amostras por ângulo e luz:** cada pessoa tem conjuntos separados para rosto de frente, à direita e à esquerda, com
+  luminosidade normal e com luminosidade baixa.
+- **Amostras suspeitas:** o App avisa quando uma amostra parece ser de outra pessoa e, com evidência forte, a suspende sem apagar.
+- **Região de exclusão:** marca na imagem um lugar onde rosto pequeno não conta, como uma tela que passa fotos.
 - **Pessoa nova:** um desconhecido acompanhado por alguns segundos passa a juntar amostras, e
   a oferta de cadastro aparece **assim que houver uma foto aceitável** dele; ela não tem prazo:
   fica até aparecer outra pessoa depois que ele saiu de vista, e outra pessoa nova tem
@@ -220,7 +256,7 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
 - **Cadastro fraco:** quem tem menos de 3 amostras (cadastro feito por outra câmera, por
   exemplo) pode ser completado pela câmera: quem se parece com essa pessoa junta amostras como
   pessoa nova, e digitando o nome dela as amostras vão para o ID que já existe. Ou, a pedido,
-  o botão *Juntar amostras* guarda por 30 s os rostos bons de quem está sozinho na frente
+  o botão *Juntar amostras* guarda, pelo tempo escolhido (30 s no início), os rostos bons de quem está sozinho na frente
   da câmera no ID escolhido (cadastro guiado).
 - **Passagens:** cada rosto que sai de vista vira uma linha no histórico da página (e no log)
   com quem era ou por que não foi reconhecido, a semelhança com cada pessoa e o que houve com
@@ -232,12 +268,14 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
   abertos; não troca fotos logo depois de a luz mudar.
 - **Só cadastra com foto:** um ID novo só é criado com foto **aceitável** (nota 120 ou mais) ou
   **boa** (400 ou mais). A foto é substituída automaticamente quando aparece uma melhor.
-- **Economia:** com o ambiente vazio, detecta 2 vezes por segundo; movimento ou rosto ativam o
-  modo rápido (até 4 quadros por segundo) por alguns segundos. Quem já foi reconhecido só é
-  conferido de novo a cada 2 s, e com todos reconhecidos e nada se mexendo a detecção cai
-  para 1 vez por segundo.
+- **Economia:** com o ambiente vazio, o App procura rostos 2 vezes por segundo e, com tudo parado, vai espaçando até 1 vez a cada 5 s;
+  qualquer mudança na imagem o faz procurar na hora. Movimento ou rosto ativam o modo rápido (até 4 quadros por segundo) por
+  alguns segundos. Quem já foi reconhecido só é conferido de novo a cada 2 s, e com todos reconhecidos e nada se mexendo a
+  detecção cai para 1 vez por segundo.
 
-### Instalação
+### Instalação no Home Assistant
+
+Para instalar sem o Home Assistant, veja [avulso](avulso/README.md).
 
 1. (Opcional, com dois streams) Instale o App **go2rtc** (repositório
    `https://github.com/AlexxIT/hassio-addons`) e crie um stream que só repassa o secundário:
@@ -248,8 +286,8 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
        - rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=1
    ```
 
-   No App, `detect_source` aponta para `rtsp://172.30.32.1:8554/sala_sub` (o go2rtc visto de
-   dentro do HA) e `source` direto para o principal da câmera.
+   No App, o endereço do **vídeo leve** (`detect_source`) aponta para `rtsp://172.30.32.1:8554/sala_sub` (o go2rtc visto de
+   dentro do HA), e o **principal** (`source`), direto para a câmera.
 
 2. Na loja de Apps do Home Assistant, em **Repositórios**, adicione
    `https://github.com/JorgeFrancisco/Reconhecimento-Facial` e instale **Reconhecimento Facial**.
@@ -260,8 +298,9 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
    `/share/reconhecimento_facial`). A instalação nova, ainda sem galeria, importa essa cópia
    sozinha ao iniciar. A instalação antiga apaga a cópia depois de 24 horas, desde que continue ligada; se
    for removê-la antes, apague a pasta do `/share` depois de conferir.
-3. Ajuste as opções e inicie: em **Câmeras**, um ambiente por linha (`room` e o endereço RTSP em
-   `source`); os limiares podem ficar no padrão. É preciso ter o broker MQTT (Mosquitto) instalado.
+3. Instale também o broker MQTT (Mosquitto), se ainda não tiver. Nas opções do App, em **Câmeras**, ponha ao menos um ambiente
+   (`room` e o endereço RTSP em `source`) e inicie. **As opções do App valem só na primeira vez:** depois disso, câmeras e
+   ajustes são mudados na página dele.
 4. Em Configurações > Dispositivos, ponha cada dispositivo "Reconhecimento Facial - <ambiente>" na
    área do ambiente.
 

@@ -23,7 +23,7 @@ from . import mode, storage
 from .supervisor import mqtt_service
 
 PREFIX = 'reconhecimento_facial'
-MODEL = {'manufacturer': 'uniface', 'model': 'RetinaFace + ArcFace'}
+MODEL = {'manufacturer': 'uniface', 'model': 'Reconhecimento facial'}
 SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadastro e galeria', **MODEL}
 # Sufixos dos unique_ids (reconhecimento_facial_<slug><sufixo>): os de cada ambiente e os das entidades
 # comuns, que usam o slug do primeiro ambiente. Dois ambientes não podem gerar o mesmo unique_id (ex.:
