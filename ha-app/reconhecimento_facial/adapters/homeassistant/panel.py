@@ -67,7 +67,7 @@ ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-of
 MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
 NEW_BOXES = 5.0  # s de espera por quadrados novos
 NEW_FRAME = 1.0  # s de espera por uma imagem nova, para a página ao vivo
-GREEN = (80, 175, 76)  # quadrados dos rostos, como no painel do HA
+GREEN = (80, 175, 76)  # quadrados dos rostos
 NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
 
 Answer = TypeVar('Answer')

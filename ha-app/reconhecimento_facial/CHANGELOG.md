@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.86
+
+- **Menos entidades no Home Assistant:** ficam só as que servem às automações. Em cada ambiente: quem está, pessoa confirmada, região de
+  exclusão inválida e os interruptores de reconhecer e de confirmar. Em comum: o interruptor geral e o aviso de pessoa nova. As que ficam
+  mantêm os nomes, então painéis e automações que as usam não mudam.
+- **As outras são removidas automaticamente** (vídeo, fotos, luz, contagem, passagens, ângulo, cadastro, galeria, amostras, Juntar amostras e
+  Trocar foto). Tudo isso continua na página do App. Se um painel ou uma automação sua usa alguma delas, ajuste antes de atualizar.
+- **Confiança da pessoa confirmada:** agora só no atributo `confianca` do sensor Pessoa confirmada.
+
 ## 1.3.85
 
 - **Ângulo do rosto ao vivo na aba Agora**, com o botão "Medir ângulo do rosto" ligado.

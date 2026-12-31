@@ -11,7 +11,7 @@ em qualquer ambiente, e o ambiente onde ela está é o que mostra "Desconhecido"
   está sentado lá vira o rosto, some por 2 s e volta como trilha nova, várias vezes por hora).
 - Sem nome até o fim da oferta, ela fica guardada como "Visitante" (se tiver amostras com
   qualidade e alguma foto, mesmo ruim) e a oferta reaparece quando ela voltar. O nome também
-  pode ser dado depois, sem ela presente, pelo "Renomear ID".
+  pode ser dado depois, sem ela presente, ao renomear na aba Pessoas.
 - A oferta (e o aviso "Pessoa nova para cadastrar") só aparece com amostras com qualidade
   suficientes para cadastrar (MIN_SAMPLES_ENROLL); antes disso junta amostras em silêncio.
 - A oferta aparece mesmo sem foto aceitável: com foto ruim, o status pede para conferir quem é
@@ -127,19 +127,14 @@ class Enrollment:
         self.min_quality = min_quality  # qualidade mínima (eDifFIQA) das amostras do cadastro
         self.candidate: Candidate | None = None
         self.pieces: list[Piece] = []  # passagens curtas, só em memória
-        self.status = READY  # texto do sensor "Cadastro de rosto"
+        self.status = READY  # situação do cadastro, mostrada na aba Pessoas
         self.active = False  # sensor "Pessoa nova para cadastrar"
-        self.photo_outbox: list[bytes | None] = []  # rosto da pessoa nova a exibir (None = nenhuma)
         self.photos_version = 0  # muda quando a foto da pessoa nova ou um cadastro muda
         self.name_outbox: list[str | None] = []  # nome sugerido para o campo (None = oferta encerrada)
         self.notice = ''  # recusa do último "Cadastrar pessoa", mostrada no lugar do status da oferta
         self.notice_until = 0.0
 
     # ------------------------------------------------------------ apoio ---
-    def take_photos(self) -> list[bytes | None]:
-        photos, self.photo_outbox = self.photo_outbox, []
-        return photos
-
     def take_names(self) -> list[str | None]:
         names, self.name_outbox = self.name_outbox, []
         return names
@@ -148,7 +143,6 @@ class Enrollment:
         self.candidate = None
         self.pieces = []
         self.active = False
-        self.photo_outbox.append(None)
         self.name_outbox.append(None)
         self.notice = ''
         self.status = msg
@@ -257,8 +251,6 @@ class Enrollment:
                 track_id=track.id, seen=now, presence=presence, identity=identity, photo=photo,
                 photo_score=identity.photo_score, offered=True,  # visitante guardado sempre tem foto
             )
-            if photo:
-                self.photo_outbox.append(photo)
             log(f'Visitante {identity.id} visto: cadastro disponível até aparecer outra pessoa')
         c.add([emb], [None], night)  # rosto já reconhecido como esse visitante
         c.seen, c.presence = now, presence
@@ -367,8 +359,6 @@ class Enrollment:
             t.passage.new_person = t.passage.new_person or 'oferta de cadastro encerrada'
             if t.photo_score > c.photo_score and t.photo:
                 c.photo, c.photo_score = t.photo, t.photo_score
-                if c.offered:
-                    self.photo_outbox.append(t.photo)  # melhor rosto da pessoa nova até agora
                 self.photos_version += 1
 
     def resembles(self) -> tuple[Identity, float] | None:
@@ -413,8 +403,6 @@ class Enrollment:
             c.offered = True
             label = 'aceitável' if c.has_photo() else f'ruim, nota {c.photo_score:.0f}'
             log(f'Pessoa nova com foto {label}: cadastro disponível até aparecer outra pessoa')
-            # mesmo foto ruim ajuda a ver quem é; sem nenhuma, o quadro diz que ainda não há foto boa
-            self.photo_outbox.append(c.photo)
         n = len(c.samples)
         missing = [] if good >= MIN_SAMPLES_ENROLL else [f'faltam {MIN_SAMPLES_ENROLL - good} amostras com qualidade']
         existing = self.gallery.by_name(typed_name, exclude=c.identity) if typed_name else None

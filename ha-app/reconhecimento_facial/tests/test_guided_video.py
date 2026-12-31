@@ -171,107 +171,91 @@ class PanelTest(Videos, base.AppTest):
         self.prepare()
         self.app.guarded('vídeo', self.app.sync_room, self.app.rooms[0])
         self.ana = self.app.gallery.by_name('Ana')
-        self.app.pub.edit_id = f'Ana ({self.ana.id})'
 
-    def switch(self, text: str) -> None:
-        self.app.pub.COMMANDS['editar/juntar/gravar/set'](self.app.pub, self.client, text)
+    def switch(self, on: bool) -> None:
+        self.app.tasks.choose_guided(self.app.tasks.guided_room, self.app.tasks.guided_seconds, on)
 
-    def press(self, flag: str) -> None:
-        setattr(self.app.pub, flag, True)
-        self.app.handle_commands()
-
-    def published(self, topic: str) -> str:
-        return [c.args[1] for c in self.client.publish.call_args_list if c.args[0].endswith(topic)][-1]
+    def start(self) -> None:
+        self.app.start_guided(self.ana.id)
 
     def test_off_by_default_and_the_choice_is_kept(self):
-        self.assertFalse(self.app.pub.record_guided)
-        self.press('guided_requested')
+        self.assertFalse(self.app.tasks.record_guided)
+        self.start()
         self.assertTrue(self.app.hub.guided.active)
         self.assertEqual(FakeFfmpeg.opened, [])
-        self.switch('ON')
+        self.switch(True)
         self.assertTrue(json.loads(storage.PREFS.read_text())['record_guided'])
-        self.assertEqual(self.published('juntar/gravar'), 'ON')
-        self.press('guided_requested')  # já há um em andamento: o botão não começa outro nem grava
+        self.start()  # já há um em andamento: o botão não começa outro nem grava
         self.assertEqual(FakeFfmpeg.opened, [])
 
     def test_records_the_chosen_camera_while_the_samples_are_collected(self):
-        self.switch('ON')
-        self.press('guided_requested')
+        self.switch(True)
+        self.start()
         self.assertIn('-i a ', ' '.join(FakeFfmpeg.opened[-1].cmd))
-        self.app.pub.guided_room = 'Quarto'  # vale para o próximo
+        self.app.tasks.guided_room = 'Quarto'  # vale para o próximo
         self.app.follow_video()
-        self.assertEqual(self.published('juntar/video'), 'Gravando')
+        self.assertTrue(self.app.video.recording)
         guided = self.app.hub.guided
         with mock.patch.object(guided, 'capture', None):  # terminou, no tempo ou antes: o vídeo termina junto
             self.app.follow_video()
         self.assertFalse(self.app.video.recording)
-        self.assertRegex(self.published('juntar/video'), r'^Ana, até \d\d:\d\d$')
+        self.assertEqual([ident for ident, _ in self.app.video.kept()], [self.ana.id])
 
     def test_stop_keeps_cancel_and_delete_throw_away(self):
-        self.switch('ON')
-        self.press('guided_requested')
-        self.press('guided_stop_requested')
+        self.switch(True)
+        self.start()
+        self.app.hub.stop_guided()
         self.app.follow_video()
         self.assertEqual(self.files(), {f'{self.ana.id}.mp4'})
-        self.press('guided_requested')
-        self.press('guided_cancel_requested')
+        self.start()
+        self.app.cancel_guided()
         self.assertEqual(self.files(), {f'{self.ana.id}.mp4'})  # o anterior, que já estava pronto
-        self.app.pub.delete_name = 'Ana'
-        self.press('delete_requested')
+        self.app.delete_person(self.app.hub.delete, 'Ana', self.ana.id)
         self.assertEqual(self.files(), set())
 
     def test_button_deletes_the_video_of_the_chosen_person_and_keeps_the_samples(self):
         self.app.video.start('FACE-OUTRO', 'x', 'Sala', 10)
-        self.switch('ON')
-        self.press('guided_requested')
-        self.press('guided_stop_requested')
+        self.switch(True)
+        self.start()
+        self.app.hub.stop_guided()
         self.app.follow_video()
         self.assertEqual(self.files(), {'FACE-OUTRO.mp4', f'{self.ana.id}.mp4'})
         samples = len(self.ana.prototypes)
         for shown in ('Vídeo de Ana apagado', 'Ana não tem vídeo guardado'):
-            self.press('video_delete_requested')
-            self.app.follow_video()
-            self.assertEqual(self.published('juntar/video'), shown)
+            self.assertEqual(self.app.delete_video(self.ana.id), shown)
             self.assertEqual(self.files(), {'FACE-OUTRO.mp4'})
         self.assertEqual(len(self.ana.prototypes), samples)
-        self.app.video_note = ('', 0.0)  # o aviso sai sozinho
-        self.app.follow_video()
-        self.assertEqual(self.published('juntar/video'), 'Nenhum vídeo guardado')
-        self.app.pub.edit_id = ''
-        self.press('video_delete_requested')
-        self.app.follow_video()
-        self.assertEqual(self.published('juntar/video'), 'Escolha o ID para apagar o vídeo')
 
     def test_button_during_the_recording_discards_it_and_the_samples_go_on(self):
-        self.switch('ON')
-        self.press('guided_requested')
-        self.press('video_delete_requested')
+        self.switch(True)
+        self.start()
+        self.app.delete_video(self.ana.id)
         self.app.follow_video()
         self.assertEqual((self.files(), self.app.video.recording), (set(), False))
         self.assertTrue(self.app.hub.guided.active)
 
     def test_turning_off_the_switch_or_the_room_stops_the_recording(self):
-        for off in (lambda: self.switch('OFF'), lambda: setattr(self.app.rooms[0], 'on', False)):
-            self.switch('ON')
-            self.press('guided_requested')
+        for off in (lambda: self.switch(False), lambda: setattr(self.app.rooms[0], 'on', False)):
+            self.switch(True)
+            self.start()
             self.assertTrue(self.app.video.recording)
             off()
             self.app.follow_video()
             self.assertFalse(self.app.video.recording)
             self.app.hub.guided.cancel()
-        self.switch('ON')
-        self.press('guided_requested')  # ambiente desligado: a câmera dele não é aberta
+        self.switch(True)
+        self.start()  # ambiente desligado: a câmera dele não é aberta
         self.assertFalse(self.app.video.recording)
 
     def test_a_video_error_does_not_stop_the_samples(self):
-        self.switch('ON')
+        self.switch(True)
         with mock.patch.object(guided_video.subprocess, 'Popen', side_effect=OSError('sem memória')):
-            self.press('guided_requested')
+            self.start()
         self.assertTrue(self.app.hub.guided.active)
         self.assertTrue(self.said('sem memória'))
 
     def test_stopping_the_app_closes_the_video(self):
-        self.switch('ON')
-        self.press('guided_requested')
+        self.switch(True)
+        self.start()
         self.turns(1)
         self.assertEqual(self.files(), {f'{self.ana.id}.mp4'})

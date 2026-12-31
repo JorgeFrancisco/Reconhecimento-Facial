@@ -41,7 +41,7 @@ def _amount(n: int, one: str, many: str) -> str:
 
 class PeoplePage:
     def __init__(self, app: HomeAssistantApp) -> None:
-        self.app, self.hub, self.gallery, self.pub = app, app.hub, app.gallery, app.pub
+        self.app, self.hub, self.gallery, self.tasks = app, app.hub, app.gallery, app.tasks
         self._offer: tuple[object, str] = None, ''  # pessoa nova mostrada e o código dela
         self.actions = {
             'rename': lambda r: self.hub.rename(self._id(r), self._text(r, 'name')),
@@ -52,12 +52,12 @@ class PeoplePage:
             'undo_different': lambda r: self.hub.set_different(self._text(r, 'choice'), False),
             'enroll': self._enroll,
             'guided_start': self._guided_start,
-            'guided_stop': lambda r: self._told(self.pub.guided_status, self.hub.stop_guided()),
-            'guided_cancel': lambda r: self._told(self.pub.guided_status, self.app.cancel_guided()),
+            'guided_stop': lambda r: self._told('guided', self.hub.stop_guided()),
+            'guided_cancel': lambda r: self._told('guided', self.app.cancel_guided()),
             'video_delete': lambda r: self.app.delete_video(self._id(r)),
             'photo_start': self._photo_start,
-            'photo_stop': lambda r: self._told(self.pub.photo_status, self.hub.photo_swap.stop()),
-            'photo_cancel': lambda r: self._told(self.pub.photo_status, self.hub.cancel_photo_swap()),
+            'photo_stop': lambda r: self._told('photo', self.hub.photo_swap.stop()),
+            'photo_cancel': lambda r: self._told('photo', self.hub.cancel_photo_swap()),
         }
 
     # ------------------------------------------------------------ pedidos ---
@@ -84,39 +84,34 @@ class PeoplePage:
     def _id(self, request: dict) -> str:
         return self._identity(self._text(request, 'id')).id
 
-    @staticmethod
-    def _told(tell, message: str) -> str:
-        """O painel do HA mostra a mesma mensagem."""
-        tell(message)
+    def _told(self, what: str, message: str) -> str:
+        setattr(self.tasks, f'{what}_text', message)  # a ficha da pessoa continua mostrando
         return message
 
     def _enroll(self, request: dict) -> str:
         candidate, key = self._offer
         if candidate is None or candidate is not self.hub.enrollment.candidate or key != request.get('offer'):
             raise Refused('A pessoa nova mudou. Confira a foto antes de cadastrar')  # o nome iria para outra pessoa
-        self.pub.set_enroll_name(clean_name(self._text(request, 'name')))
+        self.tasks.enroll_name = clean_name(self._text(request, 'name'))
         self.app.enroll()
         return self.hub.enrollment.status
 
-    def _choose(self, request: dict, topic: str) -> None:
-        """Câmera e tempo: ficam guardados e aparecem também no painel do HA."""
-        rooms = {c.slug: c.room for c in self.app.settings.cameras}
+    def _room(self, request: dict) -> str:
         slug = self._text(request, 'room')
-        if slug not in rooms:
-            raise Refused('Ambiente não encontrado')
-        self.pub.choose(f'editar/{topic}/camera/set', rooms[slug])
-        self.pub.choose(f'editar/{topic}/tempo/set', str(request.get('seconds')))
+        for camera in self.app.settings.cameras:
+            if camera.slug == slug:
+                return camera.room
+        raise Refused('Ambiente não encontrado')
 
     def _guided_start(self, request: dict) -> str:
         ident = self._id(request)
-        self._choose(request, 'juntar')
-        self.pub.choose('editar/juntar/gravar/set', 'ON' if request.get('record') is True else 'OFF')
-        return self._told(self.pub.guided_status, self.app.start_guided(ident))
+        self.tasks.choose_guided(self._room(request), request.get('seconds'), request.get('record') is True)
+        return self._told('guided', self.app.start_guided(ident))
 
     def _photo_start(self, request: dict) -> str:
         ident = self._id(request)
-        self._choose(request, 'trocar_foto')
-        return self._told(self.pub.photo_status, self.app.swap_photo(ident))
+        self.tasks.choose_photo(self._room(request), request.get('seconds'))
+        return self._told('photo', self.app.swap_photo(ident))
 
     def photo(self, ident: str) -> bytes:
         candidate = self.hub.enrollment.candidate
@@ -153,7 +148,7 @@ class PeoplePage:
         if candidate is not self._offer[0]:
             self._offer = candidate, secrets.token_hex(8)
         jpeg = candidate.photo
-        return {'key': self._offer[1], 'name': self.pub.enroll_name, 'photo': str(hash(jpeg)) if jpeg else ''}
+        return {'key': self._offer[1], 'name': self.tasks.enroll_name, 'photo': str(hash(jpeg)) if jpeg else ''}
 
     def _suspects(self) -> list[dict]:
         found = sorted(self.hub.suspects.alerts.values(), key=lambda a: -a['desde'])
@@ -222,17 +217,17 @@ class PeoplePage:
         kept = any(ident == identity.id for ident, _ in self.app.video.kept())
         if kept and not capture:
             task['buttons'].append({'action': 'video_delete', 'label': 'Apagar vídeo'})
-        return {**task, 'room': self._slug(self.pub.guided_room), 'seconds': self.pub.guided_seconds,
+        return {**task, 'room': self._slug(self.tasks.guided_room), 'seconds': self.tasks.guided_seconds,
                 'min': guided.MIN_DURATION, 'max': guided.MAX_DURATION, 'left': self.hub.guided.remaining(time.time()) if capture else '',
-                'status': self.pub.guided_text if self.app.task_of['guided'] == identity.id else '',
-                'record': {'label': 'Gravar vídeo', 'note': 'Fica guardado por 1 hora na pasta Mídia do Home Assistant', 'on': self.pub.record_guided}}
+                'status': self.tasks.guided_text if self.app.task_of['guided'] == identity.id else '',
+                'record': {'label': 'Gravar vídeo', 'note': 'Fica guardado por 1 hora na pasta Mídia do Home Assistant', 'on': self.tasks.record_guided}}
 
     def _photo_task(self, identity: Identity) -> dict:
         swap = self.hub.photo_swap.swap
         task = self._task('photo', 'Trocar foto', 'Durante o tempo escolhido, a primeira foto aceitável substitui a atual.',
                           swap.identity if swap else None, identity, 'Trocar foto',
                           [{'action': 'photo_stop', 'label': 'Parar', 'main': True}, {'action': 'photo_cancel', 'label': 'Cancelar e voltar foto'}])
-        return {**task, 'room': self._slug(self.pub.photo_room), 'seconds': self.pub.photo_seconds,
+        return {**task, 'room': self._slug(self.tasks.photo_room), 'seconds': self.tasks.photo_seconds,
                 'min': photo_swap.MIN_DURATION, 'max': photo_swap.MAX_DURATION,
                 'left': self.hub.photo_swap.remaining(time.time()) if swap else '',
-                'status': self.pub.photo_text if self.app.task_of['photo'] == identity.id else '', 'record': None}
+                'status': self.tasks.photo_text if self.app.task_of['photo'] == identity.id else '', 'record': None}

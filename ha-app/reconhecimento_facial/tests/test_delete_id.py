@@ -6,12 +6,12 @@ from unittest import mock
 
 import numpy as np
 
-from adapters.homeassistant.mqtt import CHOOSE_PERSON
 from facerec.confirm import Confirmation, _Sequence, _Visit
 from facerec.passages import BAD_FACE, LOOKALIKE, PassageLog, summarize
 
-from tests import test_engine, test_home_assistant
+from tests import test_engine
 from tests.helpers import FakeFace, random_person, sample_of
+from tests.test_robustness import AppTest
 
 GALLERY_FILES = ('gallery.json', 'gallery.json.bak')
 
@@ -154,67 +154,19 @@ class PassageTest(unittest.TestCase):
         self.assertIn(BAD_FACE, self.summary(outcomes={BAD_FACE: 3})['texto'])
 
 
-class PanelTest(test_home_assistant.CommandsTest):
-    def setUp(self):
-        super().setUp()
-        self.pub.cli = self.cli
-        self.pub.images_after = 0.0
-        self.visitor = self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)])
-        self.app.publish_gallery()
-
-    def press(self, command: str) -> dict:
-        self.send(command)
-        self.app.handle_commands()
-        return {c.args[0].removeprefix(f'{self.pub.base}/'): c.args[1] for c in self.cli.publish.call_args_list}
-
-    def test_visitor_is_deleted_from_the_panel(self):
-        self.send('editar/id/set', f'Visitante ({self.visitor.id})')
-        self.assertIn('apagado', self.press('editar/apagar')['editar/apagar/status'])
-        self.app.publish_gallery()
-        self.assertEqual(self.pub.edit_id, '')
-        self.assertEqual(self.pub.id_options, [f'Ana ({self.ident})'])
-        self.assertIn('Escolha um ID', self.press('editar/apagar')['editar/apagar/status'])  # apertar de novo não apaga outro
-
-    def test_name_typed_for_one_id_does_not_serve_for_another(self):
-        self.send('editar/id/set', f'Ana ({self.ident})')
-        self.send('editar/apagar/nome/set', 'Ana')
-        self.send('editar/id/set', f'Ana ({self.ident})')
-        self.assertIn('Nada foi apagado', self.press('editar/apagar')['editar/apagar/status'])
-        self.send('editar/apagar/nome/set', 'Ana')
-        self.assertEqual(self.press('editar/apagar')['editar/apagar/nome'], '')
-        self.assertIsNone(self.app.gallery.get(self.ident))
-
-    def test_right_person_is_chosen_only_among_the_named(self):
-        self.assertEqual(self.pub.person_options, [f'Ana ({self.ident})'])
-        self.send('editar/id/set', f'Visitante ({self.visitor.id})')
-        self.assertIn('pessoa certa', self.press('editar/era')['editar/apagar/status'])
-        self.assertEqual(self.send('editar/era/escolha/set', 'Outra (FACE-1)')['editar/era/escolha'], CHOOSE_PERSON)
-        self.send('editar/era/escolha/set', f'Ana ({self.ident})')
-        sent = self.press('editar/era')
-        self.assertIn('era Ana', sent['editar/apagar/status'])
-        self.assertEqual(sent['editar/era/escolha'], CHOOSE_PERSON)
-        self.assertIsNone(self.app.gallery.get(self.visitor.id))
-
-    def test_choice_of_a_person_that_left_is_cleared(self):
-        self.send('editar/era/escolha/set', f'Ana ({self.ident})')
-        self.app.gallery.delete([self.ident])
-        self.app.publish_gallery()
-        self.assertEqual((self.pub.person_options, self.pub.person_choice), ([], CHOOSE_PERSON))
-
-    def test_panel_tells_what_stopped(self):
-        ana = self.app.gallery.get(self.ident)
+class PageTest(AppTest):
+    def test_the_page_tells_what_stopped(self):
+        ana = self.app.gallery.identities[0]
         self.app.gallery.save_photo(ana, b'jpeg', 300.0)
-        self.app.hub.start_guided(self.ident)
-        self.app.hub.swap_photo(self.ident)
-        self.send('editar/id/set', f'Ana ({self.ident})')
-        self.send('editar/apagar/nome/set', 'Ana')
-        sent = self.press('editar/apagar')
-        self.assertIn('cancelado', sent['editar/juntar/status'])
-        self.assertIn('foi apagado', sent['editar/trocar_foto/status'])
+        self.app.hub.start_guided(ana.id)
+        self.app.hub.swap_photo(ana.id)
+        self.assertIn('Nada foi apagado', self.app.delete_person(self.app.hub.delete, 'Bia', ana.id))
+        self.app.delete_person(self.app.hub.delete, 'Ana', ana.id)
+        self.assertIsNone(self.app.gallery.get(ana.id))
+        self.assertIn('cancelado', self.app.tasks.guided_text)
+        self.assertIn('foi apagado', self.app.tasks.photo_text)
 
 
-for inherited in [n for n in dir(test_home_assistant.CommandsTest) if n.startswith('test_') and n not in vars(PanelTest)]:
-    setattr(PanelTest, inherited, None)  # os de CommandsTest rodam no arquivo deles
 
 if __name__ == '__main__':
     unittest.main()

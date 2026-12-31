@@ -202,7 +202,6 @@ class FacesOnThePageTest(AppTest):
         self.detector.faces = [FakeFace(100, 100)]
         with mock.patch.object(self.app.gallery, 'best_photo', return_value=b'jpeg'), mock.patch.object(app_module, 'load_mesher', return_value=(None, None)), \
                 mock.patch.object(app_module, 'face_live', return_value=(tile, tile)):
-            self.app.pub.images_after = 0.0
             self.turns(4)
             person = panel.people('sala')[0]
             self.assertEqual(person['name'], 'Ana')

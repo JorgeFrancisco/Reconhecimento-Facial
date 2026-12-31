@@ -220,15 +220,6 @@ class WatchTest(SuspectsTest):
         self.assertEqual(SuspectWatch(self.gallery).alerts, {})
         self.assertTrue((self.dir / 'suspects.json.ilegivel').exists())
 
-    def test_report_fits_in_home_assistant(self):
-        watch = self.contaminated()
-        watch.check_now()
-        alert = next(iter(watch.alerts.values()))
-        watch.alerts = {str(n): alert for n in range(100)}
-        report = watch.report()
-        self.assertLess(len(json.dumps(report).encode()), 16000)
-        self.assertEqual(report['total_de_alertas'], 100)
-        self.assertTrue(report['alertas'])
 
 
 class EntryTest(SuspectsTest):
@@ -312,7 +303,7 @@ class SuspensionTest(SuspectsTest):
                              (fingerprint(sample), self.ana.id, 'Ana', FROM_GALLERY, False))
             self.assertEqual((record.resembles, record.resembles_id, len(record.evidence)), ('Bia', self.bia.id, 4))
         self.assertEqual({a['fim'] for a in self.watch.history}, {'suspensa automaticamente'})
-        self.assertEqual((self.watch.count, self.watch.suspended_report()['total']), (0, 2))
+        self.assertEqual((self.watch.count, len(self.gallery.quarantine.samples)), (0, 2))
         self.assertIn('SUSPENSA Ana', self.watch.text())
 
     def test_restore_brings_everything_back_byte_by_byte(self):
@@ -549,7 +540,7 @@ class DifferentPeopleTest(SuspectsTest):
         self.watch.check_now()
         self.assertEqual((self.watch.count, self.held()), (2, 0))
         self.assertTrue(all('Pessoas diferentes' in a['nao_suspensa'] for a in self.watch.alerts.values()))
-        self.assertEqual([(p['pessoas'], p['confirmado']) for p in self.watch.pairs_report()['pares']], [(['Ana', 'Bia'], False)])
+        self.assertEqual([known for _, known in self.watch.pair_options().values()], [False])
         self.assertIn('são pessoas diferentes', self.watch.set_different(self.ids, True))
         self.watch.tick()  # confere de novo sem esperar o minuto
         self.assertIsNotNone(self.watch._work)

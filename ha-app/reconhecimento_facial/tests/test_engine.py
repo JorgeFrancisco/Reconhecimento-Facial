@@ -329,7 +329,6 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(enrollment.active)  # sem foto aceitável, mas a oferta aparece
         self.assertIn('Pessoa nova', enrollment.status)
         self.assertIn('foto ruim: confira quem é antes de cadastrar', enrollment.status)
-        self.assertEqual(enrollment.take_photos(), [None])  # o painel diz que ainda não há foto boa
         enrollment.candidate.photo, enrollment.candidate.photo_score = b'jpeg', 300.0
         self.hub.tick()
         self.assertNotIn('foto ruim', enrollment.status)
@@ -429,7 +428,6 @@ class EngineTest(unittest.TestCase):
         enrollment = self.hub.enrollment
         self.assertIsNotNone(enrollment.candidate)  # junta amostras em silêncio
         self.assertFalse(enrollment.active)  # sem aviso: ainda não dá para cadastrar
-        self.assertEqual(enrollment.take_photos(), [])
         self.assertFalse(self.hub.enroll('Duda'))
         self.assertIn('Não cadastrado: só 0 de', enrollment.status)
         self.assertIsNone(self.gallery.by_name('Duda'))

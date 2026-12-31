@@ -13,10 +13,6 @@ from tests.helpers import FakeFace
 class SilentTest(failure.AnalysisFailureTest):
     """O laço de verdade com relógio falso (os testes da classe de base não se repetem aqui)."""
 
-    def command_status(self, topic: str) -> str:
-        found = [c.args[1] for c in self.client.publish.call_args_list if c.args[0].endswith(topic)]
-        return found[-1] if found else ''
-
 
 for _name in [n for n in dir(failure.AnalysisFailureTest) if n.startswith('test_')]:
     setattr(SilentTest, _name, None)
@@ -92,7 +88,7 @@ class ListTest(SilentTest):
     """A lista com problema não pode segurar o estado do ambiente."""
 
     def test_state_goes_on_when_the_list_fails(self):
-        self.panel.side_effect = RuntimeError('desenho')
+        mock.patch.object(self.app, '_list_rows', side_effect=RuntimeError('desenho')).start()
         self.detector.faces = []
         self.play(8)
         self.assertEqual((self.last('estado'), self.last('estado', 'quarto')), ('Ninguém', 'Ninguém'))
@@ -104,11 +100,9 @@ class ListTest(SilentTest):
         self.play(8)
         self.sala.entities.mesh_on = True
         self.detector.faces = [FakeFace(100, 100)]
-        self.panel.reset_mock()
         self.play(10)
         self.assertEqual(self.last('estado'), 'Ana')
-        rows = [c.args[0] for c in self.panel.call_args_list if c.args[1]]  # as listas com a malha ligada
-        self.assertEqual([r.name for r in rows[-1]], ['Ana'])
+        self.assertEqual([c['name'] for c in self.sala.entities.listed.cards], ['Ana'])
         self.assertTrue(any('ERRO em malha da Sala: OSError' in line for line in self.logged))
         self.assertEqual(loader.call_count, 1)  # carregar é lento: não tenta de novo a cada volta
         self.play(app_module.MESH_RETRY)
@@ -127,36 +121,6 @@ class ReopenTest(SilentTest):
             self.assertLessEqual(camera.call_count, 2)  # sem insistir a cada volta
         self.play(app_module.OPEN_RETRY + 1)
         self.assertEqual(self.last('estado'), 'Ana')
-
-
-class ButtonTest(SilentTest):
-    """Botão que falha: a resposta aparece no painel, e os outros botões da mesma volta funcionam."""
-
-    def test_every_button_answers(self):
-        hub, pub = self.app.hub, self.app.pub
-        for flag, owner, method, topic in (
-            ('enroll_requested', hub, 'enroll', 'cadastro/status'),
-            ('rename_requested', hub, 'rename', 'editar/status'),
-            ('photo_reset_requested', hub, 'swap_photo', 'editar/trocar_foto/status'),
-            ('photo_stop_requested', hub.photo_swap, 'stop', 'editar/trocar_foto/status'),
-            ('photo_cancel_requested', hub, 'cancel_photo_swap', 'editar/trocar_foto/status'),
-            ('guided_requested', hub, 'start_guided', 'editar/juntar/status'),
-            ('guided_cancel_requested', hub, 'cancel_guided', 'editar/juntar/status'),
-            ('guided_stop_requested', hub, 'stop_guided', 'editar/juntar/status'),
-        ):
-            with self.subTest(button=flag), mock.patch.object(owner, method, side_effect=RuntimeError('disco cheio')):
-                self.client.publish.reset_mock()
-                setattr(pub, flag, True)
-                self.play(1)
-                self.assertIn('disco cheio', self.command_status(topic))
-                self.assertFalse(getattr(pub, flag))
-                self.assertTrue(any('RuntimeError: disco cheio' in line for line in self.logged))  # e a pilha no log
-
-    def test_one_button_failing_does_not_hold_the_next(self):
-        self.app.pub.rename_requested = self.app.pub.guided_stop_requested = True
-        with mock.patch.object(self.app.hub, 'rename', side_effect=RuntimeError('x')):
-            self.app.guarded('comandos', self.app.handle_commands)
-        self.assertIn('Nenhum Juntar amostras', self.command_status('editar/juntar/status'))
 
 
 del SilentTest

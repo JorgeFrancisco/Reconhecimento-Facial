@@ -11,7 +11,6 @@ from unittest import mock
 
 import numpy as np
 
-from adapters.homeassistant import mqtt as mqtt_module
 from adapters.homeassistant import storage
 from facerec.config import Settings
 from facerec.enrollment import Candidate
@@ -180,16 +179,6 @@ class ScreenTextTest(HubTest):
         passage = self.outcomes(unit(ana + bia))
         self.assertEqual(dict(passage.outcomes), {UNCERTAIN: 1})
         self.assertIn(' ou ', next(iter(passage.uncertain)))
-
-
-class MessagesTest(unittest.TestCase):
-    def test_long_status_fits_the_sensor(self):
-        pub = object.__new__(mqtt_module.Publisher)
-        pub.base, pub.cli, pub._last_enroll_status = 'x', mock.Mock(), ''
-        pub.enroll_status('a' * 300)
-        pub.edit_status('b' * 300)
-        for call in pub.cli.publish.call_args_list:
-            self.assertLessEqual(len(call.args[1]), mqtt_module.STATE_MAX)
 
 
 class RestoreTest(HubTest):

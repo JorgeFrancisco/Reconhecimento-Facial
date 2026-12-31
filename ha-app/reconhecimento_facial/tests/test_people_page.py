@@ -24,9 +24,6 @@ class PeoplePageTest(AppTest):
     def do(self, action, **request):
         return self.page.command({'action': action, **request})
 
-    def sent(self, topic):
-        return [c.args[1] for c in self.client.publish.call_args_list if c.args[0].endswith(topic)]
-
     def test_the_gallery_and_the_record_of_each_person(self):
         shown = json.loads(json.dumps(self.page.overview()))
         self.assertEqual([(p['name'], p['id']) for p in shown['people']], [('Ana', self.who), ('Visitante', self.visitor.id)])
@@ -49,26 +46,19 @@ class PeoplePageTest(AppTest):
         with self.assertRaises(Refused):
             self.do('rename', id=self.who, name='Ana')
 
-    def test_the_page_never_acts_on_the_id_chosen_in_home_assistant(self):
-        self.app.pub.edit_id = f'Ana ({self.who})'
-        self.assertTrue(self.do('was_person', id=self.visitor.id, person=self.who)['gone'])
-        self.assertIsNotNone(self.gallery.get(self.who))
-        self.assertEqual(self.app.pub.edit_id, f'Ana ({self.who})')
-
     def test_invalid_requests_are_refused(self):
         for request in ([], None, {}, {'action': 'x'}, {'action': 'delete', 'id': 5}, {'action': 'delete', 'id': ''},
                         {'action': 'guided_start', 'id': self.who, 'room': 'nada', 'seconds': 30}):
             with self.subTest(request=request), self.assertRaises(Refused):
                 self.page.command(request)
 
-    def test_guided_enrollment_from_the_page_also_shows_in_home_assistant(self):
+    def test_guided_enrollment_from_the_page(self):
         with mock.patch.object(self.app, '_film') as film:
             self.do('guided_start', id=self.who, room='quarto', seconds=45, record=True)
         film.assert_called_once()
         self.app.tick_commands()
         capture = self.app.hub.guided.capture
-        self.assertEqual((capture.identity.id, self.app.pub.guided_room, self.app.pub.guided_seconds), (self.who, 'Quarto', 45))
-        self.assertEqual(self.sent('/juntar/camera')[-1], 'Quarto')
+        self.assertEqual((capture.identity.id, self.app.tasks.guided_room, self.app.tasks.guided_seconds), (self.who, 'Quarto', 45))
         mine, other = (self.page.person(i)['tasks'][0] for i in (self.who, self.visitor.id))
         self.assertEqual(([b['action'] for b in mine['buttons']], mine['running'], mine['room']), (['guided_stop', 'guided_cancel'], True, 'quarto'))
         self.assertTrue(mine['left'] and mine['status'])

@@ -287,11 +287,11 @@ class BrokerTest(TempDataTest):
         self.assertTrue(wait_for(lambda: (f'{self.BASE}/status', b'online') in broker.received, 10))
         mock.patch.object(threading, 'excepthook', lambda args: None).start()
         with mock.patch.object(storage, 'save_switches', side_effect=RuntimeError('erro inesperado')):
-            broker.send(f'{self.BASE}/foto/set', 'OFF')
+            broker.send(f'{self.BASE}/confirmar/set', 'OFF')
             time.sleep(0.5)
         broker.received.clear()
-        broker.send(f'{self.BASE}/cadastro/nome/set', 'Bia')
-        self.assertTrue(wait_for(lambda: (f'{self.BASE}/cadastro/nome', b'Bia') in broker.received, 5))
+        broker.send(f'{self.BASE}/ligado/set', 'OFF')
+        self.assertTrue(wait_for(lambda: (f'{self.BASE}/ligado/estado', b'OFF') in broker.received, 5))
 
     def test_switch_works_with_a_full_disk(self):
         broker = self.broker()
@@ -300,8 +300,8 @@ class BrokerTest(TempDataTest):
         mock.patch.object(threading, 'excepthook', lambda args: None).start()
         broker.received.clear()
         with mock.patch.object(storage.os, 'replace', side_effect=OSError(28, 'No space left')):
-            broker.send(f'{self.BASE}/foto/set', 'OFF')
-            self.assertTrue(wait_for(lambda: (f'{self.BASE}/foto/estado', b'OFF') in broker.received, 3))
+            broker.send(f'{self.BASE}/confirmar/set', 'OFF')
+            self.assertTrue(wait_for(lambda: (f'{self.BASE}/confirmar/estado', b'OFF') in broker.received, 3))
 
     def test_refused_connection_is_not_logged_as_connected(self):
         self.publisher(self.broker(refuse=True).port)

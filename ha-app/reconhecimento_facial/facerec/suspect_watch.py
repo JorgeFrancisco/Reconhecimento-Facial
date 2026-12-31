@@ -25,7 +25,6 @@ from .log import error_text, log
 CHECK_INTERVAL = 60.0  # s entre conferências, e só se alguma amostra mudou
 MAX_HISTORY = 200  # alertas encerrados que ficam no registro
 MIXED = 1 / 3  # com essa parte do cadastro sob suspeita, não dá para saber qual é a pessoa certa
-ATTRIBUTES_MAX = 15000  # o HA não guarda atributos com mais de 16 KB
 ONLY_WARNING = 'Apenas aviso: ela permanece em uso'
 SUSPENDED = 'suspensa: fora do reconhecimento, guardada e pode ser restaurada'
 LEGEND = 'As suspeitas permanecem em uso; as suspensas ficam guardadas, fora do reconhecimento, e podem ser restauradas'
@@ -222,14 +221,6 @@ class SuspectWatch:
         return {f'{self._who(ids[0])} e {self._who(ids[1])}{": diferentes" if known else ""}': (ids, known)
                 for ids, _, known in self._similar()}
 
-    def pairs_report(self) -> dict:
-        """Os pares parecidos, para o HA. O total conta só os que esperam resposta."""
-        shown = [{'pessoas': [self._who(i, False) for i in ids], 'ids': list(ids), 'confirmado': known,
-                  **({'semelhanca': round(value, 2)} if value is not None else {})}
-                 for ids, value, known in self._similar()]
-        waiting = sum(not p['confirmado'] for p in shown)
-        return self._fit({'pares': shown, 'total': waiting}, shown)
-
     def set_different(self, ids: tuple[str, str], different: bool) -> str:
         """O usuário respondeu se os dois são pessoas diferentes. Devolve a mensagem para ele."""
         first, second = (self._who(i, False) for i in ids)
@@ -316,33 +307,6 @@ class SuspectWatch:
     def count(self) -> int:
         """Quantas amostras estão em algum alerta."""
         return len({(a['id'], s['amostra']) for a in self.alerts.values() for s in a['amostras']})
-
-    def report(self) -> dict:
-        """Os alertas em aberto, os mais novos primeiro, para o HA (cabe no limite de atributos dele)."""
-        shown = []
-        for a in sorted(self.alerts.values(), key=lambda a: -a['desde']):
-            shown.append({**{k: v for k, v in a.items() if v is not None},
-                          'desde': time.strftime('%d/%m/%Y %H:%M', time.localtime(a['desde']))})
-        result = {
-            'alertas': shown, 'total_de_alertas': len(shown), 'amostras_conferidas': self.checked_samples,
-            'conferido_em': time.strftime('%d/%m/%Y %H:%M', time.localtime(self.checked_at)) if self.checked_at else None,
-            'tempo_ms': self.cost_ms, 'observacao': LEGEND,
-        }
-        return self._fit(result, shown)
-
-    @staticmethod
-    def _fit(result: dict, shown: list) -> dict:
-        while shown and len(json.dumps(result).encode()) > ATTRIBUTES_MAX:
-            shown.pop()  # os que não couberam estão no registro e no log
-        return result
-
-    def suspended_report(self) -> dict:
-        """As amostras suspensas, as mais novas primeiro, para o HA."""
-        shown = [{'id': s.identity_id, 'pessoa': s.person, **self._place(s), 'parece': s.resembles,
-                  'parece_id': s.resembles_id, 'evidencias': s.evidence, 'origem': s.origin,
-                  'desde': time.strftime('%d/%m/%Y %H:%M', time.localtime(s.since))}
-                 for s in sorted(self.gallery.quarantine.samples, key=lambda s: -s.since)]
-        return self._fit({'suspensas': shown, 'total': len(shown), 'observacao': LEGEND}, shown)
 
     def text(self) -> str:
         """Os alertas em aberto, por extenso (comando --suspects do computador)."""

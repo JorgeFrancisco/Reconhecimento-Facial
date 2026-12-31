@@ -106,7 +106,7 @@ class HistoryInTheAppTest(AppTest):
         self.assertEqual(passage_lines(passage), ['Rosto ruim em 3 de 4 quadros', 'Juntar amostras de Ana', 'Semelhança: Ana 0,41',
                                                   'Duração: 4 s · Maior rosto: 40 px · Virado · Infravermelho ligado'])
         self.app.history = self.app.panel.history = kept
-        with mock.patch.object(room.engine, 'take_passages', return_value=[passage]), mock.patch.object(room.entities, 'passage'):
+        with mock.patch.object(room.engine, 'take_passages', return_value=[passage]):
             self.app.publish_passages(room)
         shown = json.loads(json.dumps(self.app.panel.past('sala', PASSAGE, '')))
         self.assertEqual(shown['days'][0]['rows'][0]['title'], 'Desconhecido')

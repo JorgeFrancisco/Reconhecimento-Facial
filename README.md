@@ -4,8 +4,8 @@ Reconhecimento facial com [uniface](https://github.com/yakhyo/uniface) para o Ho
 com um único motor usado em dois lugares:
 
 1. **App (add-on) do Home Assistant**: lê uma ou mais câmeras RTSP e informa no HA **quem está em
-   cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e cadastro de
-   pessoas pelo próprio HA.
+   cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e uma
+   página própria para vídeo, cadastro, histórico, câmeras e ajustes.
 2. **Programa do computador** (`app.py`): o mesmo processamento com uma janela, para testar e
    otimizar no notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA. Com as
    opções do App copiadas do HA, ele lê os mesmos streams, no mesmo ritmo e com os mesmos ajustes.
@@ -15,8 +15,8 @@ HeadPose e FaceAttribNet (foto e filtro do aprendizado) e FaceMesh (malha de 478
 
 ## Privacidade
 
-- Nenhum vídeo, captura ou histórico de imagens é gravado. A única exceção vem desligada: no App do HA, o interruptor
-  **Gravar vídeo do Juntar amostras** guarda por 1 hora o vídeo do último Juntar amostras de cada pessoa.
+- Nenhum vídeo, captura ou histórico de imagens é gravado. A única exceção vem desligada: no App do HA, a opção
+  **Gravar vídeo** do Juntar amostras guarda por 1 hora o vídeo do último Juntar amostras de cada pessoa.
 - Só ficam guardados os **embeddings** (vetores numéricos dos rostos) e **uma foto por pessoa**,
   a melhor já vista.
 - A galeria de rostos (`data/`, `*gallery*.json`, `galeria*.json`) **não é versionada** (veja o `.gitignore`).
@@ -51,11 +51,11 @@ facerec/                 núcleo: não sabe nada de HA, MQTT ou janela
   tracking.py            acompanha cada rosto entre quadros
   enrollment.py          pessoa nova, oferta de cadastro e visitantes
   presence.py            quem está no ambiente
-  render.py              painéis de imagem (lista com a malha, galeria)
+  render.py              recorte, cor e malha dos rostos
   gallery/               pessoas, amostras, fotos e gravação segura em disco
   vision/                câmera, movimento/luz e qualidade do rosto
 adapters/
-  homeassistant/         App do HA: MQTT discovery, Supervisor, /share
+  homeassistant/         App do HA: página do App, MQTT discovery, Supervisor, /share
   desktop/               janela do computador e extras de laboratório
 tests/                   testes do núcleo (sem câmera e sem fotos de ninguém)
 ```
@@ -161,54 +161,36 @@ Outras opções (`app.py --help`): `--detect-source` (secundário de uma câmera
 
 ```
 Câmera RTSP ─┬─ principal (3 MP) ─────────────────────► App Reconhecimento Facial ─► MQTT ─► Home Assistant
-             └─ secundário ─► go2rtc (sala_sub) ─┬───►  detecção no secundário,    (Mosquitto)  sensores, câmeras,
-                              só repassa         └───►  reconhecimento no principal              botão de cadastro
-                                                   vídeo do card no HA
+             └─ secundário ─► go2rtc (sala_sub) ─┬───►  detecção no secundário,    (Mosquitto)  sensores e
+                              só repassa         └───►  reconhecimento no principal              interruptores
 ```
 
 - **Dois streams:** o App acha e acompanha os rostos no **secundário** (leve, sempre aberto) e
   reconhece no recorte do rosto no **principal**, que só fica aberto quando há movimento, rosto
   ou alguém no ambiente. Com um stream só, o mesmo vídeo faz tudo.
 - O **go2rtc** só repassa o secundário (sem converter), para a câmera mandar esse stream uma vez
-  só, ao App e ao vídeo do card no HA. Câmera sem RTSP (como as Xiaomi) pode entrar pelo go2rtc.
+  só, mesmo com outro programa lendo o mesmo vídeo. Câmera sem RTSP (como as Xiaomi) pode entrar pelo go2rtc.
 - O secundário de preferência na proporção do principal (16:9, por exemplo 640x360); se vier
   achatado (640x480), o App estica de volta.
-- O App publica tudo por **MQTT discovery**, sem configuração manual no HA.
+- As entidades são criadas por **MQTT discovery**, sem configuração manual no HA.
 - Várias câmeras (uma por ambiente) são analisadas pelo mesmo App, com uma galeria só.
 
 ### Entidades criadas no HA
 
 Cada câmera (opção **Câmeras**: `room`, `source` e, opcional, `article` "a"/"o") vira um
 dispositivo do ambiente, que pode ser posto na área dele. A tabela mostra a Sala; um
-Escritório ganha `sensor.quem_esta_no_escritorio`, `sensor.escritorio_vazio_em` e assim por diante.
-O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para todas as câmeras.
+Escritório ganha `sensor.quem_esta_no_escritorio` e assim por diante. O HA recebe só o que serve às automações: vídeo,
+cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
 
 | Entidade | O que é |
 |---|---|
 | `sensor.quem_esta_na_sala` | Nomes de quem está no ambiente ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o ambiente, e o atributo `erro` traz o motivo |
-| `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem horário, prova de vida e a última confirmação |
-| `sensor.confianca_da_pessoa_confirmada_na_sala` | A menor semelhança dos quadros da confirmação, de 0 a 100 (não é porcentagem de certeza) |
+| `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem a confiança (a menor semelhança, de 0 a 100), o horário, a prova de vida e a última confirmação |
+| `switch.reconhecimento_sala` | Liga e desliga o reconhecimento naquele ambiente; desligado, o vídeo é fechado |
 | `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele ambiente (começa ligado) |
-| `sensor.angulo_do_rosto_sala` | Quem está na imagem agora e o ângulo do rosto (de frente, virado ou de perfil), com o interruptor abaixo ligado |
-| `switch.medir_angulo_do_rosto_sala` | Põe no log e nos atributos das Passagens o ângulo do rosto em graus, para entender por que alguém não foi reconhecido (começa desligado; usa um pouco mais de processador) |
-| `switch.usar_sensor_de_movimento_sala` | Usa o sensor de movimento da câmera para acelerar ou espaçar a busca por rostos (só para câmera com `motion_entity`; começa ligado) |
 | `binary_sensor.regiao_de_exclusao_invalida_sala` | Ligado quando a região de exclusão está há 2 minutos sem ser válida; volta ao normal ao apertar **Revalidar região** na página do App, ou quando o App reconhece o lugar |
-| `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
-| `camera.fotos_quem_esta_na_sala` | Lista de quem está no ambiente: foto (a melhor de cada um), nome e ID; sem imagem com a foto e a malha desligadas |
-| `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |
-| `sensor.rostos_no_video_sala` | Quantos rostos o detector acha agora; o atributo `rostos` traz a caixa de cada um em % da imagem (`[x, y, largura, altura]`), só com o interruptor acima ligado |
-| `switch.malha_facial_sala` | Põe na lista o rosto ao vivo (no lugar da foto) e a malha facial, a semelhança e se está na imagem agora (só calculada quando ligado) |
+| `switch.reconhecimento_facial_geral` | Liga e desliga todas as câmeras |
 | `binary_sensor.pessoa_nova_para_cadastrar` | Liga quando há uma pessoa nova, com foto aceitável, para cadastrar |
-| `camera.rosto_da_pessoa_nova`, `text.nome_para_cadastrar`, `button.cadastrar_pessoa` | Cadastro da pessoa nova |
-| `sensor.cadastro_de_rosto` | Situação do cadastro |
-| `sensor.reconhecimento_facial_pessoas_cadastradas` | Quantos IDs há na galeria; o atributo `cadastrados` traz nome, ID, amostras, foto e data de cada um |
-| `camera.reconhecimento_facial_galeria_de_cadastrados` | Grade com a foto, o nome e o ID de cada cadastrado |
-| `select.reconhecimento_facial_id_para_editar`, `text.reconhecimento_facial_novo_nome_do_id`, `button.reconhecimento_facial_renomear_id` | Troca o nome de um ID pelo HA (o ID continua o mesmo) |
-| `button.reconhecimento_facial_apagar_id`, `text.reconhecimento_facial_nome_para_apagar` | Apaga o ID escolhido, sem reiniciar o App (quem tem nome só sai com ele digitado) |
-| `select.reconhecimento_facial_pessoa_certa`, `button.reconhecimento_facial_e_esta_pessoa` | O visitante escolhido era essa pessoa: apaga o visitante, sem passar nada para ela |
-| `sensor.reconhecimento_facial_apagar_id_resultado` | Resultado dos dois botões acima |
-| `sensor.reconhecimento_facial_edicao_de_nomes` | Resultado da última troca de nome |
-| `sensor.reconhecimento_facial_juntar_amostras_resultado` | Andamento e resultado do *Juntar amostras do ID* (cadastro guiado) |
 
 ### Como funciona
 
@@ -232,13 +214,13 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 - **Cadastro fraco:** quem tem menos de 3 amostras (cadastro feito por outra câmera, por
   exemplo) pode ser completado pela câmera: quem se parece com essa pessoa junta amostras como
   pessoa nova, e digitando o nome dela as amostras vão para o ID que já existe. Ou, a pedido,
-  o botão *Juntar amostras do ID* guarda por 30 s os rostos bons de quem está sozinho na frente
+  o botão *Juntar amostras* guarda por 30 s os rostos bons de quem está sozinho na frente
   da câmera no ID escolhido (cadastro guiado).
-- **Passagens:** cada rosto que sai de vista vira uma linha no sensor *Passagens* (e no log)
+- **Passagens:** cada rosto que sai de vista vira uma linha no histórico da página (e no log)
   com quem era ou por que não foi reconhecido, a semelhança com cada pessoa e o que houve com
   o aprendizado. Só texto, nenhuma imagem.
-- **Luz:** o sensor *Luz na Sala* (um por ambiente) diz se a câmera vê luminosidade normal, baixa luminosidade ou
-  infravermelho, e o histórico do HA guarda a hora de cada troca.
+- **Luz:** a página diz se a câmera vê luminosidade normal, luminosidade baixa ou infravermelho, e o histórico guarda a hora de
+  cada troca.
 - **Melhor foto:** nota de 0 a 1000 que multiplica tamanho, nitidez, luz, contraste e estar
   de frente, ajustada pela pose da cabeça, pela qualidade do rosto (eDifFIQA) e por olhos
   abertos; não troca fotos logo depois de a luz mudar.

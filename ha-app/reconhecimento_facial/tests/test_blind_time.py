@@ -22,12 +22,6 @@ class BlindTest(failure.AnalysisFailureTest):
         found += self.published('estado')
         return [s for i, s in enumerate(found) if i == 0 or s != found[i - 1]]
 
-    def list_text(self) -> str:
-        """O que a última lista da Sala mostra sem nenhuma linha."""
-        rows, _mesh, empty, _photo = [c.args for c in self.panel.call_args_list if 'Quarto' not in c.args[2]][-1]
-        self.assertEqual(rows, [])
-        return empty
-
     def freeze(self, camera):
         """Conectada, mas sempre com a mesma imagem."""
         read, last = camera.read, camera.read()
@@ -74,7 +68,7 @@ class OneStreamTest(BlindTest):
         self.play(30)
         self.assertEqual(self.states(), ['Ana', 'Sem câmera'])
         self.assertFalse(self.last('atributos')['camera_conectada'])
-        self.assertEqual(self.last('contagem'), '—')
+        self.assertEqual(self.sala.entities.countdown, '—')
         back()
         self.play(2)
         self.assertEqual(self.states(), ['Ana', 'Sem câmera', 'Ana'])
@@ -92,23 +86,13 @@ class OneStreamTest(BlindTest):
         self.out_of_sight(3, timeout=20.0)
         thaw = self.freeze(self.sala.video)
         self.play(0.5)
-        before = self.last('contagem')
-        self.client.publish.reset_mock()
+        before = self.sala.entities.countdown
         self.play(13)
-        self.assertEqual(self.published('contagem'), [])
+        self.assertEqual(self.sala.entities.countdown, before)
         thaw()
         self.play(3)
-        self.assertIn(self.last('contagem'), ('00:13', '00:14', '00:15'))
+        self.assertIn(self.sala.entities.countdown, ('00:13', '00:14', '00:15'))
         self.assertIn(before, ('00:16', '00:17'))
-
-    def test_list_does_not_say_the_room_is_empty(self):
-        self.out_of_sight(1)
-        back = self.drop(self.sala.video)
-        self.play(10)
-        self.assertEqual(self.list_text(), 'Sem câmera')
-        back()
-        self.play(10)
-        self.assertNotEqual(self.list_text(), 'Sem câmera')
 
     def test_drop_with_two_people_does_not_lose_one_at_a_time(self):
         self.sala.engine.presence.mark('Bia', self.system)

@@ -6,7 +6,18 @@ cria no Home Assistant, para cada ambiente, o sensor **Quem está na Sala**
 "Desconhecido", "Alguém não identificado" (viu um rosto, mas não foi possível saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
-**Nenhum vídeo nem captura é gravado**, a não ser que você ligue **Gravar vídeo do Juntar amostras** (vem desligado; veja
+Cada ambiente tem os próprios sensores, com o nome dele: uma câmera no Escritório cria **Quem está no Escritório**
+(`sensor.quem_esta_no_escritorio`). Neste texto, a Sala é só o exemplo.
+
+## O que vai para o Home Assistant
+
+O HA recebe só o que serve às automações. Vídeo, cadastro, galeria, histórico, câmeras e ajustes ficam na **Página do App**.
+
+- Em cada ambiente: **Quem está**, **Pessoa confirmada**, **Região de exclusão inválida** e os interruptores **Reconhecimento** e
+  **Confirmar pessoas**.
+- Em comum: o interruptor **Reconhecimento facial (todas as câmeras)** e o aviso **Pessoa nova para cadastrar**.
+
+**Nenhum vídeo nem captura é gravado**, a não ser que você marque **Gravar vídeo** no Juntar amostras (vem desmarcado; veja
 **Vídeo do Juntar amostras**). Ficam salvos, dentro do App, só a galeria de
 embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto por ID**
 (a melhor até agora, em `/data/photos`).
@@ -27,7 +38,7 @@ ser reconhecida como a pessoa, e o sensor **Quem está** mostra o nome dela norm
 
 O sensor **Pessoa confirmada na Sala** é mais rigoroso: exige rosto de frente em vários quadros seguidos,
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
-maior e luminosidade baixa não foram testados. O sensor **Confiança da pessoa confirmada na Sala** traz a menor
+maior e luminosidade baixa não foram testados. O atributo `confianca` traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
 O interruptor **Confirmar pessoas da Sala** desliga isso só naquele ambiente, na hora.
 
@@ -54,11 +65,11 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
   `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
 - `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
   com `subtype=1`; de preferência 640x360, na proporção do principal: um secundário achatado em
-  640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo do
-  painel, use um stream do go2rtc que só o repassa (`rtsp://172.30.32.1:8554/<nome>`). Com ele, o App acha e acompanha os rostos no secundário, que é leve e
+  640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo da
+  página, use um stream do go2rtc que só o repassa (`rtsp://172.30.32.1:8554/<nome>`). Com ele, o App acha e acompanha os rostos no secundário, que é leve e
   chega sem atraso, e usa o `source` (principal) só para reconhecer: leva a caixa do rosto para o
   principal, acha o rosto de novo só num recorte em volta dela e reconhece com o detalhe dos 3 MP.
-  O quadrado do painel sai do secundário e anda junto com o vídeo. Se o principal ficar para trás
+  O quadrado da página sai do secundário e anda junto com o vídeo. Se o principal ficar para trás
   (rede da câmera), o rosto espera a próxima imagem em sincronia para ser reconhecido; o log de
   minuto mostra `sem_sincronia=` e `recorte_sem_rosto=`. Se o recorte do principal
   passa 30 s sem achar o rosto que o secundário vê com folga, o App reabre o principal (fica no log).
@@ -81,23 +92,15 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - O nome do ambiente vira o identificador das entidades no HA: sem acentos, em minúsculas e com
   `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um ambiente
   cujo identificador coincidiria com o de outro (o mesmo nome escrito de outro jeito, ou
-  "Sala Luz" junto com "Sala", que já tem a entidade "Luz na Sala") ou que não tem letras ou
+  "Sala Confirmada" junto com "Sala", que já tem a entidade "Pessoa confirmada na Sala") ou que não tem letras ou
   números latinos é **ignorado**, com o motivo no log do App; os demais funcionam normalmente.
-- Cada ambiente vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"), com
-  **Quem está no Escritório**, **Escritório vazio em**, **Passagens no Escritório**, **Luz no
-  Escritório** e a lista de quem está lá (foto, nome, ID e, com o interruptor ligado, a malha
-  facial). Em Configurações > Dispositivos, ponha cada um na área do ambiente.
-- Dois interruptores por ambiente mudam a lista: **Malha facial** (rosto ao vivo e malha de quem
-  está na imagem) e **Foto do cadastro** (desligado, com a malha ligada, a primeira coluna mostra
-  só o rosto ao vivo). Um não muda o outro, e a escolha da foto fica salva entre reinícios. Com os
-  dois desligados, o App não envia a imagem da lista (ela mostra "Foto e malha desligadas"): os
-  nomes estão no sensor **Quem está**, que muda na hora.
-- **Marcar rostos no vídeo** (desligado ao iniciar o App): o sensor **Rostos no vídeo** passa a
-  trazer a caixa de cada rosto que o detector acha, em % da imagem (atributo `rostos`, com
-  `[x, y, largura, altura]`), e um cartão do painel desenha os quadrados por cima do vídeo da
-  câmera. O App não gera nem envia vídeo, só essas caixas, e só quando elas mudam.
+- Cada ambiente vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"). Em Configurações > Dispositivos, ponha cada
+  um na área do ambiente.
+- Na página do App, dois botões por câmera mudam a lista de quem está no ambiente: **Malha facial na lista** (rosto ao vivo e malha
+  de quem está na imagem) e **Foto do cadastro na lista**. Um não muda o outro, e a escolha da foto fica salva entre reinícios.
+- **Marcar rostos no vídeo** (desligado ao iniciar o App) desenha na página um quadrado sobre cada rosto que o detector acha.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
-  e a pessoa nova pode ser cadastrada de qualquer ambiente, pelos mesmos campo e botão.
+  e a pessoa nova pode ser cadastrada de qualquer ambiente, na aba **Pessoas**.
 - Cada câmera a mais pesa na CPU: com alguém em dois ambientes ao mesmo tempo, cada um é
   analisado menos vezes por segundo.
 
@@ -111,7 +114,7 @@ automação não confundir isso com ambiente vazio:
   O tempo sem imagem não conta como ausência: quando ela volta, quem estava no ambiente reaparece e só
   sai depois do tempo de presença que faltava, se não for visto.
 - **Erro na análise**: o vídeo chega, mas a análise falha há 3 s ou mais. O atributo `erro` diz o
-  motivo, a contagem e a luz do ambiente mostram o mesmo texto e a lista fica vazia, com o aviso. Os
+  motivo, e a página do App mostra o mesmo aviso. Os
   outros ambientes seguem normais, e o log do App tem o erro completo.
 
 Uma falha isolada não muda nada. Quando a análise volta, o estado normal volta automaticamente: o tempo
@@ -123,9 +126,8 @@ seja um nome".
 
 O sensor **Quem está na Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
 Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
-aparece como "Alguém não identificado", se não houver ninguém com nome no ambiente. Para contar a história toda, cada ambiente tem o sensor **Passagens na
-Sala** (`sensor.passagens_na_sala`): toda vez que um rosto sai de vista, ele recebe uma linha
-como
+aparece como "Alguém não identificado", se não houver ninguém com nome no ambiente. Para contar a história toda, toda vez que um rosto sai de vista, a aba
+**Histórico** da página do App e o log recebem uma linha como
 
 - `13:00:50 Ana (semelhança: Ana 0.71, Fulana 0.03)`
 - `13:38:31 Desconhecido: parecido com Fulana, sem semelhança suficiente para dar o nome (semelhança: Fulana 0.44, Ana 0.02)`
@@ -134,12 +136,7 @@ como
 - `18:02:20 [Sala] Rosto ignorado (foto ou tela, sem sair do lugar, ...)`: uma foto num porta-retratos ou numa tela, que
   não conta como pessoa. Leva alguns segundos; um rosto já reconhecido pelo nome não entra nesta regra
 
-Os atributos trazem os detalhes: início, fim, duração, posição na imagem (`posicao`: um rosto sempre `parado` no mesmo
-x e y é uma tela, um quadro ou um objeto), semelhança com cada pessoa,
-quantos quadros (e quantos bons), maior tamanho do rosto em px, como cada quadro foi
-classificado, o que houve com o aprendizado e a melhor nota de foto de quem não foi
-reconhecido. O histórico e o diário de bordo do HA guardam cada passagem, e o log do App
-também. Só texto e números: nenhuma imagem.
+Cada passagem traz também o motivo, a duração, o maior tamanho do rosto em px, o ângulo e a luz. Só texto e números: nenhuma imagem.
 
 ## Página do App
 
@@ -148,11 +145,11 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 - **Agora:** quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
-  ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra. São os mesmos comandos do painel do Home Assistant.
+  ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra.
 - **Histórico:** quem esteve em cada ambiente, as passagens e as mudanças de luz dos últimos 30 dias, só com texto e números.
 - **Ajustes:** os limites do reconhecimento, do aprendizado, do ritmo e do processamento, com o valor padrão de cada um.
-- **Câmeras:** acrescentar, testar, editar e remover câmeras, o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
-  lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
+- **Câmeras:** acrescentar, testar, editar e remover câmeras, o interruptor geral, os botões de cada câmera e a região de exclusão. **Reconhecer rostos**, **Confirmar pessoas** e o geral
+  também são interruptores do Home Assistant: mudar em um lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
 
 ## Região de exclusão
 
@@ -172,7 +169,7 @@ chegar ao lugar certo.
 - **Revalidar região:** com a região inválida, a página mostra os quadradinhos salvos e um aviso em vermelho. Se eles estiverem sobre o
   lugar certo, aperte **Revalidar região**: o App passa a usar a imagem atual como referência. Se não estiverem, marque uma nova região.
 - O sensor **Região de exclusão inválida** de cada ambiente (`binary_sensor.regiao_de_exclusao_invalida_...`) liga depois de 2 minutos
-  seguidos nessa situação e serve para mostrar um aviso no painel.
+  seguidos nessa situação e serve para uma automação avisar no celular, por exemplo.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
   servem para perceber o giro.
 - O log diz quando a região passa a ser válida e quando deixa de ser, e o resumo de cada minuto mostra quantos rostos ela ignorou
@@ -184,8 +181,8 @@ chegar ao lugar certo.
 Quando entra alguém que o App não conhece, ele começa a juntar amostras do rosto
 (só em memória) e o ambiente mostra "Desconhecido". Com 8 amostras do mesmo rosto
 acompanhado (não precisam ser seguidas: quadro ruim não conta, mas também não zera), ele liga
-o sensor **Pessoa nova para cadastrar** e no HA aparecem o rosto dela, o campo **Nome para
-cadastrar** e o botão **Cadastrar pessoa**.
+o sensor **Pessoa nova para cadastrar**, e na aba **Pessoas** da página do App aparecem o rosto dela, o campo do nome e o
+botão de cadastrar.
 
 Quem passa sem parar também conta: imagens boas de passagens diferentes da mesma pessoa, no mesmo ambiente e em até
 5 minutos, são somadas. Só somam rostos bem parecidos entre si e que não lembrem ninguém já cadastrado.
@@ -194,10 +191,10 @@ Quem passa sem parar também conta: imagens boas de passagens diferentes da mesm
   com a melhor foto que houver e o aviso `foto ruim: confira quem é antes de cadastrar`. Se
   ela se parecer com alguém cadastrado, o status começa com `ATENÇÃO, parece Fulana`. A foto
   é substituída automaticamente quando aparecer uma aceitável.
-- **Nome sugerido**: se a pessoa nova se parece com alguém cadastrado, o campo **Nome para
-  cadastrar** já vem com o nome dele (só com o campo vazio); se não for, troque antes de
+- **Nome sugerido**: se a pessoa nova se parece com alguém cadastrado, o campo do nome
+  já vem com o nome dele (só com o campo vazio); se não for, troque antes de
   cadastrar. Quando a oferta encerra, a sugestão sai do campo.
-- **Cadastro recusado**: o motivo fica 1 minuto no status **Cadastro de rosto** e vai para o
+- **Cadastro recusado**: o motivo fica 1 minuto na aba **Pessoas** e vai para o
   log (`Cadastro de Fulana recusado: ...`); a oferta continua aberta.
 - **Só amostras com qualidade entram no cadastro**: a mesma qualidade mínima do aprendizado
   (opção **Qualidade mínima para aprender**, 0,35). Rosto pequeno ou escuro gera amostra com
@@ -212,18 +209,18 @@ reconhecer a pessoa nesta câmera: ela aparece como "parecido com Fulana" ou "pe
 Nesse caso o App junta amostras dela como pessoa nova, a oferta aparece e o status diz com
 quem ela se parece:
 `Parece Fulana (0.45): se for, digite "Fulana" para completar o cadastro`. Digitando o nome
-e apertando **Cadastrar pessoa**, as amostras vão para o ID que já existe. Um cadastro que
+e cadastrando, as amostras vão para o ID que já existe. Um cadastro que
 já é completo só recebe amostras da pessoa nova com foto aceitável, para dar para conferir
 que é a mesma pessoa.
 
 ### Cadastro guiado (juntar amostras de um ID)
 
 Quando a pessoa só passa de lado e a oferta não chega a aparecer, dá para juntar amostras
-dela a pedido: escolha o ID em **ID para editar** e aperte **Juntar amostras do ID**. Por 30
-segundos o App guarda nesse ID os rostos bons (nítidos, de frente ou virados até uns 60 graus) que
+dela a pedido: na aba **Pessoas**, abra a ficha dela, escolha a câmera e o tempo e aperte **Juntar amostras**. Durante
+esse tempo (padrão de 30 segundos), o App guarda nesse ID os rostos bons (nítidos, de frente ou virados até uns 60 graus) que
 aparecerem; peça para a pessoa ficar **sozinha** na frente da câmera, começar olhando para ela e depois
 virar o rosto devagar para os dois lados. O andamento e o resultado
-aparecem em **Juntar amostras - resultado** (separado do resultado do Renomear).
+aparecem na própria ficha.
 
 Para não guardar o rosto de outra pessoa: só valem quadros com um rosto na imagem (um objeto parado
 confundido com rosto deixa de contar depois de uns 4 segundos), o
@@ -240,19 +237,16 @@ bons. No fim aparecem os rostos descartados antes disso: ruins, com mais de uma 
 
 #### Vídeo do Juntar amostras
 
-Com o interruptor **Gravar vídeo do Juntar amostras** ligado (vem desligado), o botão **Juntar amostras do ID** também grava o
+Com **Gravar vídeo** marcado na ficha da pessoa (vem desmarcado), o botão **Juntar amostras** também grava o
 stream principal da câmera escolhida, na qualidade original e sem áudio, enquanto o Juntar amostras estiver ativo: se ele
 terminar antes do tempo, o vídeo termina junto. Serve para
 conferir o que a câmera viu quando as amostras saem ruins.
 
 - O vídeo fica em **Mídia > reconhecimento_facial**, com o ID no nome (`FACE-XXXXXXXX.mp4`): só o último de cada pessoa.
 - É apagado 1 hora depois de terminar. Com o App parado ninguém apaga: o vencido sai quando ele abrir de novo.
-- **Apagar vídeo do Juntar amostras** apaga na hora o vídeo do **ID para editar**, também se ele ainda estiver sendo gravado. As
-  amostras ficam, e o resultado aparece por alguns segundos no sensor do vídeo.
-- **Parar e guardar** encerra o vídeo ali; **Cancelar e descartar** e **Apagar ID** o apagam na hora. Desligar o interruptor
-  para a gravação em andamento e não apaga os vídeos prontos antes da hora.
+- **Apagar vídeo** apaga na hora o vídeo da pessoa. As amostras ficam.
+- **Parar e guardar** encerra o vídeo ali; **Cancelar e descartar** e apagar a pessoa o apagam na hora.
 - Quem entra no HA consegue ver a pasta de mídia, e um backup do HA com essa pasta, feito nessa hora, leva o vídeo junto.
-- O sensor **Vídeo do Juntar amostras** mostra se está gravando e até quando cada vídeo fica guardado.
 
 Se alguém já cadastrado aparece no mesmo ambiente e a "pessoa nova" se parece com ele, era
 essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
@@ -298,14 +292,13 @@ evidências fortes ao mesmo tempo. O App não suspende, só avisa, quando:
 Na entrada, as amostras são comparadas com as que o cadastro já tinha. Se a maioria é de outra pessoa, todas as que
 chegaram ficam suspensas e o resultado diz isso.
 
-Para devolver, escolha em **Amostra suspensa para restaurar** (uma, ou todas de uma pessoa) e aperte **Restaurar
-amostra suspensa**. Ela volta ao lugar que tinha e não é mais suspensa. No computador: `--suspects` lista e
+Para devolver, abra a aba **Pessoas** e restaure uma, ou todas de uma pessoa, na lista de amostras suspensas. Ela volta ao lugar que tinha e não é mais suspensa. No computador: `--suspects` lista e
 `--restore CÓDIGO` devolve. A opção **Suspender amostras de outra pessoa** desliga a suspensão e mantém os avisos.
 
-**Parentes parecidos.** O sensor **Pares parecidos** conta os pares de cadastros em que essa última trava vale. Se os dois
-são pessoas diferentes, escolha o par em **Par parecido** e aperte **São pessoas diferentes**. Só a trava desse par sai:
+**Parentes parecidos.** A aba **Pessoas** mostra os pares de cadastros em que essa última trava vale. Se os dois
+são pessoas diferentes, aperte **São pessoas diferentes** no par. Só a trava desse par sai:
 as outras exigências continuam. Não confirme se for a mesma pessoa com dois nomes, porque amostras certas poderiam ser
-suspensas. **Desfazer pessoas diferentes** volta atrás, mas não restaura o que já foi suspenso. A confirmação vale para os
+suspensas. **Desfazer confirmação** volta atrás, mas não restaura o que já foi suspenso. A confirmação vale para os
 IDs, então continua se você trocar o nome. Sem nenhum par parecido, a lista fica vazia e não há nada a confirmar. No
 computador: `--different ID ID` e `--undo-different ID ID`.
 
@@ -321,10 +314,9 @@ suspensas continuam fora do cadastro e guardadas nesse arquivo.
 ### De onde veio cada amostra
 
 Desde a 1.3.33, cada amostra nova guarda, dentro da galeria, a câmera, a data, como entrou (cadastro, visitante, Juntar
-amostras ou aprendizado), o tamanho do rosto, o ângulo, o brilho e a qualidade. Nenhuma imagem é guardada. O sensor
-**Pessoas cadastradas** mostra quantas vieram de cada ambiente (`amostras_por_ambiente`) e quantas há em cada conjunto de ângulo,
-em cada luz (`amostras_por_angulo`); as mais antigas aparecem como "origem desconhecida" e "sem ângulo". O sensor **Amostras do ID escolhido** traz os dados de cada amostra da pessoa escolhida em **ID
-para editar** (as 85 mais novas) e quantas há em cada ângulo (`por_angulo`). O ângulo e a qualidade decidem que amostra
+amostras ou aprendizado), o tamanho do rosto, o ângulo, o brilho e a qualidade. Nenhuma imagem é guardada. A ficha
+de cada pessoa, na aba **Pessoas**, mostra quantas vieram de cada ambiente, quantas há em cada ângulo e em cada luz, e os dados de
+cada amostra; as mais antigas aparecem sem origem registrada. O ângulo e a qualidade decidem que amostra
 sai quando um conjunto enche.
 
 Na primeira abertura, a galeria é convertida para o formato novo, com as mesmas amostras, e a antiga fica 30 dias em
@@ -333,28 +325,18 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
 
 ## Gerenciar os cadastrados
 
-- O sensor **Pessoas cadastradas** e a câmera **Galeria de cadastrados** mostram todos os
-  IDs, com nome, foto, amostras e data do cadastro. O sensor mostra também o último
-  reconhecimento de cada pessoa (data, hora e ambiente).
-- Para trocar o nome de um ID: escolha em **ID para editar**, digite em **Novo nome do ID**
-  e aperte **Renomear ID**. O resultado aparece em **Edição de nomes**. Não dá para usar o
-  nome de outro ID.
-- Para trocar uma foto ruim (ex.: mão na frente do rosto): escolha o ID em **ID para editar**
-  e a câmera em **Câmera do Trocar foto** (só ela troca a foto) e aperte **Trocar foto do ID**.
-  Durante o **Tempo do Trocar foto** (padrão 120 s, de 10 a
-  600; contagem em **Tempo restante do Trocar foto**), a primeira foto aceitável da pessoa
-  (de frente, nítida e com luz) troca a atual, e uma melhor ainda a troca até o fim do tempo.
-  Sem nenhuma aceitável no tempo, fica a foto anterior. **Parar Trocar foto** encerra antes do
-  tempo (fica a foto nova, se veio alguma aceitável; senão a anterior). **Cancelar e voltar
-  foto** encerra e volta a foto de antes da troca, mesmo se veio uma nova. O andamento e o resultado aparecem em
-  **Trocar foto - resultado**. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota,
-  mas o App nem sempre percebe a mão.
-- Para apagar um ID: escolha em **ID para editar** e aperte **Apagar ID**. Quem tem nome só é apagado com esse nome
-  digitado em **Nome para confirmar**. Saem as amostras, a foto e a cópia de segurança; esta ação não pode ser desfeita. O resultado aparece em
-  **Apagar ID - resultado**.
-- Se um visitante era alguém já cadastrado, escolha o visitante em **ID para editar**, a pessoa em **Pessoa certa** e aperte
-  **É esta pessoa**: o visitante é apagado, sem passar amostras nem foto para ela. Quem era fica anotado no log.
-- Os botões não pedem outra confirmação: no painel, vale pôr uma (`confirmation`) neles.
+Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abrir a ficha:
+
+- **Renomear:** não dá para usar o nome de outra pessoa.
+- **Trocar foto** (ex.: mão na frente do rosto): escolha a câmera (só ela troca a foto) e o tempo (padrão de 120 s, de 10 a 600).
+  Nesse tempo, a primeira foto aceitável da pessoa (de frente, nítida e com luz) troca a atual, e uma melhor ainda a troca até o
+  fim. Sem nenhuma aceitável, fica a foto anterior. **Parar** encerra antes do tempo. **Cancelar e voltar foto** volta a foto de
+  antes, mesmo se veio uma nova. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota, mas o App nem sempre percebe
+  a mão.
+- **Apagar:** quem tem nome só é apagado com esse nome digitado. Saem as amostras, a foto e a cópia de segurança; esta ação não
+  pode ser desfeita.
+- **É esta pessoa:** se um visitante era alguém já cadastrado, abra a ficha do visitante e escolha a pessoa. O visitante é apagado,
+  sem passar amostras nem foto para ela. Quem era fica anotado no log.
 - Também dá para apagar pela opção **Apagar IDs** (um por linha), reiniciando o App.
 
 ## Aprendizado
@@ -429,10 +411,10 @@ melhor. Nos outros casos, a nova é recusada. Assim as antigas saem aos poucos, 
 Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
 luminosidade baixa: as amostras vão para a gaveta de luminosidade baixa e não apagam as de luminosidade normal.
 
-O sensor **Luz na Sala** (um por ambiente) mostra a luz que a câmera vê: **Luminosidade normal**, **Luminosidade
-baixa** (imagem colorida, mas escura) ou **Infravermelho ligado** (imagem sem cor). Ele só muda depois de
+A aba **Agora** mostra a luz que cada câmera vê: **Luminosidade normal**, **Luminosidade
+baixa** (imagem colorida, mas escura) ou **Infravermelho ligado** (imagem sem cor). Ela só muda depois de
 10 s com a mesma luz, então tentativas rápidas da câmera de sair do infravermelho não aparecem; o
-histórico do HA guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
+aba **Histórico** guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
 
 ### Recuperar amostras de um backup
 

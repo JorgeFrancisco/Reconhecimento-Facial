@@ -4,7 +4,7 @@ configuration:
     description: 'Used only the first time the app starts. After that, change it on the app page. One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.living_room_motion_alarm), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the dashboard box stays in step with the video) and source is used only to recognize, on the face crop.'
   names:
     name: Rename IDs (optional)
-    description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed from HA. The easiest way is the "Renomear ID" button in the Gerenciamento tab.
+    description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed on the app page. The easiest way is the Pessoas tab of the app page.
   threshold:
     name: Recognition threshold
     description: 'Used only the first time the app starts. After that, change it on the app page. Minimum similarity (0.2 to 0.9) to consider it the same person. Higher = stricter.'
@@ -46,7 +46,7 @@ configuration:
     description: 'Used only the first time the app starts. After that, change it on the app page. Only for cameras with motion_entity. With nobody in the room and the camera''s motion sensor off (and nothing changing in the image), looks for faces once every this many seconds, saving CPU. The sensor turning on brings the search back at once.'
   confirm_people:
     name: Confirmed person
-    description: 'Used only the first time the app starts. After that, change it on the app page. Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. Enables the Confirmed person sensor in each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.'
   suspend_samples:
     name: Suspend samples of someone else
     description: 'Used only the first time the app starts. After that, change it on the app page. When on, a sample that strong evidence shows belongs to another enrolled person stops being used for recognition and learning. It is not deleted and can be restored. When off, the App only warns.'

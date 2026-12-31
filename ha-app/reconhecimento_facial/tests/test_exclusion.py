@@ -424,12 +424,12 @@ class PanelTest(base.AppTest):
         self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
         self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'},
                                            {'text': 'Visto agora', 'icon': 'eye'}])
-        self.room.entities.countdown('00:12')
+        self.room.entities.countdown = '00:12'
         self.room.entities.confirmed('Ana', [{'nome': 'Ana', 'confianca': 90}], None)
         self.assertEqual(self.panel.status()['rooms'][0]['details'][2:],
                          [{'text': 'Fora de vista, sai em 00:12', 'icon': 'eye'}, {'text': 'Confirmado: Ana', 'icon': 'check'}])
         self.room.entities.angle_on = True
-        self.room.entities._last_angle = 'de frente'
+        self.room.entities.angle_now = 'de frente'
         self.assertEqual(self.panel.status()['rooms'][0]['details'][-1], {'text': 'Ângulo: de frente', 'icon': 'person'})
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
@@ -567,7 +567,9 @@ class PanelTest(base.AppTest):
 
         code, answer = press(room='sala', command='angulo', on=True)
         self.assertEqual((code, answer['warning'], entities.angle_on, self.app.rooms[1].entities.angle_on), (200, '', True, False))
-        self.client.publish.assert_any_call(f'{entities.base}/angulo/estado', 'ON', retain=True)
+        self.client.publish.assert_not_called()  # este é só da página
+        press(room='sala', command='confirmar', on=False)
+        self.client.publish.assert_any_call(f'{entities.base}/confirmar/estado', 'OFF', retain=True)
         self.assertEqual(storage.load_switches()[1]['angle_on'], {'sala'})
         self.assertFalse(press(room=None, on=False)[1]['general']['on'])
         self.client.publish.assert_any_call(f'{self.app.pub.base}/geral/estado', 'OFF', retain=True)

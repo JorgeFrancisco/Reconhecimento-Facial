@@ -33,7 +33,6 @@ class AnalysisFailureTest(base.AppTest):
         for room in self.app.rooms:
             room.engine.presence.timeout = 5.0  # o menor que as opções aceitam
         mock.patch.dict(log_module._reported, clear=True).start()  # erros já escritos valem para todos os testes
-        self.panel = mock.patch.object(app_module, 'room_panel', wraps=app_module.room_panel).start()
         self.detector.faces = [FakeFace(100, 100)]
         self.play(2)
         self.assertEqual(self.last('estado'), 'Ana')  # controle: antes da falha, tudo normal
@@ -99,13 +98,12 @@ class AnalysisFailureTest(base.AppTest):
     def test_the_other_entities_agree_with_the_error(self):
         self.sala.entities.marks_on = True
         self.play(2)
-        self.assertEqual(self.last('rostos')[:15], '{"quantidade": ')
+        entities = self.sala.entities
+        self.assertTrue(entities.boxes)
         self.break_analysis(self.sala)
         self.play(6)
-        self.assertEqual((self.last('contagem'), self.last('luz')), (ERROR, ERROR))
-        self.assertEqual(json.loads(self.last('rostos')), {'quantidade': 0, 'rostos': []})
-        rows, _mesh, empty, _photo = next(c.args for c in reversed(self.panel.call_args_list) if 'Quarto' not in c.args[2])
-        self.assertEqual((rows, empty), ([], ERROR))
+        self.assertEqual((entities.countdown, entities.light), (ERROR, ERROR))
+        self.assertEqual((entities.boxes, entities.listed.cards), ([], []))
 
     def test_message_that_changes_is_published_only_once(self):
         with mock.patch.object(self.sala.engine, 'process', side_effect=[RuntimeError(f'quadro {i}') for i in range(100)]):
@@ -131,8 +129,8 @@ class AnalysisFailureTest(base.AppTest):
         self.play(2)
         self.assertEqual(self.published('estado'), [ERROR, 'Ana'])
         self.assertIsNone(self.last('atributos').get('erro'))
-        self.assertNotEqual((self.last('contagem'), self.last('luz')), (ERROR, ERROR))
-        self.assertEqual(self.last('luz'), 'Luminosidade normal')
+        self.assertNotEqual((self.sala.entities.countdown, self.sala.entities.light), (ERROR, ERROR))
+        self.assertEqual(self.sala.entities.light, 'Luminosidade normal')
 
     def test_time_without_analysis_does_not_count_as_absence(self):
         failing = self.break_analysis(self.sala)
@@ -159,14 +157,14 @@ class AnalysisFailureTest(base.AppTest):
         self.play(5)
         self.sala.entities.enabled = False
         self.play(1)
-        self.assertEqual((self.last('estado'), self.last('luz')), ('Desligado', 'Desligado'))
+        self.assertEqual((self.last('estado'), self.sala.entities.light), ('Desligado', 'Desligado'))
         self.assertIsNone(self.last('atributos').get('erro'))
         failing.stop()
         self.sala.entities.enabled = True
         self.client.publish.reset_mock()
         self.play(3)
         self.assertEqual(self.last('estado'), 'Ana')
-        self.assertNotIn(ERROR, self.published('estado') + self.published('contagem') + self.published('luz'))
+        self.assertNotIn(ERROR, self.published('estado'))
 
     def test_failure_that_goes_on_after_switching_on_again(self):
         self.break_analysis(self.sala)
@@ -187,7 +185,7 @@ class AnalysisFailureTest(base.AppTest):
         self.sala.video.read = lambda: (None, 0)
         self.play(6)
         self.assertEqual(self.last('estado'), 'Sem câmera')
-        self.assertEqual((self.last('contagem'), self.last('luz')), ('—', 'Luminosidade normal'))  # o motivo agora é a câmera
+        self.assertEqual((self.sala.entities.countdown, self.sala.entities.light), ('—', 'Luminosidade normal'))  # o motivo agora é a câmera
         self.assertIsNone(self.last('atributos').get('erro'))
 
     def test_failures_far_apart_are_not_a_lasting_one(self):

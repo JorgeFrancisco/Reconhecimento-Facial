@@ -1,14 +1,8 @@
 """App do Home Assistant: liga a câmera, o motor de reconhecimento e as entidades MQTT.
 
-Publica no HA, por MQTT discovery:
-- por ambiente (uma câmera cada): sensor "Quem está na <ambiente>" ("Ana", "Ana e Desconhecido",
-  "Ninguém"...), contagem até ficar vazio, passagens (quem passou ou por que não foi
-  reconhecido, só texto) e a lista de quem está lá (foto, nome, ID e, com o interruptor
-  ligado, a malha facial ao vivo; só em memória, nunca gravada);
-- em comum: oferta de cadastro de pessoa nova (nome + botão), galeria e troca de nome dos IDs;
-- interruptores de liga/desliga: um por ambiente e um geral (desligado, o vídeo é fechado);
-- com "Marcar rostos no vídeo" ligado, a caixa de cada rosto achado (em % da imagem), que o painel
-  desenha sobre o vídeo da câmera (o App não gera vídeo nenhum).
+Publica no HA, por MQTT discovery, só o que serve às automações: quem está em cada ambiente, a pessoa confirmada, a
+região de exclusão inválida, a oferta de cadastro de pessoa nova e os interruptores. O resto é pela página do App
+(panel.py): vídeo, lista com foto e malha facial (só em memória), pessoas, histórico, câmeras e ajustes.
 
 Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria de embeddings
 (vetores numéricos dos rostos) e uma foto por pessoa (a melhor já vista).
@@ -37,17 +31,16 @@ from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
-from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
-from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel, row_color  # noqa: E402
+from facerec.render import Row, face_boxes, face_live, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.ptz import Motor  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
-from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
+from facerec.vision.quality import MODEL_METHODS, QualityModels  # noqa: E402
 
 from .config_page import ConfigPage, load  # noqa: E402
 from .export import ExportedCopy  # noqa: E402
@@ -58,16 +51,11 @@ from .mqtt import Listed, Publisher, accepted_cameras  # noqa: E402
 from .panel import Panel, in_full  # noqa: E402
 from .people import PeoplePage  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
+from .tasks import Tasks  # noqa: E402
 
-GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
-CHOSEN_ROWS = 85  # amostras na tabela do painel, as mais novas: acima de 16384 bytes o HA não grava no histórico
 NEW_PERSON_TITLE = 'Pessoa nova'
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
-# A lista é reenviada de tempos em tempos, mesmo vazia: o cartão "ao vivo" do HA só desenha uma imagem
-# quando chega a seguinte. Um cartão aberto depois do último envio ficaria em branco, e um celular que
-# perdesse o envio da lista vazia continuaria mostrando quem já saiu.
-LIST_RESEND = 5.0
-LIST_OFF = 'Foto e malha desligadas'  # imagem da lista sem nada para mostrar além do que os sensores já dizem
+LIST_RESEND = 5.0  # s até a lista ser refeita sem mudança: tira o rosto ao vivo de quem saiu da imagem
 
 
 def cpu_part(what: str) -> str:
@@ -120,7 +108,6 @@ def camera_text(c) -> str:
 RESTART_DELAY = 1.0  # s até reiniciar depois de um ajuste na página
 CLOSING = 1.5  # s para os leitores de vídeo e o MQTT terminarem
 OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
-VIDEO_NOTE = 8.0  # s que o resultado do botão Apagar vídeo aparece no sensor
 REGION_WARN_AFTER = 120.0  # s sem ser válida até a região virar aviso no HA (à noite, 80 s já ocorreram e passaram)
 MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
 
@@ -188,12 +175,12 @@ class HomeAssistantApp:
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
-        self.video_note = ('', 0.0)  # resultado do botão Apagar vídeo e até quando ele aparece no sensor
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
                        open_second(s, self.gallery))
         s.shared = s.shared or s.cameras[0].slug
         self.pub = Publisher(s.cameras, s.shared)
+        self.tasks = Tasks([c.room for c in s.cameras])
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
         for camera in s.cameras:
@@ -214,10 +201,6 @@ class HomeAssistantApp:
         self.mesher: Any = None
         self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
-        self.last_gallery: list | None = None
-        self.last_chosen: tuple | None = None  # amostras do ID escolhido já publicadas
-        self.last_suspects = 0  # versão dos alertas publicada por último
-        self.gallery_sent_at = 0.0
 
     def run(self) -> None:
         try:
@@ -245,9 +228,8 @@ class HomeAssistantApp:
         interval = 1.0 / self.settings.fps
         while self.restart_at is None or time.monotonic() < self.restart_at:
             start = time.monotonic()  # com o relógio do sistema, ele voltar 1 h faria o laço dormir 1 h
-            self.guarded('comandos', self.handle_commands)
             self.guarded('página do App', self.panel.tick)
-            self.hub.enroll_name = clean_name(self.pub.enroll_name)
+            self.hub.enroll_name = clean_name(self.tasks.enroll_name)
             for room in self.rooms:
                 self.guarded(f'vídeo {room.camera.of_room}', self.sync_room, room)
             # um quadro de cada câmera por volta
@@ -265,10 +247,6 @@ class HomeAssistantApp:
                 presence = self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
                 if presence is not None:  # à parte: a lista com problema não segura o estado do ambiente
                     self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
-            self.guarded('painel da galeria', self.publish_gallery)
-            self.guarded('amostras do ID escolhido', self.publish_chosen_samples)
-            self.guarded('amostras suspeitas', self.publish_suspects)
-            self.guarded('imagens', self.pub.flush_images)
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
             self.guarded('limpar o histórico', self.history.clean)
@@ -298,7 +276,6 @@ class HomeAssistantApp:
 
     def publish_passages(self, room: RoomRuntime) -> None:
         for passage in room.engine.take_passages():
-            room.entities.passage(passage)
             self.history.add(Event(time.time() - passage['duracao_s'], room.camera.slug, PASSAGE, passage['resultado'], passage_lines(passage)))
 
     @staticmethod
@@ -312,7 +289,7 @@ class HomeAssistantApp:
             text = 'Sem câmera'
         else:
             text = '; '.join(room.engine.angles_now(time.time())) or 'Nenhum rosto'
-        room.entities.angle(text)
+        room.entities.angle_now = text
 
     @staticmethod
     def publish_region(room: RoomRuntime) -> None:
@@ -360,16 +337,14 @@ class HomeAssistantApp:
             if task is not None:
                 self.task_of[what] = task.identity.id
         guided = self.hub.tick()
-        name = self.hub.suggested_name(self.pub.enroll_name)
+        name = self.hub.suggested_name(self.tasks.enroll_name)
         if name is not None:  # nome de quem a pessoa nova se parece (ou a sugestão saindo)
-            self.pub.set_enroll_name(name)
+            self.tasks.enroll_name = name
         if guided:
-            self.pub.guided_status(guided)  # andamento do cadastro guiado
-        self.pub.guided_left(self.hub.guided.remaining(time.time()))  # contagem regressiva
+            self.tasks.guided_text = guided  # andamento do cadastro guiado
         swap = self.hub.photo_swap.tick(time.time())
         if swap:
-            self.pub.photo_status(swap)  # andamento e resultado do Trocar foto
-        self.pub.photo_left(self.hub.photo_swap.remaining(time.time()))
+            self.tasks.photo_text = swap  # andamento e resultado do Trocar foto
 
     def minute_report(self) -> None:
         self.report.run(self.rooms)  # resumo de minuto (motor, CPU e atraso)
@@ -392,8 +367,8 @@ class HomeAssistantApp:
         if result.detected:
             blind = room.health.worked(time.monotonic()) - room.unseen  # o que o quadro já descontou não conta de novo
             room.engine.presence.extend(max(0.0, blind), time.time())
-        if result.detected and room.entities.marks_on:  # quadrados no vídeo do painel
-            room.entities.marks(face_boxes(result.marks, width, height))
+        if result.detected and room.entities.marks_on:  # quadrados no vídeo da página
+            room.entities.boxes = face_boxes(result.marks, width, height)
 
     def sync_video(self, room: RoomRuntime) -> None:
         """Abre ou fecha o vídeo do ambiente conforme os interruptores (geral e do ambiente).
@@ -406,85 +381,41 @@ class HomeAssistantApp:
             room.open()
         elif not active and room.on:
             room.close()
-            room.entities.marks([])  # sem vídeo, sem quadrados
-            room.entities.photos_pending = True
+            room.entities.boxes = []  # sem vídeo, sem quadrados
 
-    # ---------------------------------------------------------- comandos ---
-    def handle_commands(self) -> None:
-        """Os botões apertados desde a última volta."""
-        pub, hub = self.pub, self.hub
-        self._button('enroll_requested', 'Cadastrar pessoa', self.enroll, self._enroll_failed)
-        self._button('rename_requested', 'Renomear ID', lambda: hub.rename(pub.selected_id(), pub.edit_name),
-                     pub.edit_status)
-        self._button('delete_requested', 'Apagar ID', lambda: self.delete_person(hub.delete, pub.delete_name), pub.delete_status)
-        self._button('was_person_requested', 'É esta pessoa', lambda: self.delete_person(hub.was_person, pub.chosen_person()),
-                     pub.delete_status)
-        self._button('restore_requested', 'Restaurar amostra suspensa', lambda: hub.restore_suspended(pub.restore_choice),
-                     pub.restore_status)
-        self._button('different_requested', 'São pessoas diferentes', lambda: hub.set_different(pub.pair_choice, True),
-                     pub.pair_status)
-        self._button('undo_different_requested', 'Desfazer pessoas diferentes',
-                     lambda: hub.set_different(pub.pair_choice, False), pub.pair_status)
-        self._button('photo_reset_requested', 'Trocar foto do ID', self.swap_photo, pub.photo_status)
-        self._button('photo_stop_requested', 'Parar Trocar foto', hub.photo_swap.stop, pub.photo_status)
-        self._button('photo_cancel_requested', 'Cancelar e voltar foto', hub.cancel_photo_swap, pub.photo_status)
-        self._button('guided_requested', 'Juntar amostras do ID', self.start_guided, pub.guided_status)
-        self._button('guided_cancel_requested', 'Cancelar e descartar', self.cancel_guided, pub.guided_status)
-        self._button('video_delete_requested', 'Apagar vídeo', self.delete_video, self._note_video)
-        self._button('guided_stop_requested', 'Parar e guardar', hub.stop_guided, pub.guided_status)
-
-    def _button(self, flag: str, name: str, action, status) -> None:
-        """Se o botão foi apertado, faz o que ele pede e mostra a resposta, também quando dá errado."""
-        if not getattr(self.pub, flag):
-            return
-        setattr(self.pub, flag, False)
-        try:
-            message = action()
-        except Exception as e:  # noqa: BLE001 - um botão com problema não segura os outros
-            if (text := error_text(f'botão {name}', e)) is not None:
-                log(text)
-            message = hide_password(f'{name}: falhou ({type(e).__name__}: {e}). Consulte o log do App')
-        if message:
-            status(message)
-
-    # sem `ident`, vale o ID escolhido no painel do HA; a página do App diz qual é
-    def delete_person(self, action, confirmation: str, ident: str | None = None) -> str:
-        """Apaga o ID escolhido; o Juntar amostras e o Trocar foto dele, se estavam em andamento, avisam no painel."""
-        pub, hub, ident = self.pub, self.hub, self.pub.selected_id() if ident is None else ident
+    # ------------------------------------------------ pedidos da página ---
+    def delete_person(self, action, confirmation: str, ident: str) -> str:
+        """Apaga o ID; o Juntar amostras e o Trocar foto dele, se estavam em andamento, avisam na página."""
+        tasks, hub = self.tasks, self.hub
         guided, swap = hub.guided.active, hub.photo_swap.active
         message = action(ident, confirmation)
-        if ident and self.gallery.get(ident) is None:
+        if self.gallery.get(ident) is None:
             self.guarded('apagar o vídeo do ID', self.video.forget, ident)
-            if ident == pub.selected_id():
-                pub.deleted()
         if guided and not hub.guided.active:
-            pub.guided_status(hub.guided.status)
+            tasks.guided_text = hub.guided.status
         if swap and not hub.photo_swap.active:
-            pub.photo_status('Troca encerrada: o ID foi apagado')
+            tasks.photo_text = 'Troca encerrada: o ID foi apagado'
         return message
 
     def enroll(self) -> None:
-        if self.hub.enroll(self.pub.enroll_name):  # o resultado sai no status da oferta (publish_enrollment)
-            self.pub.set_enroll_name('')
+        if self.hub.enroll(self.tasks.enroll_name):  # o resultado sai no status da oferta
+            self.tasks.enroll_name = ''
 
-    def _enroll_failed(self, message: str) -> None:
-        self.hub.enrollment.refuse(message, clean_name(self.pub.enroll_name), time.time())
+    def swap_photo(self, ident: str) -> str:
+        self.hub.photo_swap.set_duration(self.tasks.photo_seconds)
+        return self.hub.swap_photo(ident, room=self.tasks.photo_room)
 
-    def swap_photo(self, ident: str | None = None) -> str:
-        self.hub.photo_swap.set_duration(self.pub.photo_seconds)
-        return self.hub.swap_photo(self.pub.selected_id() if ident is None else ident, room=self.pub.photo_room)
-
-    def start_guided(self, ident: str | None = None) -> str:
-        self.hub.guided.set_duration(self.pub.guided_seconds)
+    def start_guided(self, ident: str) -> str:
+        self.hub.guided.set_duration(self.tasks.guided_seconds)
         before = self.hub.guided.capture
-        message = self.hub.start_guided(self.pub.selected_id() if ident is None else ident, room=self.pub.guided_room)
+        message = self.hub.start_guided(ident, room=self.tasks.guided_room)
         capture = self.hub.guided.capture
-        if capture is not None and capture is not before and self.pub.record_guided:
+        if capture is not None and capture is not before and self.tasks.record_guided:
             self.guarded('gravar o vídeo do Juntar amostras', self._film, capture)
         return message
 
     def _film(self, capture) -> None:
-        room = next(r for r in self.rooms if r.camera.room == self.pub.guided_room)
+        room = next(r for r in self.rooms if r.camera.room == self.tasks.guided_room)
         if room.on:  # com o reconhecimento do ambiente desligado, a câmera dele não é aberta
             self.video.start(capture.identity.id, room.camera.source, room.camera.room, capture.duration)
             self.filmed = capture, room
@@ -493,45 +424,25 @@ class HomeAssistantApp:
         self.guarded('descartar o vídeo do Juntar amostras', self.video.stop, True)
         return self.hub.cancel_guided()
 
-    def delete_video(self, ident: str | None = None) -> str:
-        who = self.gallery.get(self.pub.selected_id() if ident is None else ident)
+    def delete_video(self, ident: str) -> str:
+        who = self.gallery.get(ident)
         if who is None:
             return 'Escolha o ID para apagar o vídeo'
         name = self.gallery.display_name(who)
         return f'Vídeo de {name} apagado' if self.video.forget(who.id) else f'{name} não tem vídeo guardado'
-
-    def _note_video(self, text: str) -> None:
-        self.video_note = text, time.monotonic() + VIDEO_NOTE
 
     def follow_video(self) -> None:
         """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o ambiente
         for desligado). Também apaga os vídeos vencidos."""
         if self.video.recording and self.filmed is not None:
             capture, room = self.filmed
-            if self.hub.guided.capture is not capture or not self.pub.record_guided or not room.on:
+            if self.hub.guided.capture is not capture or not self.tasks.record_guided or not room.on:
                 self.video.stop()
         self.video.tick()
-        self.pub.guided_video(self._video_text())
-
-    def _video_text(self) -> str:
-        note, until = self.video_note
-        if time.monotonic() < until:
-            return note
-        if self.video.recording:
-            return 'Gravando'
-        kept = [(self.gallery.get(ident), until) for ident, until in self.video.kept()]
-        texts = [f'{self.gallery.display_name(who)}, até {time.strftime("%H:%M", time.localtime(until))}'
-                 for who, until in kept if who is not None]
-        return '; '.join(texts) or 'Nenhum vídeo guardado'
 
     # ---------------------------------------------------------- publicar ---
     def publish_enrollment(self) -> None:
-        enrollment = self.hub.enrollment
-        for jpeg in enrollment.take_photos():
-            # sem foto: oferta aberta (completar cadastro fraco) ainda sem foto boa, ou oferta encerrada
-            self.pub.candidate_photo(jpeg or empty_panel('Ainda sem foto boa' if enrollment.active else 'Nenhuma pessoa nova'))
-        self.pub.new_person(enrollment.active)
-        self.pub.enroll_status(enrollment.status)
+        self.pub.new_person(self.hub.enrollment.active)
 
     def publish_presence(self, room: RoomRuntime) -> PresenceState | None:
         """Quem está no ambiente. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
@@ -543,16 +454,16 @@ class HomeAssistantApp:
             return None
         if error:
             presence = PresenceState([], [], ANALYSIS_ERROR, ANALYSIS_ERROR)
-            entities.marks([])  # os quadrados da última análise boa não valem mais
+            entities.boxes = []  # os quadrados da última análise boa não valem mais
         else:
             presence = room.presence_state()
-        entities.countdown(presence.countdown)
+        entities.countdown = presence.countdown
         off = not room.on
         room.names = [] if off else presence.known + presence.unknown
         connected = not off and room.connected
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
-            entities.light(light)
+            entities.light = light
         if engine.light and connected and not error:
             self.history.changed(LIGHT, room.camera.slug, engine.light, time.time())
         self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time())
@@ -588,36 +499,27 @@ class HomeAssistantApp:
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
 
-        Com a foto e a malha desligadas, os nomes já estão no sensor "Quem está": a imagem para de ser enviada. Vai só
-        uma, com o aviso, para o HA não continuar mostrando a última lista (talvez de quem já saiu).
+        Só para a página do App. Com a foto e a malha desligadas, ela mostra só os nomes.
         """
         engine, entities = room.engine, room.entities
         now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
-        if tick < self.pub.images_after:
-            entities.listed = None
-            return
         if not (mesh_on or entities.photo_on):
-            entities.listed = None
-            if entities.photos_pending:
-                entities.photos(room_panel([], False, LIST_OFF, False))
-                room.list_key, room.list_sent_at, entities.photos_pending = None, tick, False
+            entities.listed = room.list_key = None
             return
         rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)
-        empty = self._empty_text(room, presence)
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), '' if rows else empty, mesh_on, entities.photo_on, not room.on, room.error, room.connected,
+            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or tick - room.list_sent_at >= LIST_RESEND
-        if key == room.list_key and not entities.photos_pending and not due:
+        if key == room.list_key and not due:
             return
         if live and tick >= self.mesh_retry_at:  # sem a malha, a lista sai só com as fotos
             self.mesh_retry_at = tick + MESH_RETRY
             self.guarded(f'malha {room.camera.of_room}', self._draw_live, room, rows)
-        entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
         entities.listed = Listed(str(tick), [self._card(r, entities.photo_on) for r, _ in rows], [r.live for r, _ in rows])
-        room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
+        room.list_key, room.list_sent_at = key, tick
 
     def _faces_by_person(self, faces: list) -> tuple[dict[str, FaceView], list[FaceView]]:
         """Rostos na imagem por nome da presença, e os que ainda não têm nome (incerto, desconhecido)."""
@@ -656,8 +558,8 @@ class HomeAssistantApp:
 
     def person_row(self, name: str, status: str) -> Row:
         if name == NEW_PERSON:
-            candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está no painel
-            return Row(NEW_PERSON_TITLE, 'digite o nome abaixo para cadastrar',
+            candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está na aba Pessoas
+            return Row(NEW_PERSON_TITLE, 'cadastre na aba Pessoas',
                        candidate.photo if candidate else None, status, known=False)
         identity = self.gallery.by_name(name)
         visitor = name.startswith('Desconhecido (')
@@ -674,95 +576,6 @@ class HomeAssistantApp:
                 x1, y1, x2, y2 = view.face.bbox[:4]
                 row.extra = f'semelhança {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
         self.mesh_retry_at = 0.0  # funcionou
-
-    @staticmethod
-    def _empty_text(room: RoomRuntime, presence) -> str:
-        """O que a lista mostra quando não tem nenhuma linha."""
-        if not room.on:
-            return 'Reconhecimento desligado'
-        if room.error:
-            return ANALYSIS_ERROR
-        if not room.connected:
-            return 'Sem câmera'
-        if room.entities.mesh_on:
-            return 'Nenhum rosto na imagem'
-        if presence.known or presence.unknown:
-            return 'Ninguem reconhecido'  # só a pessoa nova sem foto: o sensor diz "Desconhecido"
-        if presence.unidentified:
-            return 'Rosto visto, sem identificar'
-        return f'{room.engine.camera.room} {room.engine.camera.empty}'
-
-    def publish_suspects(self) -> None:
-        suspects = self.hub.suspects
-        if suspects.version != self.last_suspects:  # retido no broker: só publica quando muda
-            self.pub.suspects(suspects.count, suspects.report())
-            self.pub.suspended(list(suspects.suspended_options()), suspects.suspended_report())
-            self.pub.pairs(list(suspects.pair_options()), suspects.pairs_report())
-            self.last_suspects = suspects.version
-
-    def publish_chosen_samples(self) -> None:
-        """De onde veio cada amostra do ID escolhido em "ID para editar", só quando muda."""
-        chosen = self.pub.selected_id()
-        identity = next((i for i in self.gallery.identities if i.id == chosen), None)
-        normal, night = (identity.prototypes, identity.night_prototypes) if identity else ([], [])
-        name = self.gallery.display_name(identity) if identity else None
-        signature = (chosen, name, [info_of(e) for e in normal], [info_of(e) for e in night])
-        if signature == self.last_chosen:
-            return
-        rows = sample_rows(normal, night)
-        total, known = len(normal) + len(night), len(rows)
-        rows = rows[:CHOSEN_ROWS]
-        self.pub.chosen_samples(total, {
-            'pessoa': name, 'id': chosen or None, 'origem_desconhecida': total - known,
-            'por_angulo': sides_count(normal + night), 'fora_da_lista': known - len(rows), 'amostras': rows,
-        })
-        self.last_chosen = signature
-
-    def publish_gallery(self) -> None:
-        """Aba de gerenciamento: lista de todos os cadastrados e a grade com as fotos deles."""
-        pub, gallery = self.pub, self.gallery
-        signature = [
-            (i.id, gallery.display_name(i), sides_count(i.prototypes), sides_count(i.night_prototypes),
-             round(i.photo_score), i.last_room,
-             int(i.last_seen // 60) if i.last_seen else None)  # muda a cada minuto, não a cada quadro
-            for i in gallery.identities
-        ]
-        if time.monotonic() - self.gallery_sent_at >= GALLERY_RESEND:
-            pub.gallery_pending = True  # a imagem não é retida: reenvia de vez em quando
-        if time.monotonic() < pub.images_after or (signature == self.last_gallery and not pub.gallery_pending):
-            return
-        order = sorted(
-            gallery.identities,
-            key=lambda i: (gallery.display_name(i).startswith('Desconhecido ('), gallery.display_name(i), i.created_at),
-        )
-        photos = {i.id: gallery.photo(i) for i in order}
-        items: list[dict[str, Any]] = [
-            {
-                'id': i.id,
-                'nome': gallery.display_name(i),
-                'amostras': len(i.all_prototypes),
-                'amostras_luz_normal': len(i.prototypes),
-                'amostras_pouca_luz': len(i.night_prototypes),
-                'amostras_por_angulo': {
-                    'luz_normal': sides_count(i.prototypes), 'pouca_luz': sides_count(i.night_prototypes),
-                },
-                'amostras_por_ambiente': rooms_text(i.all_prototypes),
-                'reconhecimentos': i.recognitions,
-                'foto': photos[i.id] is not None,
-                'nota_foto': round(i.photo_score) if photos[i.id] else None,
-                'qualidade_foto': photo_label(i.photo_score) if photos[i.id] else None,
-                'cadastrado_em': time.strftime('%d/%m/%Y %H:%M', time.localtime(i.created_at)),
-                'ultimo_reconhecimento': (
-                    f"{time.strftime('%d/%m/%Y %H:%M', time.localtime(i.last_seen))} ({i.last_room})"
-                    if i.last_seen else None
-                ),
-            }
-            for i in order
-        ]
-        pub.id_list([f'{"Visitante" if d["nome"].startswith("Desconhecido (") else d["nome"]} ({d["id"]})' for d in items])
-        pub.people([f'{d["nome"]} ({d["id"]})' for i, d in zip(order, items) if gallery.has_name(i)])
-        pub.gallery(items, gallery_panel([(gallery.display_name(i), i.id, photos[i.id]) for i in order]))
-        self.last_gallery, pub.gallery_pending, self.gallery_sent_at = signature, False, time.monotonic()
 
 
 def main() -> None:
