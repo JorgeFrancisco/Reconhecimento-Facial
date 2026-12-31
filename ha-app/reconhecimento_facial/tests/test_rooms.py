@@ -76,6 +76,16 @@ class SuffixListTest(unittest.TestCase):
         cli = announced.client
         self.assertEqual(command_topics(cli) - set(cli.subscribed), set())
 
+    def test_the_switches_keep_the_identifiers_of_the_first_versions(self):
+        # trocar um unique_id recriaria a entidade no HA e quebraria painéis e automações
+        self.assertEqual({(s.command, s.suffix, s.entity, s.name) for s in m.SWITCHES}, {
+            ('ligado', '_ligado', 'reconhecimento', 'Reconhecimento'),
+            ('confirmar', '_confirmar', 'confirmar_pessoas', 'Confirmar pessoas'),
+            ('foto', '_foto', 'foto_do_cadastro', 'Foto do cadastro'), ('malha', '_malha', 'malha_facial', 'Malha facial'),
+            ('angulo', '_angulo', 'medir_angulo_do_rosto', 'Medir ângulo do rosto'),
+            ('marcar', '_marcar', 'marcar_rostos_no_video', 'Marcar rostos no vídeo'),
+            ('movimento', '_movimento', 'usar_sensor_de_movimento', 'Usar o sensor de movimento')})
+
 
 class AcceptedCamerasTest(unittest.TestCase):
     def test_current_rooms_are_kept(self):

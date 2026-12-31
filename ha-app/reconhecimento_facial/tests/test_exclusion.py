@@ -3,6 +3,7 @@
 import base64
 import http.client
 import json
+import socket
 import threading
 import time
 import unittest
@@ -15,6 +16,7 @@ from adapters.homeassistant import __main__ as app_module
 from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
 from adapters.homeassistant.__main__ import REGION_WARN_AFTER
+from adapters.homeassistant.mqtt import SWITCHES
 from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
@@ -330,7 +332,7 @@ class PanelTest(base.AppTest):
         text = storage.REGIONS.read_text(encoding='utf-8')
         self.assertNotIn('jpeg', text)
         self.room.engine.exclusion = Exclusion()
-        panel = Panel(self.app.rooms)
+        panel = Panel(self.app.rooms, self.app.pub)
         self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
         self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'state': NONE})
         self.assertEqual(storage.load_regions(), {})
@@ -338,7 +340,7 @@ class PanelTest(base.AppTest):
     def test_a_damaged_file_does_not_stop_the_app(self):
         for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}, {'outra': 1}):
             storage.save_regions(content)
-            Panel(self.app.rooms)
+            Panel(self.app.rooms, self.app.pub)
             self.assertEqual(self.room.engine.exclusion.state, NONE)
         storage.REGIONS.write_text('{', encoding='utf-8')
         self.assertEqual(storage.load_regions(), {})
@@ -399,7 +401,7 @@ class PanelTest(base.AppTest):
         status, page = self.request(port, 'GET', '/')
         self.assertEqual(status, 200)
         self.assertIn('Região de exclusão', page.decode())
-        rooms = json.loads(self.request(port, 'GET', '/api/rooms')[1])
+        rooms = json.loads(self.request(port, 'GET', '/api/status')[1])
         self.assertEqual([r['name'] for r in rooms['rooms']], ['Sala', 'Quarto'])
         shown = json.loads(self.request(port, 'GET', '/api/image?room=sala')[1])
         jpeg = cv2.imdecode(np.frombuffer(base64.b64decode(shown['jpeg']), np.uint8), cv2.IMREAD_COLOR)
@@ -407,6 +409,55 @@ class PanelTest(base.AppTest):
         body = json.dumps({'room': 'sala', 'id': shown['id'], 'cells': [[3, 4]]})
         self.assertEqual(self.request(port, 'POST', '/api/region', body)[0], 200)
         self.assertEqual(json.loads(self.request(port, 'GET', '/api/state?room=sala')[1])['cells'], [[3, 4]])
+
+    def test_the_page_shows_every_room_and_its_buttons(self):
+        self.recognizer.embeddings = {136: self.ana}
+        self.detector.faces = [FakeFace(100, 100)]
+        self.turns(4)
+        status = json.loads(json.dumps(self.panel.status()))  # como chega à página
+        sala, quarto = status['rooms']
+        self.assertEqual((sala['name'], sala['camera'], sala['region'], sala['region_warning']), ('Sala', 'Conectada', NONE, False))
+        self.assertEqual(sala['who'], self.room.entities.shown[0])
+        self.assertTrue(sala['who'])
+        self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])
+        self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado nas opções do App')
+        self.room.entities.region_invalid(True)
+        self.app.rooms[1].camera.motion_entity = 'binary_sensor.x'  # só a câmera com sensor ganha o botão dele
+        status = self.panel.status()
+        self.assertTrue(status['rooms'][0]['region_warning'])
+        self.assertEqual([s['command'] for s in status['rooms'][1]['switches']], [s.command for s in SWITCHES])
+
+    def test_a_button_of_the_page_is_the_switch_of_home_assistant(self):
+        self.turns(1)
+        port, entities = self.serve(), self.room.entities
+        self.client.publish.reset_mock()
+
+        def press(**request):
+            code, answer = self.request(port, 'POST', '/api/switch', json.dumps(request))
+            return code, json.loads(answer)
+
+        code, answer = press(room='sala', command='angulo', on=True)
+        self.assertEqual((code, answer['saved'], entities.angle_on, self.app.rooms[1].entities.angle_on), (200, True, True, False))
+        self.client.publish.assert_any_call(f'{entities.base}/angulo/estado', 'ON', retain=True)
+        self.assertEqual(storage.load_switches()[1]['angle_on'], {'sala'})
+        self.assertFalse(press(room=None, on=False)[1]['all_on'])
+        self.client.publish.assert_any_call(f'{self.app.pub.base}/geral/estado', 'OFF', retain=True)
+        self.assertFalse(storage.load_switches()[0])
+        with mock.patch.object(storage.os, 'replace', side_effect=OSError(28, 'cheio')):
+            code, answer = press(room='sala', command='foto', on=False)
+        self.assertEqual((code, answer['saved'], entities.photo_on), (200, False, False))  # vale até reiniciar, e a página avisa
+        for wrong in ({'room': 'sala', 'command': 'movimento', 'on': True}, {'room': 'sala', 'command': 'x', 'on': True},
+                      {'room': 'nada', 'command': 'foto', 'on': True}, {'room': 'sala', 'command': 'foto', 'on': 'ON'}, []):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.request(port, 'POST', '/api/switch', json.dumps(wrong))[0], 409)
+
+    def test_the_motion_sensor_of_the_camera_can_be_ignored(self):
+        self.room.camera.motion_entity = 'binary_sensor.x'
+        with mock.patch.object(self.app.motion, 'moving', return_value=True):
+            for on, expected in ((True, True), (False, None), (True, True)):
+                self.room.entities.motion_on = on
+                self.app.sync_room(self.room)
+                self.assertIs(self.room.engine.pace.camera_motion, expected)
 
     def test_bad_requests_are_answered_and_the_page_goes_on(self):
         self.turns(2)
@@ -424,12 +475,22 @@ class PanelTest(base.AppTest):
 
     def test_only_home_assistant_can_open_it(self):
         port = self.serve(allowed=panel_module.SUPERVISOR_IP)
-        for method, path, body in (('GET', '/', None), ('GET', '/api/rooms', None), ('POST', '/api/region', '{}')):
+        for method, path, body in (('GET', '/', None), ('GET', '/api/status', None), ('POST', '/api/region', '{}')):
             self.assertEqual(self.request(port, method, path, body)[0], 403)
+
+    def test_a_refused_request_is_read_to_the_end(self):
+        # recusar antes de o corpo chegar fechava a conexão, e a resposta se perdia
+        port = self.serve(allowed=panel_module.SUPERVISOR_IP)
+        with socket.create_connection(('127.0.0.1', port), timeout=10) as link:
+            link.sendall(b'POST /api/region HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n')
+            time.sleep(0.2)
+            link.sendall(b'{}')
+            time.sleep(0.2)
+            self.assertIn(b' 403 ', link.recv(100))
 
     def test_a_busy_app_and_a_taken_port_are_only_reported(self):
         with mock.patch.object(panel_module, 'ANSWER', 0.01), self.assertRaisesRegex(Refused, 'ocupado'):
-            self.panel.ask(self.panel.list_rooms)
+            self.panel.ask(self.panel.status)
         self.panel.tick()  # o pedido abandonado é descartado
         with mock.patch.object(panel_module, 'ThreadingHTTPServer', side_effect=OSError('porta em uso')):
             self.assertIsNone(self.panel.start())

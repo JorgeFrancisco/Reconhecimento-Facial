@@ -238,7 +238,8 @@ class CommandsTest(base.AppTest):
                     self.assertEqual(getattr(room, attr), text == 'ON')
                     self.assertEqual(self.cli.publish.call_args.args[:2], (f'{room.base}/{command}/estado', text))
         self.assertFalse(room.on_message(self.cli, f'{room.base}/outro/set', 'ON'))
-        self.assertEqual(storage.load_switches(), (True, {room.slug}, {room.slug}, {room.slug}, set()))
+        self.assertEqual(storage.load_switches(), (True, {'rooms_off': {room.slug}, 'photos_off': {room.slug}, 'confirm_off': {room.slug},
+                                                          'angle_on': set(), 'motion_off': set()}))
         self.assertFalse(mqtt_module.Publisher([room.camera]).rooms[0].confirm_on)  # vale depois de reiniciar
 
     def test_angle_switch_starts_off_and_reaches_only_its_room(self):
@@ -370,7 +371,7 @@ class ConfirmedTest(base.AppTest):
 
     def test_old_switches_file_starts_with_it_on(self):
         storage.SWITCHES.write_text('{"all_on": true, "rooms_off": [], "photos_off": ["sala"]}', encoding='utf-8')
-        self.assertEqual(storage.load_switches(), (True, set(), {'sala'}, set(), set()))
+        self.assertEqual(storage.load_switches(), (True, {'rooms_off': set(), 'photos_off': {'sala'}}))
 
     def test_deleted_person_disappears(self):
         self.confirm(self.ana, 0.8)
@@ -583,7 +584,7 @@ class StartTest(base.TempDataTest):
         self.assertTrue(any('ignorado' in line for line in self.logged))
 
     def test_broken_files_go_back_to_the_defaults(self):
-        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, set(), set(), set(), set())),
+        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, {})),
                                     (storage.PREFS, storage.load_prefs, {}), (storage.LIGHT, storage.load_light_days, {})):
             for content in (None, '{estragado', '[]', b'\xff\xfe'):
                 with self.subTest(path=path.name, content=content):

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.76
+
+- **Página do App com abas:** **Agora** mostra quem está em cada ambiente, a luz e a situação da câmera. **Câmeras** reúne os botões de cada
+  câmera, o interruptor geral e a região de exclusão, que passou a ter o mesmo visual. Um botão muda junto na página e no Home Assistant.
+- **Botões criados a partir da câmera:** a página e o Home Assistant usam a mesma lista de botões. Cada câmera mostra só os que se aplicam a ela.
+- **Usar o sensor de movimento da câmera:** botão novo, só para câmera com a opção `motion_entity`. Desligado, o App usa apenas a detecção de
+  movimento própria. Ele começa ligado, como já funcionava.
+- **Aviso na página:** com uma região de exclusão inválida, as abas mostram um aviso em vermelho com o atalho para abri-la.
+- **Correção:** ao recusar um pedido, a página podia perder a conexão antes de receber o motivo.
+
 ## 1.3.75
 
 - **Revalidar região de exclusão:** quando a região deixa de ser válida, a página continua mostrando os quadradinhos salvos, com o aviso em

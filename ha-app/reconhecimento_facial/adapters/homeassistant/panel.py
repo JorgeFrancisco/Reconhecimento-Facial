@@ -1,4 +1,4 @@
-"""Página do App dentro do HA (ingress): marcar a região de exclusão de cada câmera sobre a imagem dela.
+"""Página do App dentro do HA (ingress): quem está em cada ambiente, os botões de cada câmera e a região de exclusão.
 
 O login é o do HA. O servidor só responde ao Supervisor, que é quem repassa a página. Os pedidos são atendidos pelo
 laço principal (`tick`), como os botões do MQTT: nada do motor muda no meio da análise de um quadro.
@@ -28,6 +28,7 @@ from facerec.vision.dual import stretch
 from facerec.vision.view import View
 
 from . import storage
+from .mqtt import Publisher, Room
 
 PORT = 8099  # ingress_port do config.yaml (é o padrão do HA)
 SUPERVISOR_IP = '172.30.32.2'
@@ -42,8 +43,10 @@ class Refused(Exception):
 
 
 class Panel:
-    def __init__(self, rooms: Sequence[RoomVideo]) -> None:
+    def __init__(self, rooms: Sequence[RoomVideo], pub: Publisher, confirm_people: bool = True) -> None:
         self.rooms = {room.camera.slug: room for room in rooms}
+        self.pub, self.confirm_people = pub, confirm_people
+        self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], dict]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
         self.saved = storage.load_regions()
@@ -69,9 +72,38 @@ class Panel:
             except Exception as e:  # noqa: BLE001 - quem espera a resposta trata o erro
                 answer.set_exception(e)
 
-    def list_rooms(self) -> dict:
-        return {'columns': COLUMNS, 'rows': ROWS,
-                'rooms': [{'slug': slug, 'name': room.camera.room} for slug, room in self.rooms.items()]}
+    def status(self) -> dict:
+        """Tudo que as abas mostram, menos a imagem."""
+        return {'columns': COLUMNS, 'rows': ROWS, 'all_on': self.pub.all_on,
+                'rooms': [self._status(slug, room) for slug, room in self.rooms.items()]}
+
+    def _status(self, slug: str, room: RoomVideo) -> dict:
+        entities = self.entities[slug]
+        who, light = entities.shown
+        return {
+            'slug': slug, 'name': room.camera.room, 'who': who, 'light': light,
+            'camera': 'Desligada' if not room.on else 'Conectada' if room.connected else 'Sem imagem',
+            'region': room.engine.exclusion.state, 'region_warning': entities.region_warning,
+            'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
+                          'note': 'Desligado nas opções do App' if s.command == 'confirmar' and not self.confirm_people else ''}
+                         for s in entities.switches()],
+        }
+
+    def switch(self, request) -> dict:
+        """Liga ou desliga um botão de uma câmera (ou o geral, sem ambiente), como o interruptor do HA."""
+        if not isinstance(request, dict) or not isinstance(request.get('on'), bool):
+            raise Refused('Pedido inválido')
+        slug, on = request.get('room'), request['on']
+        if slug is None:
+            saved = self.pub.turn_all(on)
+        else:
+            self._room(slug)
+            entities = self.entities[slug]
+            switch = next((s for s in entities.switches() if s.command == request.get('command')), None)
+            if switch is None:
+                raise Refused('Esta câmera não tem esse botão')
+            saved = entities.turn(switch, on)
+        return {**self.status(), 'saved': saved}
 
     def _room(self, slug) -> RoomVideo:
         room = self.rooms.get(slug) if isinstance(slug, str) else None
@@ -203,8 +235,8 @@ class _Handler(BaseHTTPRequestHandler):
         path, slug = url.path.strip('/'), parse_qs(url.query).get('room', [''])[0]
         if path == '':
             self._send(200, self.page, 'text/html; charset=utf-8')
-        elif path == 'api/rooms':
-            self._answer(self.panel.list_rooms)
+        elif path == 'api/status':
+            self._answer(self.panel.status)
         elif path == 'api/image':
             self._answer(lambda: self.panel.image(slug))
         elif path == 'api/state':
@@ -213,21 +245,26 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(404, {'error': 'Página não encontrada'})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self._blocked():
-            return
         try:
             size = int(self.headers.get('Content-Length', ''))
         except ValueError:
             size = -1
+        # lido antes de qualquer resposta: recusar com o corpo por ler derruba a conexão, e a página não recebe o motivo
+        body = self.rfile.read(min(max(size, 0), 4 * MAX_BODY))
+        if self._blocked():
+            return
         if not 0 <= size <= MAX_BODY or self.headers.get_content_type() != 'application/json':
             self._json(400, {'error': 'Pedido inválido'})
             return
         try:
-            request = json.loads(self.rfile.read(size))
+            request = json.loads(body)
         except ValueError:
             self._json(400, {'error': 'Pedido inválido'})
             return
-        if urlsplit(self.path).path.strip('/') == 'api/region':
+        path = urlsplit(self.path).path.strip('/')
+        if path == 'api/region':
             self._answer(lambda: self.panel.save(request))
+        elif path == 'api/switch':
+            self._answer(lambda: self.panel.switch(request))
         else:
             self._json(404, {'error': 'Página não encontrada'})

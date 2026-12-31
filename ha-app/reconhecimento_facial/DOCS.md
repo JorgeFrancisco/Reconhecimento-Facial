@@ -140,10 +140,18 @@ classificado, o que houve com o aprendizado e a melhor nota de foto de quem não
 reconhecido. O histórico e o diário de bordo do HA guardam cada passagem, e o log do App
 também. Só texto e números: nenhuma imagem.
 
+## Página do App
+
+Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**. O login é o do Home Assistant.
+
+- **Agora:** quem está em cada ambiente, a luz e a situação da câmera, atualizados a cada 3 segundos.
+- **Câmeras:** o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
+  lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
+
 ## Região de exclusão
 
 Uma tela que passa fotos, ou um quadro com o rosto de alguém, pode aparecer como "Desconhecido". Para o App ignorar esse
-lugar, abra a página dele (**Configurações > Apps > Reconhecimento Facial > Abrir interface web**), escolha o ambiente,
+lugar, abra a página dele, vá em **Câmeras** e aperte **Abrir** em Região de exclusão,
 marque os quadradinhos sobre a tela e aperte **Salvar região**. No celular, use **+** para ampliar e **Mover imagem** para
 chegar ao lugar certo.
 

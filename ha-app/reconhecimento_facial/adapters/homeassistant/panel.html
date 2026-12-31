@@ -3,39 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Região de exclusão</title>
+<title>Reconhecimento Facial</title>
 <style>
-:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e}
-@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80}}
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sobre:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sobre:#08202e}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
-main{max-width:1100px;margin:0 auto;padding:16px}
-h1{font-size:1.35rem;margin:0 0 4px}
+main{max-width:1240px;min-height:100vh;margin:0 auto;display:grid;grid-template-columns:190px minmax(0,1fr)}
+.conteudo{padding:20px 16px}
+h1{font-size:1.45rem;line-height:1.2;margin:0 0 14px}
 p{margin:0 0 12px;color:var(--fraco)}
 .barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid var(--linha);border-radius:8px;background:var(--cartao);color:var(--texto)}
 button{cursor:pointer}
 button:disabled{opacity:.45;cursor:default}
 button[aria-pressed=true]{border-color:var(--destaque);box-shadow:inset 0 0 0 1px var(--destaque)}
-button.principal{background:var(--destaque);border-color:var(--destaque);color:#fff}
-@media (prefers-color-scheme:dark){button.principal{color:#111}}
+button.principal{background:var(--destaque);border-color:var(--destaque);color:var(--sobre);font-weight:600}
+button.perigo{border-color:var(--erro);color:var(--erro)}
 button:focus-visible,select:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}
 .moldura{overflow:auto;border:1px solid var(--linha);border-radius:8px;background:#000;max-height:75vh}
 canvas{display:block;width:100%;cursor:crosshair}
 #aviso{min-height:1.45em;color:var(--texto)}
 #aviso.erro{color:var(--erro);font-weight:600}
+nav{display:flex;flex-direction:column;gap:4px;padding:20px 10px;border-right:1px solid var(--linha)}
+nav button{flex:none;border:0;background:none;text-align:left}
+nav button[aria-current=page]{background:var(--destaque);color:var(--sobre);font-weight:600}
+@media (max-width:760px){main{display:block;min-height:0}nav{flex-direction:row;overflow-x:auto;padding:8px 12px;border:0;border-bottom:1px solid var(--linha)}}
+h2{font-size:1.1rem;margin:0}
+.titulo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}.titulo h1{margin:0}
+.cartao .barra:first-child{margin-top:0}.cartao .barra:last-child{margin-bottom:0}.cartao+.cartao{margin-top:12px}.grade .cartao{margin:0}
+.grade{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.cartao{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:14px;min-width:0}
+.quem{font-size:1.25rem;font-weight:600;color:var(--texto);margin:8px 0;overflow-wrap:anywhere}
+.cartao p:last-child{margin:0}
+.linha{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--linha)}
+.linha small{display:block;color:var(--fraco)}
+.geral{margin-bottom:12px}.geral .linha{border:0;min-height:44px}
+.chave{flex:none;width:54px;min-height:30px;height:30px;padding:0;border:0;border-radius:15px;background:var(--fraco);position:relative}
+.chave::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff}
+.chave::before{content:"";position:absolute;inset:-8px}
+.chave[aria-checked=true]{background:var(--destaque)}.chave[aria-checked=true]::after{left:28px}
+.alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
+#recado{min-height:1.45em}#recado.erro{color:var(--erro);font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
-<h1>Região de exclusão</h1>
-<p>Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.</p>
+<nav id="abas" aria-label="Abas"></nav>
+<div class="conteudo">
+<div id="alertas"></div>
+<div id="recado" role="status" aria-live="polite">Carregando...</div>
+<section id="agora" aria-label="Agora" hidden><h1>Agora</h1><div class="grade" id="ambientes"></div></section>
+<section id="cameras" aria-label="Câmeras" hidden>
+<h1>Câmeras</h1>
+<div class="cartao geral" id="geral"></div>
+<div class="grade" id="cartoes"></div>
+</section>
+<section id="regiao" aria-label="Região de exclusão" hidden>
+<div class="titulo"><button id="voltar">Voltar</button><h1>Região de exclusão</h1></div>
+<div class="cartao">
 <div class="barra">
 <label for="ambiente">Ambiente</label><select id="ambiente"></select>
 <button id="atualizar">Atualizar imagem</button>
 </div>
-<div id="aviso" role="status" aria-live="polite">Carregando...</div>
+<div id="aviso" role="status" aria-live="polite"></div>
+<div class="barra">
+<button id="revalidar" class="principal" hidden>Revalidar região</button>
+<button id="salvar" class="principal" disabled>Salvar região</button>
+<button id="limpar" disabled>Desmarcar tudo</button>
+<button id="apagar" class="perigo" disabled>Apagar região salva</button>
+</div>
+</div>
+<div class="cartao">
 <div class="barra">
 <button id="marcar" aria-pressed="true">Marcar</button>
 <button id="mover" aria-pressed="false">Mover imagem</button>
@@ -43,13 +83,14 @@ canvas{display:block;width:100%;cursor:crosshair}
 <button id="mais" aria-label="Aumentar a imagem">+</button>
 </div>
 <div class="moldura"><canvas id="tela" width="1280" height="720" aria-label="Imagem da câmera com os quadradinhos"></canvas></div>
-<div class="barra">
-<button id="revalidar" class="principal" hidden>Revalidar região</button>
-<button id="salvar" class="principal" disabled>Salvar região</button>
-<button id="limpar" disabled>Desmarcar tudo</button>
-<button id="apagar" disabled>Apagar região salva</button>
 </div>
+<div class="cartao">
+<h2>Como funciona</h2>
+<p>Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.</p>
 <p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.</p>
+</div>
+</section>
+</div>
 </main>
 <script>
 'use strict';
@@ -164,13 +205,111 @@ $('limpar').onclick = () => { marcados.clear(); desenhar(); };
 $('salvar').onclick = () => salvar(pares(marcados));
 $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
+
+// ---------------------------------------------------------------- abas ---
+const ABAS = {agora: 'Agora', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ESPERA = 3000;  // ms entre atualizações, só com a página à vista
+let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
+
+function criar(tipo, texto, classe) {  // os nomes vêm das opções: sempre como texto, nunca como HTML
+  const e = document.createElement(tipo);
+  if (texto) e.textContent = texto;
+  if (classe) e.className = classe;
+  return e;
+}
+function recado(texto, erro) { $('recado').textContent = texto; $('recado').className = erro ? 'erro' : ''; }
+function abrir(nome, ambiente) {
+  aba = ABAS[nome] || nome === 'regiao' ? nome : 'agora';
+  for (const id of [...Object.keys(ABAS), 'regiao']) $(id).hidden = id !== aba;
+  for (const b of $('abas').children) {
+    b.dataset.aba === (aba === 'regiao' ? 'cameras' : aba) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  }
+  history.replaceState(null, '', '#' + aba);
+  recado('');
+  if (aba === 'regiao') {
+    if (ambiente) $('ambiente').value = ambiente;
+    carregar();
+  } else { pedido++; atualizar(); }
+}
+function chave(ambiente, comando, nome, nota) {
+  const linha = criar('div', '', 'linha'), texto = criar('span', nome), b = criar('button', '', 'chave');
+  if (nota) texto.append(criar('small', nota));
+  b.setAttribute('role', 'switch'); b.setAttribute('aria-label', nome);
+  b.dataset.chave = (ambiente || '') + '/' + comando;
+  b.onclick = async () => {
+    const ligar = b.getAttribute('aria-checked') !== 'true';
+    b.disabled = true; mudando++; leitura++;
+    try {
+      const dados = await chamar('api/switch', {room: ambiente, command: comando, on: ligar});
+      recado(dados.saved ? '' : 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.', !dados.saved);
+      mudando--; mostrar(dados);
+    } catch (e) { mudando--; recado(e.message, true); }
+    b.disabled = false; b.focus({preventScroll: true});
+  };
+  linha.append(texto, b);
+  return linha;
+}
+function montar(dados) {
+  $('geral').replaceChildren(chave(null, 'geral', 'Reconhecimento em todas as câmeras'));
+  $('cartoes').replaceChildren(...dados.rooms.map(r => {
+    const c = criar('div', '', 'cartao'), estado = criar('p'), regiao = criar('div', '', 'linha'), b = criar('button', 'Abrir');
+    estado.dataset.camera = r.slug;
+    const texto = criar('span', 'Região de exclusão'), nota = criar('small'); nota.dataset.regiao = r.slug; texto.append(nota);
+    b.setAttribute('aria-label', 'Abrir a região de exclusão: ' + r.name); b.onclick = () => abrir('regiao', r.slug);
+    regiao.append(texto, b);
+    c.append(criar('h2', r.name), estado, ...r.switches.map(s => chave(r.slug, s.command, s.label, s.note)), regiao);
+    return c;
+  }));
+  $('ambiente').replaceChildren(...dados.rooms.map(r => new Option(r.name, r.slug)));
+}
+const REGIAO = {'sem região': 'Nenhuma', 'válida': 'Válida', 'conferindo': 'Conferindo', 'câmera movida': 'Inválida: câmera movida', 'não é válida': 'Inválida'};
+function mostrar(dados) {
+  situacaoGeral = dados; colunas = dados.columns; linhas = dados.rows;
+  // os cartões só são refeitos se as câmeras ou os botões mudarem: refazer sempre tiraria o foco de quem usa o teclado
+  const forma = JSON.stringify(dados.rooms.map(r => [r.slug, r.name, r.switches.map(s => [s.command, s.label, s.note])]));
+  if (forma !== desenhado) { desenhado = forma; montar(dados); }
+  const ligados = {'/geral': dados.all_on};
+  for (const r of dados.rooms) for (const s of r.switches) ligados[r.slug + '/' + s.command] = s.on;
+  for (const b of document.querySelectorAll('.chave')) b.setAttribute('aria-checked', ligados[b.dataset.chave]);
+  const achar = Object.fromEntries(dados.rooms.map(r => [r.slug, r]));
+  for (const e of document.querySelectorAll('[data-camera]')) e.textContent = 'Câmera: ' + achar[e.dataset.camera].camera.toLowerCase();
+  for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = REGIAO[achar[e.dataset.regiao].region] || achar[e.dataset.regiao].region;
+  $('ambientes').replaceChildren(...dados.rooms.map(r => {
+    const c = criar('div', '', 'cartao');
+    c.append(criar('h2', r.name), criar('p', r.who || 'Aguardando', 'quem'));
+    const detalhes = r.camera === 'Desligada' ? [] : ['Câmera: ' + r.camera.toLowerCase(), r.light && 'Luz: ' + r.light];
+    if (detalhes.length) c.append(criar('p', detalhes.filter(Boolean).join(' · ')));
+    return c;
+  }));
+  const avisos = dados.rooms.filter(r => r.region_warning).map(r => r.slug).join();
+  if ($('alertas').dataset.quais !== avisos) {
+    $('alertas').dataset.quais = avisos;
+    $('alertas').replaceChildren(...dados.rooms.filter(r => r.region_warning).map(r => {
+      const a = criar('div', '', 'alerta'), b = criar('button', 'Abrir região');
+      b.onclick = () => abrir('regiao', r.slug); a.append(criar('span', r.name + ': a região de exclusão não é válida.'), b);
+      return a;
+    }));
+  }
+}
+async function atualizar() {
+  const esta = ++leitura;
+  try {
+    const dados = await chamar('api/status');
+    // uma leitura pedida antes de um botão ser apertado traria o estado antigo de volta
+    if (esta !== leitura || mudando) return;
+    if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
+    mostrar(dados);
+  } catch (e) { if (esta === leitura) { recado(e.message, true); $('recado').dataset.queda = '1'; } }
+}
+$('voltar').onclick = () => abrir('cameras');
 (async () => {
   modo(true); ampliar(1);
-  try {
-    const dados = await chamar('api/rooms'); colunas = dados.columns; linhas = dados.rows;
-    for (const r of dados.rooms) $('ambiente').add(new Option(r.name, r.slug));
-    await carregar();
-  } catch (e) { avisar(e.message, true); }
+  for (const [id, nome] of Object.entries(ABAS)) {
+    const b = criar('button', nome); b.dataset.aba = id; b.onclick = () => abrir(id); $('abas').append(b);
+  }
+  await atualizar();
+  abrir(location.hash.slice(1) === 'cameras' ? 'cameras' : 'agora');
+  setInterval(() => { if (!document.hidden && !mudando) atualizar(); }, ESPERA);
 })();
 </script>
 </body>

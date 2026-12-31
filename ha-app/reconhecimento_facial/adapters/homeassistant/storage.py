@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -33,12 +34,16 @@ PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Junt
 RESTORE = SHARE / 'juntar_amostras.json'
 
 
+_writing = threading.Lock()  # os comandos do MQTT e os da página chegam em linhas de execução diferentes
+
+
 def _write_json(path: Path, content) -> bool:
     """Grava de uma vez (False: não deu). Disco cheio não derruba o App: o ajuste vale até ele reiniciar."""
     tmp = path.with_name(path.name + '.tmp')
     try:
-        tmp.write_text(json.dumps(content), encoding='utf-8')
-        os.replace(tmp, path)
+        with _writing:
+            tmp.write_text(json.dumps(content), encoding='utf-8')
+            os.replace(tmp, path)
     except OSError as e:
         if (text := error_text(f'gravar {path.name}', e)) is not None:
             log(text)
@@ -46,25 +51,20 @@ def _write_json(path: Path, content) -> bool:
     return True
 
 
-def load_switches() -> tuple[bool, set[str], set[str], set[str], set[str]]:
-    """(geral ligado, ambientes desligados, sem a foto do cadastro na lista, sem confirmar pessoas,
-    medindo o ângulo do rosto), pelo slug.
+def load_switches() -> tuple[bool, dict[str, set[str]]]:
+    """(geral ligado, {chave: ambientes}); as chaves são as de mqtt.SWITCHES e os ambientes vão pelo slug.
 
     Valem também depois de reiniciar o App.
     """
     try:
         raw = json.loads(SWITCHES.read_text(encoding='utf-8'))
-        return (bool(raw.get('all_on', True)), {str(s) for s in raw.get('rooms_off', [])},
-                {str(s) for s in raw.get('photos_off', [])}, {str(s) for s in raw.get('confirm_off', [])},
-                {str(s) for s in raw.get('angle_on', [])})
+        return bool(raw.get('all_on', True)), {key: {str(s) for s in slugs} for key, slugs in raw.items() if key != 'all_on'}
     except (OSError, ValueError, TypeError, AttributeError):
-        return True, set(), set(), set(), set()
+        return True, {}
 
 
-def save_switches(all_on: bool, rooms_off: set[str], photos_off: set[str], confirm_off: set[str],
-                  angle_on: set[str]) -> None:
-    _write_json(SWITCHES, {'all_on': all_on, 'rooms_off': sorted(rooms_off), 'photos_off': sorted(photos_off),
-                           'confirm_off': sorted(confirm_off), 'angle_on': sorted(angle_on)})
+def save_switches(all_on: bool, kept: dict[str, set[str]]) -> bool:
+    return _write_json(SWITCHES, {'all_on': all_on, **{key: sorted(slugs) for key, slugs in kept.items()}})
 
 
 def load_prefs() -> dict:

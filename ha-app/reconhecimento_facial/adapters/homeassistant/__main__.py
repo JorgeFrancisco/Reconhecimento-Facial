@@ -185,7 +185,7 @@ class HomeAssistantApp:
                        open_second(s, self.gallery))
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
-        self.panel = Panel(self.rooms)  # página do App no HA: região de exclusão
+        self.panel = Panel(self.rooms, self.pub, s.confirm_people)  # página do App
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -260,7 +260,8 @@ class HomeAssistantApp:
         room.engine.confirmer.turn(room.entities.confirm_on)
         room.engine.measure_angle = room.entities.angle_on
         if room.camera.motion_entity:  # sensor de movimento da câmera (lido em segundo plano)
-            room.engine.set_camera_motion(self.motion.moving(room.camera.motion_entity))
+            moving = self.motion.moving(room.camera.motion_entity) if room.entities.motion_on else None
+            room.engine.set_camera_motion(moving)
         room.sync_detail()
 
     @staticmethod

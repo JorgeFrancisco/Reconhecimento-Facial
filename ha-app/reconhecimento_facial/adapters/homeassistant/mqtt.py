@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import time
+from typing import NamedTuple
 
 import paho.mqtt.client as mqtt
 
@@ -54,6 +55,7 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
     '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora', '_regiao_invalida',
+    '_movimento',
 )
 SHARED_SUFFIXES = (
     '_amostras_id', '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
@@ -126,12 +128,45 @@ def photo_seconds(value, fallback: float = photo_swap.DURATION) -> float:
         return fallback
 
 
+class Switch(NamedTuple):
+    """Interruptor de cada câmera. O HA e a página do App mostram os desta lista: um novo entra só aqui (e no Room)."""
+    command: str  # tópico <ambiente>/<command>/set
+    attr: str  # atributo do Room
+    name: str  # nome no HA e no log ("Reconhecimento" da Sala)
+    label: str  # nome na página do App
+    suffix: str  # do unique_id: não pode mudar
+    entity: str  # começo do entity_id sugerido
+    icon: str
+    kept: str = ''  # chave no arquivo dos ambientes fora do padrão (vazio: não é guardado)
+    needs_sensor: bool = False  # só para câmera com sensor de movimento
+
+    def fits(self, camera: CameraConfig) -> bool:
+        return bool(camera.motion_entity) or not self.needs_sensor
+
+
+SWITCHES = (
+    # com o geral desligado, o Reconhecimento continua disponível e guarda o estado (ao religar o geral, o ambiente
+    # volta como estava); o painel mostra o botão desabilitado ("indisponível" no HA parece erro da integração)
+    Switch('ligado', 'enabled', 'Reconhecimento', 'Reconhecer rostos', '_ligado', 'reconhecimento', 'mdi:cctv', 'rooms_off'),
+    Switch('confirmar', 'confirm_on', 'Confirmar pessoas', 'Confirmar pessoas', '_confirmar', 'confirmar_pessoas',
+           'mdi:account-check', 'confirm_off'),
+    # desligado, a lista mostra só nome e ID (a malha continua com o próprio interruptor)
+    Switch('foto', 'photo_on', 'Foto do cadastro', 'Foto do cadastro na lista', '_foto', 'foto_do_cadastro',
+           'mdi:account-box', 'photos_off'),
+    Switch('malha', 'mesh_on', 'Malha facial', 'Malha facial na lista', '_malha', 'malha_facial', 'mdi:face-man-shimmer'),
+    # só registro (log e atributos das Passagens); desligado, o modelo do ângulo não roda
+    Switch('angulo', 'angle_on', 'Medir ângulo do rosto', 'Medir ângulo do rosto', '_angulo', 'medir_angulo_do_rosto',
+           'mdi:angle-acute', 'angle_on'),
+    Switch('marcar', 'marks_on', 'Marcar rostos no vídeo', 'Marcar rostos no vídeo', '_marcar', 'marcar_rostos_no_video',
+           'mdi:selection'),
+    # desligado, o App usa só a detecção de movimento dele, como numa câmera sem sensor
+    Switch('movimento', 'motion_on', 'Usar o sensor de movimento', 'Usar o sensor de movimento da câmera', '_movimento',
+           'usar_sensor_de_movimento', 'mdi:motion-sensor', 'motion_off', needs_sensor=True),
+)
+
+
 class Room:
     """Entidades de um ambiente."""
-
-    # interruptores guardados em /data: comando -> (atributo, nome no log)
-    SAVED = {'ligado': ('enabled', 'Reconhecimento'), 'foto': ('photo_on', 'Foto do cadastro'),
-             'confirmar': ('confirm_on', 'Confirmar pessoas'), 'angulo': ('angle_on', 'Medir ângulo do rosto')}
 
     def __init__(self, link: Publisher, camera: CameraConfig) -> None:
         self.link, self.camera = link, camera
@@ -141,14 +176,10 @@ class Room:
             'identifiers': [f'{PREFIX}_{self.slug}'], 'name': f'Reconhecimento Facial - {camera.room}',
             'via_device': PREFIX, **MODEL,
         }
-        self.mesh_on = False  # interruptor "Malha facial" (começa desligado): malha na lista
-        self.enabled = True  # interruptor "Reconhecimento" do ambiente (o Publisher carrega o salvo)
-        self.photo_on = True  # interruptor "Foto do cadastro": foto na lista (o Publisher carrega o salvo)
-        self.confirm_on = True  # interruptor "Confirmar pessoas" (o Publisher carrega o salvo)
-        self.angle_on = False  # interruptor "Medir ângulo do rosto" (começa desligado; o Publisher carrega o salvo)
+        # um atributo por interruptor de SWITCHES (o Publisher carrega os salvos)
+        self.enabled = self.photo_on = self.confirm_on = self.motion_on = True
+        self.mesh_on = self.angle_on = self.marks_on = False
         self.photos_pending = True  # republica a lista de quem está no ambiente
-        # interruptor "Marcar rostos no vídeo" (começa desligado, como a malha): publica as caixas dos rostos
-        self.marks_on = False
         self._last_marks: str | None = None
         self._last_countdown = '—'
         self._last_state: tuple | None = None
@@ -164,22 +195,6 @@ class Room:
         announce(cli, 'sensor', s, '', self.device, f'sensor.quem_esta_{c.in_room.split()[0]}_{s}', {
             'name': f'Quem está {c.in_room}', 'state_topic': f'{b}/estado',
             'json_attributes_topic': f'{b}/atributos', 'icon': 'mdi:face-recognition',
-        })
-        announce(cli, 'switch', s, '_malha', self.device, f'switch.malha_facial_{s}', {
-            'name': f'Malha facial {c.of_room}', 'command_topic': f'{b}/malha/set',
-            'state_topic': f'{b}/malha/estado', 'icon': 'mdi:face-man-shimmer',
-        })
-        announce(cli, 'switch', s, '_ligado', self.device, f'switch.reconhecimento_{s}', {
-            'name': f'Reconhecimento {c.of_room}', 'command_topic': f'{b}/ligado/set',
-            # com o geral desligado continua disponível e guarda o estado (ao religar o geral, o
-            # ambiente volta como estava); o painel mostra o botão desabilitado ("indisponível" no HA
-            # parece erro da integração)
-            'state_topic': f'{b}/ligado/estado', 'icon': 'mdi:cctv',
-        })
-        announce(cli, 'switch', s, '_foto', self.device, f'switch.foto_do_cadastro_{s}', {
-            # desligado, a lista mostra só nome e ID (a malha continua com o próprio interruptor)
-            'name': f'Foto do cadastro {c.of_room}', 'command_topic': f'{b}/foto/set',
-            'state_topic': f'{b}/foto/estado', 'icon': 'mdi:account-box',
         })
         # a imagem da malha separada saiu (a malha agora aparece na lista): apaga a entidade antiga
         cli.publish(f'homeassistant/camera/{PREFIX}_{s}_malha_imagem/config', '', retain=True)
@@ -210,21 +225,8 @@ class Room:
             'name': f'Confiança da pessoa confirmada {c.in_room}', 'state_topic': f'{b}/confirmada',
             'value_template': '{{ value_json.confianca }}', 'state_class': 'measurement', 'icon': 'mdi:gauge',
         })
-        announce(cli, 'switch', s, '_confirmar', self.device, f'switch.confirmar_pessoas_{s}', {
-            'name': f'Confirmar pessoas {c.of_room}', 'command_topic': f'{b}/confirmar/set',
-            'state_topic': f'{b}/confirmar/estado', 'icon': 'mdi:account-check',
-        })
-        announce(cli, 'switch', s, '_angulo', self.device, f'switch.medir_angulo_do_rosto_{s}', {
-            # só registro (log e atributos das Passagens); desligado, o modelo do ângulo não roda aqui
-            'name': f'Medir ângulo do rosto {c.of_room}', 'command_topic': f'{b}/angulo/set',
-            'state_topic': f'{b}/angulo/estado', 'icon': 'mdi:angle-acute',
-        })
         announce(cli, 'sensor', s, '_angulo_agora', self.device, f'sensor.angulo_do_rosto_{s}', {
             'name': f'Ângulo do rosto agora {c.in_room}', 'state_topic': f'{b}/angulo/agora', 'icon': 'mdi:angle-acute',
-        })
-        announce(cli, 'switch', s, '_marcar', self.device, f'switch.marcar_rostos_no_video_{s}', {
-            'name': f'Marcar rostos no vídeo {c.of_room}', 'command_topic': f'{b}/marcar/set',
-            'state_topic': f'{b}/marcar/estado', 'icon': 'mdi:selection',
         })
         announce(cli, 'sensor', s, '_rostos', self.device, f'sensor.rostos_no_video_{s}', {
             # quantos rostos e, no atributo `rostos`, a caixa de cada um em % ([x, y, largura, altura]);
@@ -237,54 +239,62 @@ class Room:
             'name': f'Região de exclusão inválida {c.in_room}', 'state_topic': f'{b}/regiao_invalida',
             'device_class': 'problem', 'icon': 'mdi:selection-off',
         })
-        cli.subscribe(f'{b}/malha/set')
-        cli.subscribe(f'{b}/marcar/set')
-        cli.subscribe(f'{b}/ligado/set')
-        cli.subscribe(f'{b}/foto/set')
-        cli.subscribe(f'{b}/confirmar/set')
-        cli.subscribe(f'{b}/angulo/set')
-        cli.publish(f'{b}/angulo/estado', 'ON' if self.angle_on else 'OFF', retain=True)
-        cli.publish(f'{b}/confirmar/estado', 'ON' if self.confirm_on else 'OFF', retain=True)
-        cli.publish(f'{b}/malha/estado', 'ON' if self.mesh_on else 'OFF', retain=True)
-        cli.publish(f'{b}/foto/estado', 'ON' if self.photo_on else 'OFF', retain=True)
-        cli.publish(f'{b}/ligado/estado', 'ON' if self.enabled else 'OFF', retain=True)
+        for switch in SWITCHES:
+            if not switch.fits(c):  # a câmera não tem o recurso: sem interruptor (e apaga o de antes, se havia)
+                cli.publish(f'homeassistant/switch/{PREFIX}_{s}{switch.suffix}/config', '', retain=True)
+                continue
+            announce(cli, 'switch', s, switch.suffix, self.device, f'switch.{switch.entity}_{s}', {
+                'name': f'{switch.name} {c.of_room}', 'command_topic': f'{b}/{switch.command}/set',
+                'state_topic': f'{b}/{switch.command}/estado', 'icon': switch.icon,
+            })
+            cli.subscribe(f'{b}/{switch.command}/set')
+            cli.publish(f'{b}/{switch.command}/estado', 'ON' if self.is_on(switch) else 'OFF', retain=True)
         cli.publish(f'{b}/contagem', self._last_countdown, retain=True)
-        cli.publish(f'{b}/marcar/estado', 'ON' if self.marks_on else 'OFF', retain=True)
         self._last_marks = None
         self.marks([], cli)  # nenhum quadrado até a próxima detecção
         self.photos_pending = True  # republica a lista após reconectar
         self._last_state = None  # republica o estado após reconectar
         self._last_light = self._last_confirmed = self._last_angle = self._last_region = None
 
-    def on_message(self, cli, topic: str, text: str) -> bool:
-        on = text.upper() == 'ON'
-        command = topic.removeprefix(f'{self.base}/').removesuffix('/set')
-        if topic == f'{self.base}/{command}/set' and command in self.SAVED:
-            attr, name = self.SAVED[command]
-            if on != getattr(self, attr):
-                setattr(self, attr, on)  # o laço aplica na próxima volta
-                log(f'{name} {self.camera.of_room}: {"ligado" if on else "desligado"}')
-                self.link.save_switches()
-                self.photos_pending = True  # a lista pode mudar (com ou sem a foto)
-            cli.publish(f'{self.base}/{command}/estado', 'ON' if on else 'OFF', retain=True)
-            return True
-        if topic == f'{self.base}/marcar/set':
-            if on != self.marks_on:
-                self.marks_on = on
-                log(f'Marcar rostos no vídeo {self.camera.of_room} {"ligado" if on else "desligado"}')
+    def is_on(self, switch: Switch) -> bool:
+        return getattr(self, switch.attr)
+
+    def switches(self) -> list[Switch]:
+        """Os interruptores que esta câmera tem."""
+        return [switch for switch in SWITCHES if switch.fits(self.camera)]
+
+    def turn(self, switch: Switch, on: bool, cli=None) -> bool:
+        """Liga ou desliga, pelo HA ou pela página do App; o laço aplica na próxima volta. False: não foi possível gravar."""
+        cli, saved = cli or self.link.cli, True
+        if on != self.is_on(switch):
+            setattr(self, switch.attr, on)
+            log(f'{switch.name} {self.camera.of_room}: {"ligado" if on else "desligado"}')
+            if switch.kept:
+                saved = self.link.save_switches()
+            self.photos_pending = True  # a lista pode mudar (com ou sem a foto ou a malha)
+        if switch.attr == 'marks_on':
             self._last_marks = None  # ligado: a próxima detecção publica mesmo sem mudança
             if not on:
                 self.marks([], cli)  # tira os quadrados do vídeo
-            cli.publish(f'{self.base}/marcar/estado', 'ON' if on else 'OFF', retain=True)
-            return True
-        if topic != f'{self.base}/malha/set':
-            return False
-        if on != self.mesh_on:
-            self.mesh_on = on
-            log(f'Malha facial {self.camera.of_room} {"ligada" if on else "desligada"}')
-            self.photos_pending = True  # a lista ganha ou perde a coluna da malha
-        cli.publish(f'{self.base}/malha/estado', 'ON' if on else 'OFF', retain=True)
-        return True
+        cli.publish(f'{self.base}/{switch.command}/estado', 'ON' if on else 'OFF', retain=True)
+        return saved
+
+    def on_message(self, cli, topic: str, text: str) -> bool:
+        for switch in self.switches():
+            if topic == f'{self.base}/{switch.command}/set':
+                self.turn(switch, text.upper() == 'ON', cli)
+                return True
+        return False
+
+    @property
+    def shown(self) -> tuple[str, str]:
+        """(quem está, luz) como publicados por último, para a página do App."""
+        state = self._last_state
+        return state[0] if state else '', self._last_light or ''
+
+    @property
+    def region_warning(self) -> bool:
+        return self._last_region is True
 
     def state(self, text: str, attributes: dict) -> None:
         key = (text, json.dumps(attributes, sort_keys=True, default=str))
@@ -353,12 +363,11 @@ class Publisher:
         service = mqtt_service()
         self.rooms = [Room(self, c) for c in cameras]
         # interruptor geral (desligado, nenhuma câmera é processada) e os de cada ambiente, salvos em /data
-        self.all_on, rooms_off, photos_off, confirm_off, angle_on = storage.load_switches()
+        self.all_on, kept = storage.load_switches()
         for room in self.rooms:
-            room.enabled = room.slug not in rooms_off
-            room.photo_on = room.slug not in photos_off
-            room.confirm_on = room.slug not in confirm_off
-            room.angle_on = room.slug in angle_on
+            for switch in SWITCHES:
+                if room.slug in kept.get(switch.kept, ()):  # fora do padrão do interruptor
+                    setattr(room, switch.attr, not getattr(room, switch.attr))
         self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro ambiente (compatibilidade)
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
@@ -435,11 +444,11 @@ class Publisher:
     def _shared(self, cli, kind: str, suffix: str, config: dict, entity_id: str | None = None) -> None:
         self.announce(cli, kind, self.shared_slug, suffix, SHARED_DEVICE, entity_id, config)
 
-    def save_switches(self) -> None:
-        storage.save_switches(self.all_on, {r.slug for r in self.rooms if not r.enabled},
-                              {r.slug for r in self.rooms if not r.photo_on},
-                              {r.slug for r in self.rooms if not r.confirm_on},
-                              {r.slug for r in self.rooms if r.angle_on})
+    def save_switches(self) -> bool:
+        # as chaves dizem o que foge do padrão: "..._off" lista os desligados, "angle_on" os ligados
+        return storage.save_switches(self.all_on, {
+            switch.kept: {r.slug for r in self.rooms if r.is_on(switch) != switch.kept.endswith('_off')}
+            for switch in SWITCHES if switch.kept})
 
     def room_active(self, room: Room) -> bool:
         """O ambiente é processado: interruptor geral e o do ambiente ligados."""
@@ -724,12 +733,17 @@ class Publisher:
         self.images_after = time.monotonic() + IMAGES_DELAY
 
     def _set_all(self, cli, text: str) -> None:
-        on = text.upper() == 'ON'
+        self.turn_all(text.upper() == 'ON', cli)
+
+    def turn_all(self, on: bool, cli=None) -> bool:
+        """Interruptor geral, pelo HA ou pela página do App. False: não foi possível gravar."""
+        saved = True
         if on != self.all_on:
             self.all_on = on
             log(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
-            self.save_switches()
-        cli.publish(f'{self.base}/geral/estado', 'ON' if on else 'OFF', retain=True)
+            saved = self.save_switches()
+        (cli or self.cli).publish(f'{self.base}/geral/estado', 'ON' if on else 'OFF', retain=True)
+        return saved
 
     def _set_enroll_name(self, cli, text: str) -> None:
         self.enroll_name = text[:40]
