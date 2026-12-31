@@ -516,7 +516,8 @@ class PanelTest(base.AppTest):
         """Duas pessoas no ambiente: a contagem fica no cartão de quem saiu de vista, não solta no do ambiente."""
         self.turns(1)
         self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')
-        presence, now = self.room.engine.presence, time.time()
+        presence = self.room.engine.presence
+        now = time.time() - (time.monotonic() - self.room.seen_at)  # a contagem parte do último quadro, não do relógio
 
         def shown():
             self.app.publish_list(self.room, self.app.publish_presence(self.room))
@@ -528,18 +529,15 @@ class PanelTest(base.AppTest):
             with self.subTest(photos=photos):
                 self.room.entities.photo_on = photos
                 presence.mark('Ana', now)
-                presence.mark('Bia', now - 20)
+                presence.mark('Bia', now - 20.5)  # longe da fronteira do arredondamento
                 [ana, bia] = shown()
                 self.assertEqual(ana, ('Ana', ['Na imagem agora']))
-                self.assertEqual(bia[0], 'Bia')
-                self.assertRegex(bia[1][0], r'^Fora de vista, sai em 00:(40|39)$')
+                self.assertEqual(bia, ('Bia', ['Fora de vista, sai em 00:40']))
                 presence.clear()
                 presence.mark_unidentified(now)  # sem nome: a situação vai no cartão do aviso
                 self.assertEqual(shown(), [('Alguém não identificado', ['Na imagem agora'])])
-                presence.mark_unidentified(now - 20)
-                [(name, [note])] = shown()
-                self.assertEqual(name, 'Alguém não identificado')
-                self.assertRegex(note, r'^Fora de vista, sai em 00:(40|39)$')
+                presence.mark_unidentified(now - 20.5)
+                self.assertEqual(shown(), [('Alguém não identificado', ['Fora de vista, sai em 00:40'])])
                 presence.clear()
                 self.assertEqual(shown(), [('Ninguém', [])])
 
