@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.87
+
+- **Nomes padronizados dos sensores:** "Quem está no ambiente Sala" (`sensor.quem_esta_no_ambiente_sala`) e "Pessoa confirmada no ambiente
+  Sala" (`sensor.pessoa_confirmada_no_ambiente_sala`), com o nome do ambiente sempre no fim. O nome exibido muda sozinho. O identificador
+  (`sensor...`) só é novo em instalação nova: nas que já existem, o Home Assistant mantém o antigo até você renomeá-lo.
+
 ## 1.3.86
 
 - **Menos entidades no Home Assistant:** ficam só as que servem às automações. Em cada ambiente: quem está, pessoa confirmada, região de

@@ -180,19 +180,19 @@ class Room:
     def announce(self, cli) -> None:
         c, b, s = self.camera, self.base, self.slug
         announce = self.link.announce
-        announce(cli, 'sensor', s, '', self.device, f'sensor.quem_esta_{c.in_room.split()[0]}_{s}', {
-            'name': f'Quem está {c.in_room}', 'state_topic': f'{b}/estado',
+        announce(cli, 'sensor', s, '', self.device, f'sensor.quem_esta_no_ambiente_{s}', {
+            'name': f'Quem está no ambiente {c.room}', 'state_topic': f'{b}/estado',
             'json_attributes_topic': f'{b}/atributos', 'icon': 'mdi:face-recognition',
         })
         forget_old(cli, s, OLD_ROOM_ENTITIES, OLD_ROOM_TOPICS)
         # uma mensagem só (JSON): o nome e a confiança (nos atributos) mudam juntos
-        announce(cli, 'sensor', s, '_confirmada', self.device, f'sensor.pessoa_confirmada_{c.in_room.split()[0]}_{s}', {
-            'name': f'Pessoa confirmada {c.in_room}', 'state_topic': f'{b}/confirmada',
+        announce(cli, 'sensor', s, '_confirmada', self.device, f'sensor.pessoa_confirmada_no_ambiente_{s}', {
+            'name': f'Pessoa confirmada no ambiente {c.room}', 'state_topic': f'{b}/confirmada',
             'value_template': '{{ value_json.texto }}', 'json_attributes_topic': f'{b}/confirmada',
             'icon': 'mdi:account-check',
         })
         announce(cli, 'binary_sensor', s, '_regiao_invalida', self.device, f'binary_sensor.regiao_de_exclusao_invalida_{s}', {
-            'name': f'Região de exclusão inválida {c.in_room}', 'state_topic': f'{b}/regiao_invalida',
+            'name': f'Região de exclusão inválida no ambiente {c.room}', 'state_topic': f'{b}/regiao_invalida',
             'device_class': 'problem', 'icon': 'mdi:selection-off',
         })
         for switch in SWITCHES:

@@ -1,13 +1,13 @@
 # Reconhecimento Facial
 
 Lê uma ou mais câmeras RTSP (direto da câmera ou via go2rtc), reconhece rostos com o uniface e
-cria no Home Assistant, para cada ambiente, o sensor **Quem está na Sala**
-(`sensor.quem_esta_na_sala`), com o estado "Ana", "Ana e Desconhecido",
+cria no Home Assistant, para cada ambiente, o sensor **Quem está no ambiente Sala**
+(`sensor.quem_esta_no_ambiente_sala`), com o estado "Ana", "Ana e Desconhecido",
 "Desconhecido", "Alguém não identificado" (viu um rosto, mas não foi possível saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
-Cada ambiente tem os próprios sensores, com o nome dele: uma câmera no Escritório cria **Quem está no Escritório**
-(`sensor.quem_esta_no_escritorio`). Neste texto, a Sala é só o exemplo.
+Cada ambiente tem os próprios sensores, com o nome dele: uma câmera no Escritório cria **Quem está no ambiente Escritório**
+(`sensor.quem_esta_no_ambiente_escritorio`). Neste texto, a Sala é só o exemplo.
 
 ## O que vai para o Home Assistant
 
@@ -36,7 +36,7 @@ para e explica no log, sem alterar nada: as amostras de um modelo não servem pa
 **O sensor de presença não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera pode
 ser reconhecida como a pessoa, e o sensor **Quem está** mostra o nome dela normalmente.
 
-O sensor **Pessoa confirmada na Sala** é mais rigoroso: exige rosto de frente em vários quadros seguidos,
+O sensor **Pessoa confirmada no ambiente Sala** é mais rigoroso: exige rosto de frente em vários quadros seguidos,
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
 maior e luminosidade baixa não foram testados. O atributo `confianca` traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
@@ -62,7 +62,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - `room`: nome do ambiente; `source`: endereço RTSP, da própria câmera
   (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
   `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
-  `article` (opcional): `a` ou `o`, para os nomes ficarem "na Sala" / "no Escritório".
+  `article` (opcional): `a` ou `o`, para os textos ficarem "da Sala" / "do Escritório".
 - `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
   com `subtype=1`; de preferência 640x360, na proporção do principal: um secundário achatado em
   640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo da
@@ -92,7 +92,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - O nome do ambiente vira o identificador das entidades no HA: sem acentos, em minúsculas e com
   `_` no lugar de espaço e pontuação ("Sala 1" e "Sala-1" viram os dois `sala_1`). Um ambiente
   cujo identificador coincidiria com o de outro (o mesmo nome escrito de outro jeito, ou
-  "Sala Confirmada" junto com "Sala", que já tem a entidade "Pessoa confirmada na Sala") ou que não tem letras ou
+  "Sala Confirmada" junto com "Sala", que já tem a entidade "Pessoa confirmada no ambiente Sala") ou que não tem letras ou
   números latinos é **ignorado**, com o motivo no log do App; os demais funcionam normalmente.
 - Cada ambiente vira um **dispositivo** no HA ("Reconhecimento Facial - Escritório"). Em Configurações > Dispositivos, ponha cada
   um na área do ambiente.
@@ -106,7 +106,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 
 ## Quando a análise falha
 
-O sensor **Quem está na Sala** também avisa quando o App não consegue ver o ambiente, para uma
+O sensor **Quem está no ambiente Sala** também avisa quando o App não consegue ver o ambiente, para uma
 automação não confundir isso com ambiente vazio:
 
 - **Sem câmera**: o vídeo caiu (o atributo `camera_conectada` fica `false`). Com dois streams, também
@@ -124,7 +124,7 @@ seja um nome".
 
 ## Passagens (histórico detalhado)
 
-O sensor **Quem está na Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
+O sensor **Quem está no ambiente Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
 Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
 aparece como "Alguém não identificado", se não houver ninguém com nome no ambiente. Para contar a história toda, toda vez que um rosto sai de vista, a aba
 **Histórico** da página do App e o log recebem uma linha como

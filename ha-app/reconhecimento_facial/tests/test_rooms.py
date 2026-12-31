@@ -62,6 +62,16 @@ class SuffixListTest(unittest.TestCase):
         self.assertEqual({uid for uid, _ in announced(['Sala', 'Escritório'])}, expected)
 
 
+    def test_every_room_has_the_same_pattern_of_names(self):
+        announced(['Sala', 'Escritório'])
+        found = {json.loads(p)['default_entity_id']: json.loads(p)['name'] for t, p in announced.client.published
+                 if t.startswith('homeassistant/sensor/') and p}
+        self.assertEqual(found, {
+            'sensor.quem_esta_no_ambiente_sala': 'Quem está no ambiente Sala',
+            'sensor.quem_esta_no_ambiente_escritorio': 'Quem está no ambiente Escritório',
+            'sensor.pessoa_confirmada_no_ambiente_sala': 'Pessoa confirmada no ambiente Sala',
+            'sensor.pessoa_confirmada_no_ambiente_escritorio': 'Pessoa confirmada no ambiente Escritório'})
+
     def test_the_app_listens_to_every_command_it_announces(self):
         # o botão "Trocar foto do ID" saiu na 1.3.3 sem inscrição: apertar não fazia nada
         announced(['Sala', 'Escritório'])

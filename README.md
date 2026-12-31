@@ -179,13 +179,13 @@ Câmera RTSP ─┬─ principal (3 MP) ─────────────�
 
 Cada câmera (opção **Câmeras**: `room`, `source` e, opcional, `article` "a"/"o") vira um
 dispositivo do ambiente, que pode ser posto na área dele. A tabela mostra a Sala; um
-Escritório ganha `sensor.quem_esta_no_escritorio` e assim por diante. O HA recebe só o que serve às automações: vídeo,
+Escritório ganha `sensor.quem_esta_no_ambiente_escritorio` e assim por diante. O HA recebe só o que serve às automações: vídeo,
 cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
 
 | Entidade | O que é |
 |---|---|
-| `sensor.quem_esta_na_sala` | Nomes de quem está no ambiente ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o ambiente, e o atributo `erro` traz o motivo |
-| `sensor.pessoa_confirmada_na_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem a confiança (a menor semelhança, de 0 a 100), o horário, a prova de vida e a última confirmação |
+| `sensor.quem_esta_no_ambiente_sala` | Nomes de quem está no ambiente ("Alguém não identificado" se viu um rosto sem conseguir dar o nome, ou "Ninguém"); "Erro na análise" ou "Sem câmera" quando o App não consegue ver o ambiente, e o atributo `erro` traz o motivo |
+| `sensor.pessoa_confirmada_no_ambiente_sala` | Quem foi reconhecido com regras mais rigorosas (de frente, vários quadros, prova de vida); os atributos trazem a confiança (a menor semelhança, de 0 a 100), o horário, a prova de vida e a última confirmação |
 | `switch.reconhecimento_sala` | Liga e desliga o reconhecimento naquele ambiente; desligado, o vídeo é fechado |
 | `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele ambiente (começa ligado) |
 | `binary_sensor.regiao_de_exclusao_invalida_sala` | Ligado quando a região de exclusão está há 2 minutos sem ser válida; volta ao normal ao apertar **Revalidar região** na página do App, ou quando o App reconhece o lugar |
