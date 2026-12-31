@@ -23,7 +23,8 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--destaque);outl
 .moldura{overflow:auto;border:1px solid var(--linha);border-radius:8px;background:#000;max-height:75vh}
 canvas{display:block;width:100%;cursor:crosshair}
 #aviso{min-height:1.45em;color:var(--texto)}
-#aviso.erro{color:var(--erro)}
+#aviso.erro{color:var(--erro);font-weight:600}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -43,23 +44,29 @@ canvas{display:block;width:100%;cursor:crosshair}
 </div>
 <div class="moldura"><canvas id="tela" width="1280" height="720" aria-label="Imagem da câmera com os quadradinhos"></canvas></div>
 <div class="barra">
+<button id="revalidar" class="principal" hidden>Revalidar região</button>
 <button id="salvar" class="principal" disabled>Salvar região</button>
 <button id="limpar" disabled>Desmarcar tudo</button>
 <button id="apagar" disabled>Apagar região salva</button>
 </div>
-<p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. Se a câmera for movida, a região deixa de ser válida. Ela volta a ser válida quando a câmera retornar à mesma posição.</p>
+<p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.</p>
 </main>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const tela = $('tela'), ctx = tela.getContext('2d');
-let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salva = false, pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
+let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salvos = [], estado = '', pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
+const INVALIDOS = ['câmera movida', 'não é válida'];
+const REVALIDAR = 'Se os quadradinhos estiverem sobre o lugar certo, aperte Revalidar região. Caso contrário, marque uma nova região.';
 const textos = {'sem região': 'Nenhuma região marcada neste ambiente.', 'válida': 'Região válida.',
-  'câmera movida': 'A região salva não é válida: a câmera foi movida. Retorne a câmera à posição anterior ou marque uma nova região.',
-  'não é válida': 'A região salva não é válida: a imagem atual não corresponde à da marcação. Retorne a câmera à posição anterior ou marque uma nova região.',
+  'câmera movida': 'A região salva não é válida: a câmera foi movida. ' + REVALIDAR,
+  'não é válida': 'A região salva não é válida: a imagem atual não corresponde à da marcação. ' + REVALIDAR,
   'conferindo': 'Conferindo se a região salva é válida. Isso leva até 30 segundos. Em seguida, aperte Atualizar imagem.'};
 
 function avisar(texto, erro) { $('aviso').textContent = texto; $('aviso').className = erro ? 'erro' : ''; }
+function situacao(dados) { salvos = dados.cells.map(String); estado = dados.state; }
+function avisarEstado() { avisar(textos[estado] || estado, INVALIDOS.includes(estado)); }
+const pares = celulas => [...celulas].map(c => c.split(',').map(Number));
 async function chamar(caminho, corpo) {
   const opcoes = corpo ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)} : {};
   let resposta, dados;
@@ -71,7 +78,10 @@ async function chamar(caminho, corpo) {
 function botoes() {
   $('salvar').disabled = ocupado || !foto || !marcados.size;
   $('limpar').disabled = ocupado || !marcados.size;
-  $('apagar').disabled = ocupado || !salva;
+  $('apagar').disabled = ocupado || !salvos.length;
+  $('revalidar').hidden = !INVALIDOS.includes(estado);
+  // com os quadradinhos alterados, o botão certo é o Salvar
+  $('revalidar').disabled = ocupado || !foto || marcados.size !== salvos.length || !salvos.every(c => marcados.has(c));
 }
 function desenhar() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, tela.width, tela.height);
@@ -86,19 +96,18 @@ function desenhar() {
 }
 async function carregar() {
   const este = ++pedido, ambiente = $('ambiente').value;
-  foto = idFoto = null; marcados.clear(); salva = false; avisar('Carregando a imagem...'); desenhar();
+  foto = idFoto = null; marcados.clear(); salvos = []; estado = ''; avisar('Carregando a imagem...'); desenhar();
   try {
     const dados = await chamar('api/image?room=' + encodeURIComponent(ambiente));
     const nova = new Image(); nova.src = 'data:image/jpeg;base64,' + dados.jpeg; await nova.decode();
     if (este !== pedido) return;
-    foto = nova; idFoto = dados.id; salva = dados.cells.length > 0;
+    foto = nova; idFoto = dados.id; situacao(dados); marcados = new Set(salvos);
     tela.width = 1280; tela.height = Math.round(1280 * nova.height / nova.width);
-    if (dados.state === 'válida') marcados = new Set(dados.cells.map(String));
-    avisar(textos[dados.state] || dados.state);
+    avisarEstado();
   } catch (e) {
     if (este !== pedido) return;
     avisar(e.message, true);
-    try { const r = await chamar('api/state?room=' + encodeURIComponent(ambiente)); if (este === pedido) salva = r.cells.length > 0; } catch { }
+    try { const r = await chamar('api/state?room=' + encodeURIComponent(ambiente)); if (este === pedido) situacao(r); } catch { }
   }
   if (este === pedido) desenhar();
 }
@@ -107,14 +116,15 @@ async function salvar(celulas) {
   ocupado = true; botoes(); $('ambiente').disabled = $('atualizar').disabled = true;
   try {
     let dados = await chamar('api/region', {room: ambiente, id: idFoto, cells: celulas});
-    salva = dados.cells.length > 0;
-    if (!salva) { marcados.clear(); avisar('Região apagada.'); }
+    situacao(dados);
+    if (!salvos.length) { marcados.clear(); avisar('Região apagada.'); }
     for (let i = 0; i < 8 && dados.state === 'conferindo'; i++) {
       avisar(textos.conferindo);
       await new Promise(r => setTimeout(r, 1000));
       dados = await chamar('api/state?room=' + encodeURIComponent(ambiente));
+      situacao(dados);
     }
-    if (salva && este === pedido) avisar(textos[dados.state] || dados.state);
+    if (salvos.length && este === pedido) avisarEstado();
   } catch (e) { avisar(e.message, true); }
   ocupado = false; $('ambiente').disabled = $('atualizar').disabled = false; desenhar();
 }
@@ -151,7 +161,8 @@ $('marcar').onclick = () => modo(true); $('mover').onclick = () => modo(false);
 $('mais').onclick = () => ampliar(zoom + 1); $('menos').onclick = () => ampliar(zoom - 1);
 $('ambiente').onchange = $('atualizar').onclick = carregar;
 $('limpar').onclick = () => { marcados.clear(); desenhar(); };
-$('salvar').onclick = () => salvar([...marcados].map(c => c.split(',').map(Number)));
+$('salvar').onclick = () => salvar(pares(marcados));
+$('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 (async () => {
   modo(true); ampliar(1);

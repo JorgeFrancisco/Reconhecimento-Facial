@@ -191,6 +191,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 | `switch.confirmar_pessoas_sala` | Liga e desliga a pessoa confirmada naquele ambiente (começa ligado) |
 | `sensor.angulo_do_rosto_sala` | Quem está na imagem agora e o ângulo do rosto (de frente, virado ou de perfil), com o interruptor abaixo ligado |
 | `switch.medir_angulo_do_rosto_sala` | Põe no log e nos atributos das Passagens o ângulo do rosto em graus, para entender por que alguém não foi reconhecido (começa desligado; usa um pouco mais de processador) |
+| `binary_sensor.regiao_de_exclusao_invalida_sala` | Ligado quando a região de exclusão está há 2 minutos sem ser válida; volta ao normal ao apertar **Revalidar região** na página do App, ou quando o App reconhece o lugar |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
 | `camera.fotos_quem_esta_na_sala` | Lista de quem está no ambiente: foto (a melhor de cada um), nome e ID; sem imagem com a foto e a malha desligadas |
 | `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |

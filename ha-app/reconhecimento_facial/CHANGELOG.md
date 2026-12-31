@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.75
+
+- **Revalidar região de exclusão:** quando a região deixa de ser válida, a página continua mostrando os quadradinhos salvos, com o aviso em
+  vermelho. Se eles estiverem sobre o lugar certo, o botão novo **Revalidar região** volta a usá-los com a imagem atual, sem marcar tudo
+  novamente. Se a câmera mudou de lugar, marque uma nova região.
+- **Aviso no Home Assistant:** cada ambiente ganhou o sensor **Região de exclusão inválida**, para mostrar no painel. Ele liga depois de
+  2 minutos seguidos sem a região ser válida e desliga quando ela é revalidada ou volta a ser reconhecida.
+
 ## 1.3.74
 
 - **Lista de quem está no ambiente sem imagem à toa:** com **Foto do cadastro** e **Malha facial** desligadas, a lista só repetia em imagem o nome

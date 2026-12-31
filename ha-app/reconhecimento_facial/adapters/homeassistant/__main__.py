@@ -32,6 +32,7 @@ from facerec.confirm import Confirmation  # noqa: E402
 from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.engine import FaceView  # noqa: E402
+from facerec.exclusion import WAITING  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
@@ -112,6 +113,7 @@ def camera_text(c) -> str:
 
 OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
 VIDEO_NOTE = 8.0  # s que o resultado do botão Apagar vídeo aparece no sensor
+REGION_WARN_AFTER = 120.0  # s sem ser válida até a região virar aviso no HA (à noite, 80 s já ocorreram e passaram)
 MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
 
 
@@ -125,6 +127,7 @@ class RoomRuntime(RoomVideo):
         self.list_sent_at = 0.0
         self.health = AnalysisHealth()
         self.open_retry_at = 0.0
+        self.region_bad_since: float | None = None  # desde quando a região de exclusão não é válida
 
     def open(self) -> None:
         self.health.reset()  # religado: o erro de antes não vale mais
@@ -223,6 +226,7 @@ class HomeAssistantApp:
                 self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
                 self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
+                self.guarded(f'região de exclusão {room.camera.of_room}', self.publish_region, room)
             self.guarded('cadastro', self.tick_commands)
             self.guarded('vídeo do Juntar amostras', self.follow_video)
             self.guarded('oferta de cadastro', self.publish_enrollment)
@@ -276,6 +280,19 @@ class HomeAssistantApp:
         else:
             text = '; '.join(room.engine.angles_now(time.time())) or 'Nenhum rosto'
         room.entities.angle(text)
+
+    @staticmethod
+    def publish_region(room: RoomRuntime) -> None:
+        """Aviso de região inválida. Enquanto não há certeza (conferindo, ou inválida há pouco), fica o aviso anterior."""
+        exclusion, now = room.engine.exclusion, time.monotonic()
+        if not exclusion.invalid:
+            room.region_bad_since = None
+            if exclusion.state != WAITING:
+                room.entities.region_invalid(False)
+        elif room.region_bad_since is None:
+            room.region_bad_since = now
+        elif now - room.region_bad_since >= REGION_WARN_AFTER:
+            room.entities.region_invalid(True)
 
     def publish_confirmed(self, room: RoomRuntime) -> None:
         """Quem está confirmado no ambiente, com a confiança. Sem ver o ambiente, ninguém está."""

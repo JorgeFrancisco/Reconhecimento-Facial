@@ -121,6 +121,7 @@ class Panel:
                 raise Refused('Imagem escura ou com poucos detalhes: não seria possível detectar o movimento da câmera. Tente com mais luz')
         exclusion = room.engine.exclusion
         old = exclusion.cells, exclusion.view
+        again = exclusion.invalid and exclusion.cells == frozenset(cells)  # botão Revalidar: a mesma região, na imagem de agora
         exclusion.set(cells, view)
         saved = {**self.saved, slug: exclusion.to_json()}
         if exclusion.state == NONE:
@@ -129,7 +130,8 @@ class Panel:
             exclusion.set(*old)
             raise Refused('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
         self.saved = saved
-        log(f'[{room.camera.room}] Região de exclusão ' + (f'marcada: {len(exclusion.cells)} quadradinhos' if cells else 'apagada'))
+        done = 'apagada' if not cells else f'{"revalidada" if again else "marcada"}: {len(exclusion.cells)} quadradinhos'
+        log(f'[{room.camera.room}] Região de exclusão {done}')
         return self._region(room)
 
     # ------------------------------------------------------- servidor ---

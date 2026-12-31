@@ -53,7 +53,7 @@ SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadas
 # entidade antiga que o App apaga ao conectar: também não pode coincidir com a de outro ambiente.
 ROOM_SUFFIXES = (
     '', '_malha', '_ligado', '_foto', '_contagem', '_fotos', '_passagens', '_luz', '_malha_imagem', '_marcar', '_rostos',
-    '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora',
+    '_confirmada', '_confianca', '_confirmar', '_angulo', '_angulo_agora', '_regiao_invalida',
 )
 SHARED_SUFFIXES = (
     '_amostras_id', '_amostras_suspeitas', '_amostras_suspensas', '_restaurar_escolha', '_restaurar', '_restaurar_resultado',
@@ -155,6 +155,7 @@ class Room:
         self._last_light: str | None = None
         self._last_confirmed: str | None = None
         self._last_angle: str | None = None
+        self._last_region: bool | None = None
         self._angle_sent_at = 0.0
 
     def announce(self, cli) -> None:
@@ -232,6 +233,10 @@ class Room:
             'value_template': '{{ value_json.quantidade }}', 'json_attributes_topic': f'{b}/rostos',
             'icon': 'mdi:face-recognition',
         })
+        announce(cli, 'binary_sensor', s, '_regiao_invalida', self.device, f'binary_sensor.regiao_de_exclusao_invalida_{s}', {
+            'name': f'Região de exclusão inválida {c.in_room}', 'state_topic': f'{b}/regiao_invalida',
+            'device_class': 'problem', 'icon': 'mdi:selection-off',
+        })
         cli.subscribe(f'{b}/malha/set')
         cli.subscribe(f'{b}/marcar/set')
         cli.subscribe(f'{b}/ligado/set')
@@ -249,7 +254,7 @@ class Room:
         self.marks([], cli)  # nenhum quadrado até a próxima detecção
         self.photos_pending = True  # republica a lista após reconectar
         self._last_state = None  # republica o estado após reconectar
-        self._last_light = self._last_confirmed = self._last_angle = None
+        self._last_light = self._last_confirmed = self._last_angle = self._last_region = None
 
     def on_message(self, cli, topic: str, text: str) -> bool:
         on = text.upper() == 'ON'
@@ -303,6 +308,12 @@ class Room:
         if mode != self._last_light:
             self._last_light = mode
             self.link.cli.publish(f'{self.base}/luz', mode, retain=True)
+
+    def region_invalid(self, invalid: bool) -> None:
+        """A região de exclusão deixou de ser válida e espera a revalidação; só publica quando muda."""
+        if invalid != self._last_region:
+            self._last_region = invalid
+            self.link.cli.publish(f'{self.base}/regiao_invalida', 'ON' if invalid else 'OFF', retain=True)
 
     def angle(self, text: str) -> None:
         """Ângulo de quem está na imagem; só publica quando muda, no máximo uma vez a cada ANGLE_INTERVAL s."""

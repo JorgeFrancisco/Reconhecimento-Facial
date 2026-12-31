@@ -155,6 +155,10 @@ chegar ao lugar certo.
   câmera voltar ao mesmo enquadramento. Mudar a luz, abrir uma porta ou mover uma cadeira não conta como giro.
   Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
   conferir, e ela também deixa de ser válida até conseguir.
+- **Revalidar região:** com a região inválida, a página mostra os quadradinhos salvos e um aviso em vermelho. Se eles estiverem sobre o
+  lugar certo, aperte **Revalidar região**: o App passa a usar a imagem atual como referência. Se não estiverem, marque uma nova região.
+- O sensor **Região de exclusão inválida** de cada ambiente (`binary_sensor.regiao_de_exclusao_invalida_...`) liga depois de 2 minutos
+  seguidos nessa situação e serve para mostrar um aviso no painel.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
   servem para perceber o giro.
 - O log diz quando a região passa a ser válida e quando deixa de ser, e o resumo de cada minuto mostra quantos rostos ela ignorou

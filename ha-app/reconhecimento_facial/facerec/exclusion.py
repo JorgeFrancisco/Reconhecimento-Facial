@@ -59,6 +59,11 @@ class Exclusion:
         self.state = WAITING if self.cells else NONE  # só vale depois da primeira conferência
         self.restart()
 
+    @property
+    def invalid(self) -> bool:
+        """Há uma região marcada, e ela deixou de valer."""
+        return self.state in (TURNED, LOST)
+
     def restart(self) -> None:
         """A próxima imagem é conferida na hora (região nova, ou o relógio do sistema voltou)."""
         self._checked_at = self._sure_at = self._learned_at = 0.0

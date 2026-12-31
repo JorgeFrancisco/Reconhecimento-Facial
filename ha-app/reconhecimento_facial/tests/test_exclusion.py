@@ -11,8 +11,10 @@ from unittest import mock
 import cv2
 import numpy as np
 
+from adapters.homeassistant import __main__ as app_module
 from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
+from adapters.homeassistant.__main__ import REGION_WARN_AFTER
 from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
@@ -276,6 +278,51 @@ class PanelTest(base.AppTest):
         self.turns(2)
         self.assertEqual(engine.exclusion.state, TURNED)
         self.assertTrue(engine.tracker.tracks)
+
+    def region_warnings(self, monotonic: float) -> list[bool]:
+        """O que o sensor da Sala publica com a região como está, neste instante."""
+        sent: list[bool] = []
+        with mock.patch.object(app_module.time, 'monotonic', return_value=monotonic), \
+                mock.patch.object(self.room.entities, 'region_invalid', sent.append):
+            self.app.publish_region(self.room)
+        return sent
+
+    def test_an_invalid_region_warns_after_a_while_until_it_is_revalidated(self):
+        self.turns(2)
+        self.assertEqual(self.region_warnings(1000.0), [False])  # sem região
+        self.mark()
+        self.assertEqual(self.region_warnings(1000.0), [])  # conferindo: fica o aviso anterior
+        self.turns(2)
+        self.assertEqual(self.region_warnings(1000.0), [False])
+        exclusion, cells = self.room.engine.exclusion, self.room.engine.exclusion.cells
+        for state in (LOST, TURNED):
+            exclusion.state = state
+            self.assertEqual(self.region_warnings(2000.0), [])
+            self.assertEqual(self.region_warnings(2000.0 + REGION_WARN_AFTER - 1), [])  # queda curta não avisa
+            self.assertEqual(self.region_warnings(2000.0 + REGION_WARN_AFTER), [True])
+            exclusion.state = ON
+            self.assertEqual(self.region_warnings(3000.0), [False])
+        self.image = look(scene())  # a imagem mudou a ponto de o App não reconhecer o lugar
+        self.turns(1)
+        exclusion.state = LOST
+        shown = self.panel.image('sala')
+        self.assertEqual((shown['state'], len(shown['cells'])), (LOST, len(cells)))  # a página mostra a região inválida
+        same = [list(c) for c in shown['cells']]  # como chegam da página, em JSON
+        self.assertEqual(self.mark(same)['state'], WAITING)
+        self.assertIn('revalidada', self.logged[-1])
+        exclusion.restart()
+        self.turns(2)
+        self.assertEqual((exclusion.state, exclusion.cells), (ON, cells))
+        self.mark(same)
+        self.assertIn('marcada', self.logged[-1])  # já era válida
+
+    def test_the_warning_is_published_only_when_it_changes(self):
+        entities, cli = self.room.entities, mock.Mock()
+        entities._last_region = None
+        with mock.patch.object(entities.link, 'cli', cli):
+            for invalid in (False, False, True, True, False):
+                entities.region_invalid(invalid)
+        self.assertEqual([c.args[1] for c in cli.publish.call_args_list], ['OFF', 'ON', 'OFF'])
 
     def test_the_region_survives_a_restart_and_can_be_deleted(self):
         self.turns(2)
