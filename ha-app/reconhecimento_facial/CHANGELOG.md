@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- **Aviso na primeira abertura:** em uma instalação nova, a página mostra as condições de uso: uso não comercial, modelos de terceiros,
+  consentimento das pessoas e limites. O App só baixa os modelos e inicia o reconhecimento depois do aceite. Quem já usa o App não vê o aviso.
+
 ## 1.3.99
 
 - **Página só para administradores:** o App recusa usuários do HA que não são administradores, mesmo que saibam o endereço da página.

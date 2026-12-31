@@ -13,7 +13,8 @@ docker compose logs | grep código
 
 1. Abra `http://localhost:8099`.
 2. Crie a senha com o código que apareceu no log. Sem o código, ninguém cria a senha no seu lugar.
-3. Na aba **Câmeras**, acrescente a primeira câmera.
+3. Aceite o aviso inicial. O App baixa os modelos nessa hora.
+4. Na aba **Câmeras**, acrescente a primeira câmera.
 
 ## Segurança
 

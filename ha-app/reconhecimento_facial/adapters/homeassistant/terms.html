@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconhecimento Facial</title>
+<style>
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sobre:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sobre:#08202e}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
+form{width:100%;max-width:640px;display:grid;gap:14px;background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:20px}
+small,p{color:var(--fraco);margin:0}h1{font-size:1.45rem;line-height:1.2;margin:0}
+.aceite{display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer}.aceite input{width:22px;min-height:22px;flex:none}h2{font-size:1.05rem;margin:0 0 2px}section{border-left:4px solid var(--destaque);padding-left:12px}.links{display:flex;flex-wrap:wrap;gap:6px 18px}a{color:var(--destaque)}
+input,button{font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--linha);border-radius:8px;background:var(--fundo);color:var(--texto);width:100%}
+button{cursor:pointer;background:var(--destaque);border-color:var(--destaque);color:var(--sobre);font-weight:600}button:disabled{opacity:.45}
+:is(input,button):focus-visible{outline:3px solid var(--destaque);outline-offset:2px}
+#erro{color:var(--erro);font-weight:600;min-height:1.45em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<form id="aviso">
+<small>Reconhecimento Facial</small><h1 id="titulo"></h1><p id="texto"></p>
+<div id="itens" style="display:grid;gap:14px"></div>
+<div class="links" id="links"></div>
+<label class="aceite" id="linha" hidden><input type="checkbox" id="aceito"><span id="rotulo"></span></label>
+<div id="erro" role="alert"></div>
+<button id="enviar" disabled hidden></button>
+</form>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let espera = '';
+async function chamar(caminho, corpo) {
+  let r, dados;
+  try { r = await fetch(caminho, corpo && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)}); dados = await r.json(); }
+  catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
+  if (r.status === 401) location.reload();
+  if (!r.ok) throw new Error(dados.error);
+  return dados;
+}
+function iniciando() {  // o App só responde a situação depois de carregar os modelos
+  $('itens').hidden = $('links').hidden = $('linha').hidden = $('enviar').hidden = true;
+  $('texto').textContent = espera; $('texto').setAttribute('role', 'status');
+  setInterval(async () => {
+    try { const r = await fetch('api/status'); if (r.ok || r.status === 401) location.reload(); } catch { /* ainda iniciando */ }
+  }, 3000);
+}
+$('aceito').onchange = () => { $('enviar').disabled = !$('aceito').checked; };
+$('aviso').onsubmit = async e => {
+  e.preventDefault(); $('erro').textContent = ''; $('enviar').disabled = true;
+  try { await chamar('api/terms', {accept: $('aceito').checked}); iniciando(); }
+  catch (falha) { $('erro').textContent = falha.message; $('enviar').disabled = !$('aceito').checked; }
+};
+(async () => {
+  try {
+    const d = await chamar('api/terms'); espera = d.starting;
+    $('titulo').textContent = d.title; $('texto').textContent = d.text; $('rotulo').textContent = d.accept; $('enviar').textContent = d.button;
+    $('itens').append(...d.items.map(i => {
+      const s = document.createElement('section'), h = document.createElement('h2'), p = document.createElement('p');
+      h.textContent = i.title; p.textContent = i.text; s.append(h, p); return s;
+    }));
+    $('links').append(...d.links.map(l => { const a = document.createElement('a'); a.href = l.url; a.textContent = l.text; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }));
+    $('linha').hidden = $('enviar').hidden = false;
+  } catch (falha) { $('erro').textContent = falha.message; }
+})();
+</script>
+</body>
+</html>

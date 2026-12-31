@@ -19,7 +19,7 @@ import time
 import zlib
 from typing import Any
 
-from . import mode, storage
+from . import mode, storage, terms
 
 os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
 
@@ -594,6 +594,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     if mode.STANDALONE:  # no HA, a pasta já existe
         storage.DATA.mkdir(parents=True, exist_ok=True)
+    terms.wait()  # instalação nova: nada é baixado antes do aceite
     app = HomeAssistantApp()
     app.guarded('abrir a página do App', app.panel.start, mode.listen())
     app.run()

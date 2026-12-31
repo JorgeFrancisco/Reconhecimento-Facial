@@ -34,6 +34,7 @@ CARD_TRIAL = DATA / 'testando_placa'  # existe só enquanto a placa de vídeo é
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
 REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
 HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
+TERMS = DATA / 'terms.json'  # aceite do aviso da primeira partida
 SETTINGS = DATA / 'settings.json'  # câmeras e ajustes feitos na página do App
 ACCESS = DATA / 'access.json'  # senha da página (só o hash), no modo avulso
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
@@ -95,6 +96,10 @@ def save_settings(settings: dict) -> bool:
     except OSError:
         pass  # ainda não existe, ou sem espaço: a gravação abaixo diz
     return _write_json(SETTINGS, settings)
+
+
+def save_terms(terms: dict) -> bool:
+    return _write_json(TERMS, terms)
 
 
 def load_prefs() -> dict:

@@ -530,9 +530,13 @@ class _Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         query = parse_qs(url.query)
-        path, slug, ident = url.path.strip('/'), query.get('room', [''])[0], query.get('id', [''])[0]
+        path = url.path.strip('/')
         if self.panel.access is not None and self._enter(self.panel.access, path):
             return
+        self._open(path, query)
+
+    def _open(self, path: str, query: dict[str, list[str]]) -> None:
+        slug, ident = query.get('room', [''])[0], query.get('id', [''])[0]
         if path == '':
             self._send(200, self.page, 'text/html; charset=utf-8')
         elif path == 'api/status':

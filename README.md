@@ -27,7 +27,7 @@ As imagens são de uma demonstração, com pessoas e câmeras fictícias.
 
 1. Na loja de Apps, em **Repositórios**, adicione `https://github.com/JorgeFrancisco/Reconhecimento-Facial`
    e instale **Reconhecimento Facial**. São cerca de 2 GB, baixados prontos.
-2. Inicie o App e abra a página dele. Na aba **Câmeras**, acrescente a primeira: o App testa o endereço antes de salvar.
+2. Inicie o App, abra a página dele e aceite o aviso inicial. Os modelos são baixados nessa hora. Na aba **Câmeras**, acrescente a primeira: o App testa o endereço antes de salvar.
 3. Quando alguém aparecer, a aba **Pessoas** oferece o cadastro. Depois, use **Juntar amostras** para reconhecer melhor.
 4. Nas automações, use o sensor `sensor.quem_esta_no_ambiente_<ambiente>`.
 

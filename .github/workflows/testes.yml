@@ -84,6 +84,14 @@ jobs:
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:8099/ && break; sleep 2; done
           docker logs teste
           curl -fs -o /dev/null http://127.0.0.1:8099/
+          test -z "$(docker exec teste find /data -name '*.onnx')"  # nenhum modelo antes do aceite do aviso
+          docker exec teste sh -c 'echo "{}" > /data/terms.json'
+          docker restart teste
+          for i in $(seq 90); do docker logs teste 2>&1 | grep -q "Limiar " && break; sleep 2; done
+          docker logs teste
+          docker logs teste 2>&1 | grep -q "Limiar "  # carregou os modelos
+          for i in $(seq 15); do curl -fs -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
+          curl -fs -o /dev/null http://127.0.0.1:8099/
           docker rm -f teste
       - name: Publicar
         if: steps.versao.outputs.nova == 'sim'

@@ -206,8 +206,9 @@ class ConfigPageTest(AppTest):
         self.app.restart_at = 0.0
         self.app.loop()  # termina sem erro
         with mock.patch.object(app_module, 'HomeAssistantApp'), mock.patch.object(app_module.signal, 'signal'), \
-                mock.patch.object(app_module.os, 'execv') as again, mock.patch.object(app_module, 'log'):
+                mock.patch.object(app_module.terms, 'wait') as wait, mock.patch.object(app_module.os, 'execv') as again, mock.patch.object(app_module, 'log'):
             app_module.main()
+        wait.assert_called_once()
         again.assert_called_once()
         with mock.patch.object(app_module, 'CLOSING', 0):
             self.app.close()

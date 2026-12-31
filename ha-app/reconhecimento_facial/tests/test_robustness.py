@@ -46,7 +46,7 @@ class TempDataTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(mock.patch.stopall)
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY', 'SETTINGS'):
+        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY', 'SETTINGS', 'TERMS'):
             mock.patch.object(storage, name, self.dir / getattr(storage, name).name).start()
         mock.patch.object(storage, 'SHARE', self.dir / 'share').start()
         mock.patch.object(storage, 'RESTORE', self.dir / 'share' / 'juntar_amostras.json').start()
