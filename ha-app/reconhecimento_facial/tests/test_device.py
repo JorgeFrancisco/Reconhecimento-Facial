@@ -65,6 +65,23 @@ class SessionTest(unittest.TestCase):
                 self.assertTrue(session.failed)
         self.assertEqual(self.log.call_count, 3)  # avisa uma vez cada, e não tenta de novo
 
+    def test_trusting_the_card_never_loads_the_processor(self):
+        load = mock.Mock()
+        session = DeviceSession(None, 'modelo.onnx', 'GPU.0', FakeCore(1.5), check=False, load=load)
+        with mock.patch.object(device, 'RECHECK', 2):
+            answers = [float(session.run(['saida'], {'entrada': BLOB})[0][0, 0]) for _ in range(5)]
+        self.assertEqual((answers, load.call_count, session.failed), ([1.5] * 5, 0, ''))
+
+    def test_without_a_spare_the_processor_is_loaded_only_when_needed(self):
+        load, core = mock.Mock(return_value=self.original), FakeCore()
+        session = DeviceSession(None, 'modelo.onnx', 'GPU.0', core, load=load)
+        session.run(['saida'], {'entrada': BLOB})
+        self.assertEqual((load.call_count, session.original), (1, None))  # conferiu e saiu da memória
+        core.error = RuntimeError('driver')
+        for _ in range(3):
+            self.assertEqual(float(session.run(['saida'], {'entrada': BLOB})[0][0, 0]), 1.0)
+        self.assertEqual((load.call_count, session.original), (2, self.original))  # assumiu e ficou
+
     def test_a_failure_later_also_goes_back(self):
         core = FakeCore()
         session, _found = self.run_with(core)
@@ -167,9 +184,22 @@ class StartTest(unittest.TestCase):
         self.original = mock.Mock(**{'run.return_value': [np.ones((1, 4), np.float32)]})
         self.models = [Detector(self.original), Model(self.original)]
 
-    def start(self, core, wanted=True):
+    def start(self, core, wanted=True, check=True, spare=True):
         with mock.patch('openvino.Core', return_value=core):
-            return start_on_card(wanted, self.models, self.trial)
+            return start_on_card(wanted, self.models, self.trial, check, spare)
+
+    def test_by_default_only_the_card_is_used(self):
+        with mock.patch('openvino.Core', return_value=FakeCore()), mock.patch.object(device, 'processor_session') as load:
+            devices = start_on_card(True, self.models, self.trial)
+        self.assertEqual((devices.check, devices.spare, load.call_count, self.original.run.call_count), (False, False, 0, 0))
+        self.assertEqual([m.session.original for m in self.models], [None, None])
+        self.assertIn('desligada', self.log.call_args.args[0])
+
+    def test_a_broken_card_at_the_start_loads_the_processor(self):
+        with mock.patch.object(device, 'processor_session', return_value=self.original) as load:
+            self.start(FakeCore(error=RuntimeError('GPU HANG')), check=False, spare=False)
+        self.assertEqual([c.args for c in load.call_args_list], [('r.onnx',), ('r.onnx',)])
+        self.assertEqual(float(self.models[1].get_embedding(None)[0, 0]), 1.0)
 
     def test_models_are_ready_and_checked_before_the_cameras(self):
         core = FakeCore()

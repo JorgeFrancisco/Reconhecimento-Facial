@@ -1,8 +1,9 @@
 """Onde rodam os modelos de rosto: processador, placa de vídeo ou NPU, pelo OpenVINO.
 
-Só os que procuram e reconhecem rostos, que rodam o tempo todo. A primeira resposta de cada tamanho de imagem, e depois
-uma a cada `RECHECK`, é comparada com a do processador: se diferir demais, ou se o dispositivo falhar, o modelo volta
-sozinho a ele.
+Só os que procuram e reconhecem rostos, que rodam o tempo todo. Se o dispositivo falhar, o modelo volta sozinho ao
+processador. Duas proteções a mais, escolhidas por quem usa (no App, vêm desligadas):
+- `check`: a primeira resposta de cada tamanho de imagem, e depois uma a cada `RECHECK`, é comparada com a do processador.
+- `spare`: o modelo do processador fica pronto na memória. Sem isso, ele só é carregado na hora de conferir ou de assumir.
 
 A entrada tem sempre tamanho fixo (`reshape`): com o tamanho variável dos arquivos dos modelos, o OpenVINO 2025.4 dava
 respostas erradas, sem nenhum erro, em placas Intel antigas (openvino#36831). Nelas o driver também importa: ver o Dockerfile.
@@ -11,7 +12,8 @@ respostas erradas, sem nenhum erro, em placas Intel antigas (openvino#36831). Ne
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -37,16 +39,19 @@ def find_device(choice: str, core: Any) -> str | None:
 class DeviceSession:
     """No lugar da sessão do onnxruntime, com o mesmo `run`. As câmeras podem chamar ao mesmo tempo: uma espera a outra."""
 
-    def __init__(self, original: Any, model_path: str, device: str, core: Any) -> None:
+    def __init__(self, original: Any, model_path: str, device: str, core: Any, check: bool = True,
+                 load: Callable[[], Any] | None = None) -> None:
+        """`original`: o modelo no processador; None: `load` o carrega quando for preciso."""
         self.original, self.path, self.device, self.core = original, model_path, device, core
+        self.check, self.load = check, load
         self.requests: dict[tuple, Any] = {}  # tamanho da entrada -> modelo pronto
         self.failed = ''  # por que voltou ao processador
         self.answers = 0
-        self._lock = threading.Lock()
+        self._lock, self._loading = threading.Lock(), threading.Lock()
 
     def run(self, names: list[str], feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
         if self.failed:
-            return self.original.run(names, feeds)
+            return self.processor().run(names, feeds)
         [blob] = feeds.values()
         try:
             with self._lock:
@@ -56,10 +61,20 @@ class DeviceSession:
                     request = self.requests[blob.shape] = self._compile(blob.shape)
                 found = self._infer(request, names, blob)
                 self.answers += 1
-                check = new or self.answers % RECHECK == 0
+                check = self.check and (new or self.answers % RECHECK == 0)
             return self._checked(found, names, feeds) if check else found
         except Exception as e:  # noqa: BLE001 - driver com problema: o processador continua
             return self._give_up(f'{type(e).__name__}: {str(e)[:150]}', names, feeds)
+
+    def processor(self, keep: bool = True) -> Any:
+        """O modelo no processador. Se ele não estava pronto, `keep` diz se fica na memória depois de carregado."""
+        with self._loading:  # com duas câmeras, só uma carrega
+            if self.original is not None or self.load is None:
+                return self.original
+            session = self.load()
+            if keep:
+                self.original = session
+            return session
 
     def _compile(self, shape: tuple) -> Any:
         model = self.core.read_model(self.path)
@@ -67,7 +82,7 @@ class DeviceSession:
         return self.core.compile_model(model, self.device, options(self.device)).create_infer_request()
 
     def _checked(self, found: list[np.ndarray], names: list[str], feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
-        expected = self.original.run(names, feeds)
+        expected = self.processor(keep=False).run(names, feeds)
         gap = max(difference(a, b) for a, b in zip(expected, found, strict=True))
         if not gap <= MAX_DIFFERENCE:  # também recusa NaN
             return self._give_up(f'resposta {100 * gap:.0f}% diferente da do processador', names, feeds)
@@ -82,7 +97,7 @@ class DeviceSession:
         if not self.failed:  # com duas câmeras, a outra pode ter visto a mesma falha
             log(f'Modelo de volta ao processador: {reason}')
         self.failed, self.requests = reason, {}
-        return self.original.run(names, feeds)
+        return self.processor().run(names, feeds)
 
 
 def options(device: str) -> dict[str, str]:
@@ -101,8 +116,8 @@ def difference(expected: np.ndarray, found: np.ndarray) -> float:
 class Devices:
     """O dispositivo em uso, trocado com o programa aberto."""
 
-    def __init__(self, choice: str = CPU) -> None:
-        self.choice = CPU
+    def __init__(self, choice: str = CPU, check: bool = True, spare: bool = True) -> None:
+        self.choice, self.check, self.spare = CPU, check, spare
         self.wanted = 'gpu' if choice == CPU else choice  # para onde a tecla "g" vai
         self.core: Any = None
         self.name: str | None = None
@@ -130,17 +145,27 @@ class Devices:
             model = getattr(model, 'detector', model)  # o detector fica dentro do que ajusta a escala
             session = getattr(model, 'session', None)
             path = getattr(model, 'model_path', None) or getattr(model, '_model_path', None)
-            original = session.original if isinstance(session, DeviceSession) else session
-            if original is None or not isinstance(path, str):
+            if session is None or not isinstance(path, str):
                 continue
             if self.choice == CPU:
-                model.session = original
+                model.session = session.processor() if isinstance(session, DeviceSession) else session
             elif getattr(session, 'device', None) != self.name:
-                model.session = DeviceSession(original, path, str(self.name), self.core)
+                original = session.original if isinstance(session, DeviceSession) else session
+                model.session = self.session(original if self.spare else None, path, partial(processor_session, path))
+
+    def session(self, original: Any, path: str, load: Callable[[], Any]) -> DeviceSession:
+        return DeviceSession(original, path, str(self.name), self.core, self.check, load)
+
+
+def processor_session(path: str) -> Any:
+    """O modelo no processador, como o uniface o abre."""
+    from uniface.onnx_utils import create_onnx_session
+
+    return create_onnx_session(path)
 
 
 def warm_up(models: Iterable[Any]) -> None:
-    """Uma imagem de ruído em cada modelo: ele é preparado e conferido agora, e não com alguém na câmera."""
+    """Uma imagem de ruído em cada modelo: ele é preparado agora (e conferido, com `check`), e não com alguém na câmera."""
     noise = np.random.default_rng(0).integers(0, 256, (720, 1280, 3), np.uint8)
     for model in models:
         if hasattr(model, 'detect'):
@@ -149,7 +174,7 @@ def warm_up(models: Iterable[Any]) -> None:
             model.get_embedding(np.ascontiguousarray(noise[:112, :112]))
 
 
-def start_on_card(wanted: bool, models: Iterable[Any], trial: Path) -> Devices | None:
+def start_on_card(wanted: bool, models: Iterable[Any], trial: Path, check: bool = False, spare: bool = False) -> Devices | None:
     """Liga a placa de vídeo na partida do App. None: vale o processador.
 
     `trial` é um arquivo que só existe durante o teste da placa. Se ele já está lá, o driver derrubou o App na partida
@@ -162,12 +187,13 @@ def start_on_card(wanted: bool, models: Iterable[Any], trial: Path) -> Devices |
         log('Placa de vídeo não usada: o App parou enquanto a testava, na partida anterior. Para testar de novo, desligue e ligue a opção')
         return None
     models = list(models)
-    devices = Devices()
+    devices = Devices(check=check, spare=spare)
     try:
         trial.touch()
         text = devices.choose('gpu', models)
         warm_up(models)
-        log(text)
+        log(f'{text}. Conferência das respostas: {"ligada" if check else "desligada"}. '
+            f'Modelos de reserva no processador: {"prontos na memória" if spare else "só se a placa falhar"}')
     except Exception as e:  # noqa: BLE001 - sem a placa, o processador
         log(f'Placa de vídeo não usada: {type(e).__name__}: {str(e)[:150]}')
         devices.choose(CPU, models)

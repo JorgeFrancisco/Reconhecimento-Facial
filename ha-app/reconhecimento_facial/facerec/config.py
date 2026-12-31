@@ -30,7 +30,7 @@ OPTION_KEYS = {
     'cameras', 'names', 'threshold', 'margin', 'learn_threshold', 'learn_min_quality', 'presence_timeout', 'fps',
     'detector', 'threads', 'parallel_cameras',
     'min_enroll_face_size', 'motion_sensitivity', 'idle_interval', 'quiet_interval', 'export_gallery', 'delete_ids',
-    'confirm_people', 'suspend_samples', 'second_model', 'video_card',
+    'confirm_people', 'suspend_samples', 'second_model', 'video_card', 'video_card_check', 'video_card_spare',
 }
 
 
@@ -140,6 +140,8 @@ class Settings:
     # segundo modelo, maior e lento, só para os rostos em dúvida (ver second_opinion.py)
     second_model: bool = False
     video_card: bool = False  # modelos de rosto na placa de vídeo Intel (ver device.py)
+    video_card_check: bool = False  # conferir as respostas da placa com as do processador
+    video_card_spare: bool = False  # manter prontos na memória os modelos do processador, para assumir na hora
     history_days: float = 30  # dias que o histórico do App guarda
     shared: str = ''  # identificador das entidades comuns do HA ('': o da primeira câmera)
     export_gallery: bool = False

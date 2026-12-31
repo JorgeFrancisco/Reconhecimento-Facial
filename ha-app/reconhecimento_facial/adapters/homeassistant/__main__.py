@@ -163,7 +163,8 @@ class HomeAssistantApp:
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
-        devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.CARD_TRIAL)
+        devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.CARD_TRIAL,
+                                s.video_card_check, s.video_card_spare)
         cpu.model(detector, 'procurar rostos', 'detect')
         cpu.model(recognizer, 'reconhecer', 'get_embedding')
         if refiner is not None:

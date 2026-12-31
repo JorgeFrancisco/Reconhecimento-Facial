@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.96
+
+- **Placa de vídeo com menos memória:** os modelos de reserva do processador não ficam mais prontos na memória. Se a placa falhar, eles
+  são carregados na hora, em alguns segundos.
+- **Dois ajustes novos, desligados de fábrica:** *Conferir as respostas da placa* e *Manter modelos de reserva na memória*. Com os
+  dois ligados, funciona como na 1.3.95.
+- **App sem o Home Assistant:** o mesmo App também roda em um contêiner comum, com login próprio. Dentro do HA, nada muda.
+
 ## 1.3.95
 
 - **Cadastro de câmera:** os exemplos do sensor de movimento seguem o padrão de nomes do App (`binary_sensor.movimento_no_ambiente_sala`).

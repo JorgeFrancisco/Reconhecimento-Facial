@@ -197,7 +197,7 @@ Câmera RTSP ─┬─ principal (3 MP) ─────────────�
 - As entidades são criadas por **MQTT discovery**, sem configuração manual no HA.
 - Várias câmeras (uma por ambiente) são analisadas pelo mesmo App, com uma galeria só.
 - **Placa de vídeo Intel:** o vídeo das câmeras é decodificado nela, quando há uma. Os modelos de rosto também podem usá-la, com
-  a opção **Usar a placa de vídeo** (vem desligada). Se ela falhar ou responder diferente, o App volta sozinho ao processador.
+  a opção **Usar a placa de vídeo** (vem desligada). Se ela falhar, o App volta sozinho ao processador.
 
 ### Página do App
 

@@ -77,7 +77,11 @@ OPTIONS = (
     Option('detector', WORK, 'Modelo que procura rostos', 'SCRFD acha mais rostos de perfil e usa menos processador.', CHOICE, 'scrfd',
            choices=(('scrfd', 'SCRFD'), ('retinaface', 'RetinaFace'))),
     Option('video_card', WORK, 'Usar a placa de vídeo', 'Os modelos que procuram e reconhecem rostos rodam na placa de vídeo Intel, com menos uso do processador. '
-           'As respostas são conferidas com as do processador; se a placa falhar, o App volta a ele.', SWITCH, False),
+           'Se a placa falhar, o App volta a ele.', SWITCH, False),
+    Option('video_card_check', WORK, 'Conferir as respostas da placa', 'Compara uma resposta da placa de vídeo com a do processador na partida e a cada 500. Se diferir demais, '
+           'o App volta ao processador. Desligado, o App confia na placa.', SWITCH, False),
+    Option('video_card_spare', WORK, 'Manter modelos de reserva na memória', 'Se a placa de vídeo falhar, o processador assume na hora. Usa cerca de 400 MB a mais com o segundo modelo ligado. '
+           'Desligado, os modelos só são carregados se forem necessários, em alguns segundos.', SWITCH, False),
     Option('threads', WORK, 'Núcleos de CPU', 'Quantos núcleos cada modelo pode usar.', WHOLE, 2, 1, 4, 1),
     Option('parallel_cameras', WORK, 'Analisar câmeras ao mesmo tempo', 'Mantém melhor o ritmo quando há movimento em mais de uma câmera.', SWITCH, True),
     Option('history_days', KEEPING, 'Dias guardados', 'O que passa do prazo é apagado automaticamente.', WHOLE, 30, 1, 365, 1, live=True),

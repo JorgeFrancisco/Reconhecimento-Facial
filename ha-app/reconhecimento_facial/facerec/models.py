@@ -6,6 +6,8 @@ Os imports do uniface ficam dentro das funções: eles precisam acontecer depois
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 
 import cv2
@@ -151,7 +153,6 @@ class OpenVinoSession:
     def __init__(self, core, path: str, shape: list[int], threads: int) -> None:
         model = core.read_model(path)
         model.reshape(shape)
-        self.names = [model.output(0).any_name]
         self.request = core.compile_model(model, 'CPU', {'PERFORMANCE_HINT': 'LATENCY',
                                                          'INFERENCE_NUM_THREADS': threads}).create_infer_request()
 
@@ -171,9 +172,14 @@ def load_second_recognizer(threads: int, devices: Devices | None = None):
     from uniface.model_store import verify_model_weights
 
     path = verify_model_weights(ArcFaceWeights.RESNET)
-    on_cpu = OpenVinoSession(ov.Core(), path, [1, 3, 112, 112], threads)
-    names = on_cpu.names
-    session = on_cpu if devices is None else DeviceSession(on_cpu, path, str(devices.name), devices.core)
+    core, shape = ov.Core(), [1, 3, 112, 112]
+    session: OpenVinoSession | DeviceSession
+    if devices is None:
+        session = OpenVinoSession(core, path, shape, threads)
+    else:
+        load = partial(OpenVinoSession, core, path, shape, threads)
+        session = devices.session(load() if devices.spare else None, path, load)
+    names = [core.read_model(path).output(0).any_name]
 
     def embed(crop: np.ndarray) -> np.ndarray:
         rgb = np.ascontiguousarray(crop[:, :, ::-1], np.float32)

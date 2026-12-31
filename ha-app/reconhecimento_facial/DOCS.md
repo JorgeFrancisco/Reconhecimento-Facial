@@ -379,8 +379,12 @@ Com a opção **Usar a placa de vídeo** (vem desligada), os modelos que procura
 na placa de vídeo Intel. O processador fica mais livre, e o segundo modelo responde bem mais rápido: num Celeron J4125, cerca de
 0,15 s por rosto, no lugar de 1 s.
 
-- Na partida, e depois a cada 500 respostas de cada modelo, a resposta da placa é comparada com a do processador. Se ela diferir
-  demais ou se a placa falhar, o modelo volta sozinho ao processador, com o motivo no log.
+- Se a placa falhar, o modelo volta sozinho ao processador, com o motivo no log.
+- **Conferir as respostas da placa** (vem desligado): na partida, e depois a cada 500 respostas de cada modelo, a resposta da placa
+  é comparada com a do processador. Se diferir demais, o modelo também volta a ele. Desligado, o App confia na placa: uma
+  resposta errada sem aviso de erro, como as de algumas placas Intel antigas com programas desatualizados, não seria percebida.
+- **Manter modelos de reserva na memória** (vem desligado): os modelos do processador ficam prontos para assumir na hora. Com o
+  segundo modelo ligado, usa cerca de 400 MB a mais. Desligado, eles só são carregados para conferir ou para assumir, em alguns segundos.
 - Se o driver derrubar o App durante o teste da partida, ele inicia de novo sem a placa. Para testar outra vez, desligue e ligue a opção.
 - A partida demora mais, porque os modelos são preparados para a placa.
 - Qualidade do rosto, ângulo, prova de vida e malha facial continuam no processador.
