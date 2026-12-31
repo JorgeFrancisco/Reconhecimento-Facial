@@ -11,7 +11,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from facerec.camera_address import filled, masked, take_picture
-from facerec.config import CameraConfig, Settings, clean_name
+from facerec.config import CameraConfig, Settings, clean_name, migrate_option_keys
 from facerec.log import log
 from facerec.tuning import BY_KEY, OPTIONS
 
@@ -33,22 +33,31 @@ def camera_options(camera: CameraConfig) -> dict[str, str]:
             'motion_entity': camera.motion_entity, 'detect_source': camera.detect_source}
 
 
+def given_cameras(options: dict, shared: str = '') -> list[CameraConfig]:
+    """As câmeras das opções do App ([]: nenhuma, ou nenhuma com nome válido)."""
+    options = migrate_option_keys(options)
+    return accepted_cameras(Settings.from_options(options).cameras, shared) if options.get('cameras') else []
+
+
 def load(options: dict) -> Settings:
-    """Os ajustes em uso: os da página, ou, na primeira vez, os das opções do App no HA."""
+    """Os ajustes em uso: os da página, ou, na primeira vez, os das opções do App no HA.
+
+    Sem câmera nas opções, o App começa vazio, e a primeira é acrescentada na página (ou nas opções, enquanto não houver nenhuma).
+    """
     kept = storage.load_settings()
     if kept is None:
-        first = Settings.from_options({'confirm_people': True, **options})
-        # avulso: começa sem câmeras, e não com a de exemplo
-        first.cameras = [] if mode.STANDALONE else accepted_cameras(first.cameras)
-        if not first.cameras and not mode.STANDALONE:
-            return first
-        kept = {'shared': mode.SHARED if mode.STANDALONE else first.cameras[0].slug, 'cameras': [camera_options(c) for c in first.cameras],
+        first, cameras = Settings.from_options({'confirm_people': True, **options}), given_cameras(options)
+        kept = {'shared': cameras[0].slug if cameras else mode.SHARED, 'cameras': [camera_options(c) for c in cameras],
                 **{o.key: getattr(first, o.key) for o in OPTIONS}}
-        if storage.save_settings(kept) and not mode.STANDALONE:
+        if storage.save_settings(kept) and cameras:
             log('Câmeras e ajustes copiados das opções do App no HA. Daqui em diante, vale o que estiver na página do App')
+    elif not kept.get('cameras') and (cameras := given_cameras(options, kept.get('shared', ''))):
+        kept = {**kept, 'cameras': [camera_options(c) for c in cameras]}
+        if storage.save_settings(kept):
+            log('Câmeras copiadas das opções do App no HA. Daqui em diante, valem as da página do App')
     found = Settings.from_options({**{k: options[k] for k in ONLY_IN_HA if k in options}, **kept})
     if not kept.get('cameras'):
-        found.cameras = []  # avulso, antes da primeira câmera: a de exemplo não vale
+        found.cameras = []  # a de exemplo não vale
     return found
 
 

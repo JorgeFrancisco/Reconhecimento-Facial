@@ -151,9 +151,8 @@ class HomeAssistantApp:
         self.cpu_parts = cpu = CpuParts()  # CPU de cada parte, no resumo de minuto
         self.settings = s = load_settings()
         s.cameras = accepted_cameras(s.cameras, s.shared)  # sem ambientes com entidades de mesmo identificador no HA
-        if not s.cameras and not mode.STANDALONE:
-            log('App parado: nenhum ambiente válido na opção "cameras"')
-            raise SystemExit(1)
+        if not s.cameras:
+            log('Nenhuma câmera cadastrada. Abra a página do App e acrescente a primeira na aba Câmeras')
         at_once = cameras_at_once(s.parallel_cameras, len(s.cameras))
         cores = cores_per_model(s.threads, at_once)
         limit_cpu(cores)

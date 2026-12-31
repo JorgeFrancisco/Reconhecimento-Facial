@@ -46,14 +46,23 @@ O interruptor **Confirmar pessoas no ambiente Sala** desliga isso só naquele am
 fizer parte de uma automação dessas, exija também algo que uma foto não tenha, como senha, chave ou
 confirmação no celular. Use à vontade para presença e conforto: luz, avisos, música.
 
+## Consentimento e acesso
+
+- O rosto usado para identificar alguém é dado pessoal sensível (LGPD). Avise e peça o consentimento das pessoas do local.
+- O menu do App só aparece para administradores do HA, mas outro usuário com login no HA que souber o endereço da página consegue abri-la.
+- Os modelos de rosto são de terceiros, e os principais são liberados só para pesquisa não comercial: veja
+  [TERCEIROS.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/TERCEIROS.md).
+
 ## Várias câmeras
 
-Na primeira vez, as câmeras e os ajustes vêm das opções do App. Depois disso, vale o que estiver nas abas **Câmeras** e **Ajustes** da
-página do App, e mudar essas opções não tem mais efeito. Na opção **Câmeras**, coloque uma linha por ambiente:
+Acrescente as câmeras na aba **Câmeras** da página do App. Vale o que estiver nas abas **Câmeras** e **Ajustes** dela.
+
+Quem preferir pode preencher as opções do App no HA antes de iniciá-lo pela primeira vez. Depois disso, mudar essas opções não tem mais
+efeito. Na opção **Câmeras**, coloque uma linha por ambiente:
 
 ```yaml
 - room: Sala
-  source: rtsp://172.30.32.1:8554/sala_ia
+  source: rtsp://172.30.32.1:8554/sala
 - room: Escritório
   source: rtsp://172.30.32.1:8554/escritorio
 ```
@@ -61,7 +70,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - `room`: nome do ambiente; `source`: endereço RTSP, da própria câmera
   (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
   `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi).
-- `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
+- `detect_source` (opcional): o **stream secundário** da mesma câmera (em muitas câmeras, o mesmo endereço
   com `subtype=1`; de preferência 640x360, na proporção do principal: um secundário achatado em
   640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo da
   página, use um stream do go2rtc que só o repassa (`rtsp://172.30.32.1:8554/<nome>`). Com ele, o App acha e acompanha os rostos no secundário, que é leve e

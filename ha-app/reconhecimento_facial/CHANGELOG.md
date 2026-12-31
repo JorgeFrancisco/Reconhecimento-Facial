@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.97
+
+- **App pronto para baixar:** o HA não monta mais o App no próprio aparelho. Instalar e atualizar fica mais rápido e usa menos processador.
+- **Backup bem menor:** o programa do App e os modelos baixados não entram mais no backup do HA. Pessoas, amostras, fotos, ajustes e
+  histórico continuam nele. Para restaurar o App, é preciso ter internet.
+- **Instalação nova sem câmera:** o App inicia vazio, e a primeira câmera é acrescentada na página. Antes, ele parava.
+- **Licença:** PolyForm Noncommercial 1.0.0, com os termos dos modelos de rosto em `TERCEIROS.md`.
+
 ## 1.3.96
 
 - **Placa de vídeo com menos memória:** os modelos de reserva do processador não ficam mais prontos na memória. Se a placa falhar, eles

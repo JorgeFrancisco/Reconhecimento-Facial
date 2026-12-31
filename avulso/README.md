@@ -7,7 +7,7 @@ O mesmo App, com a mesma página, em um contêiner comum. A diferença é que o 
 Precisa de um computador x86 de 64 bits com Docker ou Podman. Nesta pasta:
 
 ```sh
-docker compose up -d --build     # ou: podman compose up -d --build
+docker compose up -d     # ou: podman compose up -d
 docker compose logs | grep código
 ```
 

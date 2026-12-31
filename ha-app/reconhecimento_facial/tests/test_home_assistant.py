@@ -317,11 +317,6 @@ class StartTest(base.TempDataTest):
             app_module.open_gallery(Settings())
         self.assertTrue(any('Nada foi alterado' in line for line in self.logged))
 
-    def test_app_without_a_valid_room_stops_with_a_reason(self):
-        with mock.patch.object(app_module, 'load_settings', lambda: Settings(cameras=[])), self.assertRaises(SystemExit):
-            app_module.HomeAssistantApp()
-        self.assertTrue(any('nenhum ambiente válido' in line for line in self.logged))
-
     def test_password_is_hidden_in_the_camera_list(self):
         text = app_module.camera_text(CameraConfig('Sala', 'rtsp://u:segredo@h/1', detect_source='rtsp://u:segredo@h/2'))
         self.assertIn('detecção', text)

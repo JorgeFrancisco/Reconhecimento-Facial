@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 
 STANDALONE = os.environ.get('FACEREC_STANDALONE') == '1'
-SHARED = 'app'  # no avulso, identificador das entidades comuns: o App começa sem nenhuma câmera
+SHARED = 'app'  # identificador das entidades comuns quando o App começa sem nenhuma câmera
 
 
 def option(name: str, default: str = '') -> str:

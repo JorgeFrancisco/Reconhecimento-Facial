@@ -88,5 +88,6 @@ jobs:
       - name: Publicar
         if: steps.versao.outputs.nova == 'sim'
         run: |
-          docker push "$IMAGE:${{ steps.versao.outputs.v }}"
-          docker push "$IMAGE:latest"
+          enviar() { for i in 1 2 3; do docker push "$1" && return; sleep 15; done; return 1; }  # o GitHub as vezes recusa na primeira
+          enviar "$IMAGE:${{ steps.versao.outputs.v }}"
+          enviar "$IMAGE:latest"

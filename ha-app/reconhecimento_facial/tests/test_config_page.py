@@ -9,7 +9,7 @@ from unittest import mock
 import numpy as np
 
 from adapters.homeassistant import __main__ as app_module
-from adapters.homeassistant import config_page, storage
+from adapters.homeassistant import config_page, mode, storage
 from adapters.homeassistant.config_page import ConfigPage, load
 from adapters.homeassistant.people import Refused
 from facerec import camera_address
@@ -78,9 +78,28 @@ class LoadTest(TempDataTest):
         storage.SETTINGS.write_text('{}', encoding='utf-8')
         self.assertEqual(load({}).threshold, 0.45)
 
-    def test_without_a_valid_camera_nothing_is_kept(self):
-        self.assertEqual(load({'cameras': [{'room': '!!!', 'source': 'x'}]}).cameras, [])
-        self.assertFalse(storage.SETTINGS.exists())
+    def test_without_a_camera_it_starts_empty_until_one_comes(self):
+        with mock.patch.object(config_page, 'log') as log:
+            self.assertEqual(load({'cameras': [{'room': '!!!', 'source': 'x'}]}).cameras, [])
+            empty = load({'cameras': [], 'threshold': 0.8})  # os ajustes já são os da página
+            self.assertEqual((empty.cameras, empty.threshold, empty.shared), ([], 0.5, mode.SHARED))
+            log.assert_not_called()
+            storage.save_settings({**storage.load_settings(), 'threshold': 0.6})
+            found = load({'cameras': [{'room': 'Sala', 'source': 'x'}]})
+            self.assertEqual(([c.room for c in found.cameras], found.threshold, found.shared), (['Sala'], 0.6, mode.SHARED))
+            self.assertEqual([c.room for c in load({'cameras': [{'room': 'Quarto', 'source': 'y'}]}).cameras], ['Sala'])
+
+
+class FirstStartTest(AppTest):
+    def test_in_ha_the_app_runs_without_cameras(self):
+        with mock.patch.object(app_module, 'load_settings', lambda: load({'cameras': []})):
+            app = app_module.HomeAssistantApp()
+        self.addCleanup(app.history.close)
+        self.assertTrue(any('Nenhuma câmera cadastrada' in line for line in self.logged))
+        self.assertIn('aba Câmeras', app.panel.status()['empty'])
+        app.pub._on_connect(self.client)
+        self.app = app
+        self.assertEqual(self.turns(3), 3)
 
 
 class ConfigPageTest(AppTest):

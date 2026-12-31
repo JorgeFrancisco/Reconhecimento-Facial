@@ -1,7 +1,41 @@
 # Reconhecimento Facial
 
-Reconhecimento facial com [uniface](https://github.com/yakhyo/uniface) para câmeras RTSP, feito para o Home Assistant.
-Um único motor é usado de três formas:
+App do Home Assistant que informa **quem está em cada ambiente** da casa, pelas câmeras que você já tem. Todo o processamento é local,
+e nenhum vídeo é gravado sem você pedir.
+
+> **Versão beta.** Usado todos os dias em uma casa só, com duas câmeras e um mini PC. Relatos de outros aparelhos são bem-vindos
+> nas [issues](https://github.com/JorgeFrancisco/Reconhecimento-Facial/issues). **Não serve para abrir portas** (veja [Limite de segurança](#limite-de-segurança)).
+
+![Aba Agora: um cartão por ambiente, com o vídeo e quem está nele](docs/agora.png)
+
+| Ficha da pessoa | Histórico |
+|---|---|
+| ![Ficha da pessoa, com dados, câmera e abas](docs/pessoa.png) | ![Histórico só com texto e números](docs/historico.png) |
+
+As imagens são de uma demonstração, com pessoas e câmeras fictícias.
+
+## O que é preciso
+
+- Home Assistant com loja de Apps (Home Assistant OS ou Supervised) em um aparelho **x86 de 64 bits**, Intel ou AMD. Raspberry Pi e outros ARM
+  não são atendidos.
+- Broker MQTT, como o App Mosquitto.
+- Ao menos uma câmera com endereço RTSP. Sem RTSP, o go2rtc pode servir de ponte.
+- Cerca de 3 GB de disco e de 1 a 2 GB de memória livre. Um Celeron J4125 atende duas câmeras; a placa de vídeo Intel é opcional.
+- A página do App só existe em **português**.
+
+## Instalar no Home Assistant
+
+1. Na loja de Apps, em **Repositórios**, adicione `https://github.com/JorgeFrancisco/Reconhecimento-Facial`
+   e instale **Reconhecimento Facial**. São cerca de 2 GB, baixados prontos.
+2. Inicie o App e abra a página dele. Na aba **Câmeras**, acrescente a primeira: o App testa o endereço antes de salvar.
+3. Quando alguém aparecer, a aba **Pessoas** oferece o cadastro. Depois, use **Juntar amostras** para reconhecer melhor.
+4. Nas automações, use o sensor `sensor.quem_esta_no_ambiente_<ambiente>`.
+
+Mais detalhes em [Instalação completa](#2-app-do-home-assistant) e na aba **Documentação** do App.
+
+## Três formas de uso
+
+Um único motor, com os modelos do [uniface](https://github.com/yakhyo/uniface), é usado de três formas:
 
 | Forma | Para que serve |
 |---|---|
@@ -32,9 +66,17 @@ Modelos usados:
   rosto principal (sem imagens), separado por `;`. Campo com `;`, aspas ou quebra de linha sai
   entre aspas, como em qualquer CSV. Para não registrar, use `--no-events`; para apagar, apague o arquivo.
 
+## Responsabilidade de quem usa
+
+- O rosto usado para identificar alguém é **dado pessoal sensível** (LGPD). Avise e peça o consentimento de quem mora ou trabalha no local,
+  e não cadastre visitantes sem que saibam.
+- Fora de casa, como em empresa ou condomínio, é preciso ter base legal e cuidar dos direitos de quem é filmado.
+- No HA, o menu do App só aparece para administradores, mas outro usuário com login no HA que souber o endereço da página consegue
+  abri-la. Nela é possível ver as câmeras e apagar pessoas: dê conta no HA só a quem você confia.
+
 ## Limite de segurança
 
-**A presença não detecta rosto falso.** Uma foto impressa ou uma tela (celular, tablet) diante da câmera
+**A presença não detecta rosto falso.** Em um teste com 513 vídeos públicos, a prova de vida deixou passar 83% das tentativas de engano. Uma foto impressa ou uma tela (celular, tablet) diante da câmera
 pode ser reconhecida como a pessoa, e a prova de vida da **pessoa confirmada** também pode ser enganada. Por isso, **não use o reconhecimento sozinho para abrir fechadura ou
 portão, nem para desarmar alarme**: exija também algo que uma foto não tenha, como senha, chave ou
 confirmação no celular. Ele serve para presença e conforto (luz, avisos, música), em que um engano não
@@ -298,10 +340,20 @@ Para instalar sem o Home Assistant, veja [avulso](avulso/README.md).
    `/share/reconhecimento_facial`). A instalação nova, ainda sem galeria, importa essa cópia
    sozinha ao iniciar. A instalação antiga apaga a cópia depois de 24 horas, desde que continue ligada; se
    for removê-la antes, apague a pasta do `/share` depois de conferir.
-3. Instale também o broker MQTT (Mosquitto), se ainda não tiver. Nas opções do App, em **Câmeras**, ponha ao menos um ambiente
-   (`room` e o endereço RTSP em `source`) e inicie. **As opções do App valem só na primeira vez:** depois disso, câmeras e
-   ajustes são mudados na página dele.
+3. Instale também o broker MQTT (Mosquitto), se ainda não tiver. Inicie o App e acrescente as câmeras na aba **Câmeras** da página dele.
+   As opções do App no HA são só um atalho para a primeira vez: depois disso, câmeras e ajustes são mudados na página.
 4. Em Configurações > Dispositivos, ponha cada dispositivo "Reconhecimento Facial - <ambiente>" na
    área do ambiente.
 
 A documentação das opções aparece na aba **Documentação** do App (`DOCS.md`).
+
+---
+
+## Licença
+
+O código é disponível e gratuito para **uso não comercial**, pela [PolyForm Noncommercial License 1.0.0](LICENSE)
+([tradução não oficial](LICENSE.pt-BR.md)). Uso pessoal é permitido. Uso comercial precisa de uma licença à parte, que pode ser pedida pelo
+[repositório](https://github.com/JorgeFrancisco/Reconhecimento-Facial).
+
+**Os modelos de rosto são de terceiros**, não fazem parte deste projeto, e os principais são liberados só para pesquisa não comercial. Veja os
+termos de cada um em [TERCEIROS.md](TERCEIROS.md).

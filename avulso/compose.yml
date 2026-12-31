@@ -1,8 +1,9 @@
 # Reconhecimento Facial sem o Home Assistant. Explicações no README.md desta pasta.
 services:
   reconhecimento:
-    build: ../ha-app/reconhecimento_facial
-    image: localhost/reconhecimento-facial-avulso
+    image: ghcr.io/jorgefrancisco/reconhecimento-facial:latest
+    # Para montar a partir do código, no lugar de baixar pronto:
+    # build: ../ha-app/reconhecimento_facial
     container_name: reconhecimento-facial
     restart: unless-stopped
     environment:

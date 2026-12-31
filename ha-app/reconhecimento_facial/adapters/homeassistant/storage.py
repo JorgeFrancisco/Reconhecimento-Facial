@@ -79,7 +79,7 @@ def load_settings() -> dict | None:
     for path in (SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak')):
         try:
             raw = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(raw, dict) and (raw.get('cameras') or (mode.STANDALONE and raw)):  # avulso: começa sem câmeras
+            if isinstance(raw, dict) and isinstance(raw.get('cameras'), list):  # vazia: instalação nova, ainda sem câmeras
                 return raw
             log(f'{path.name} incompleto')
         except FileNotFoundError:

@@ -1,8 +1,9 @@
 name: Reconhecimento Facial
-version: "1.3.96"
+version: "1.3.97"
 slug: reconhecimento_facial
 description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada ambiente, sem gravar vídeo (só no Juntar amostras, se você ligar)
-url: https://github.com/yakhyo/uniface
+url: https://github.com/JorgeFrancisco/Reconhecimento-Facial
+image: ghcr.io/jorgefrancisco/reconhecimento-facial  # montada pela CI depois dos testes: o HA só baixa
 arch:
   - amd64
 init: false
@@ -19,10 +20,10 @@ devices:
 map:
   - share:rw
   - media:rw  # vídeo do Juntar amostras, se o interruptor dele for ligado (vem desligado)
+backup_exclude:
+  - modelos/*  # modelos baixados: numa restauração, o App os baixa de novo
 options:
-  cameras:
-    - room: Sala
-      source: rtsp://172.30.32.1:8554/sala_ia
+  cameras: []  # a primeira é acrescentada na página do App
   names: []
   threshold: 0.5
   margin: 0.06
