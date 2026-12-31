@@ -49,7 +49,7 @@ confirmação no celular. Use à vontade para presença e conforto: luz, avisos,
 ## Consentimento e acesso
 
 - O rosto usado para identificar alguém é dado pessoal sensível (LGPD). Avise e peça o consentimento das pessoas do local.
-- O menu do App só aparece para administradores do HA, mas outro usuário com login no HA que souber o endereço da página consegue abri-la.
+- Só administradores do HA abrem a página do App. É preciso ter o Supervisor 2026.10.4 ou mais novo, que informa ao App quem a abriu.
 - Os modelos de rosto são de terceiros, e os principais são liberados só para pesquisa não comercial: veja
   [TERCEIROS.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/TERCEIROS.md).
 

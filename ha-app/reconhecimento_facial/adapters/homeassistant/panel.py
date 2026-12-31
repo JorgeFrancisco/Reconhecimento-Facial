@@ -1,6 +1,6 @@
 """Página do App, dentro do HA (ingress) ou avulsa: quem está em cada ambiente, as pessoas, as câmeras e a região de exclusão.
 
-No HA, o login é o dele: o servidor só responde ao Supervisor, que é quem repassa a página. Avulso, o login é o do App
+No HA, o login é o dele: o servidor só responde ao Supervisor, que é quem repassa a página, e só para administradores. Avulso, o login é o do App
 (access.py) e nada além da tela de entrada responde sem ele. Os pedidos são atendidos pelo
 laço principal (`tick`), como os botões do MQTT: nada do motor muda no meio da análise de um quadro.
 
@@ -45,6 +45,9 @@ from .people import PeoplePage, Refused
 
 PORT = 8099  # ingress_port do config.yaml (é o padrão do HA)
 SUPERVISOR_IP = '172.30.32.2'
+GROUPS, ADMINS = 'X-Remote-User-Groups', 'system-admin'  # quem abriu a página, dito pelo Supervisor (2026.10.4 ou mais novo)
+NOT_ADMIN = 'Somente administradores do Home Assistant podem abrir esta página.'
+OLD_SUPERVISOR = 'Não foi possível confirmar se você é administrador. Atualize o Supervisor do Home Assistant para a versão 2026.10.4 ou mais nova.'
 ANSWER = 10.0  # s de espera pelo laço principal
 MAX_BODY = 64 * 1024
 KEPT_VIEWS = 8  # imagens mostradas há pouco: a região vale para a que a pessoa viu, não para a de quando ela salvou
@@ -505,9 +508,21 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, jpeg, 'image/jpeg', number)
 
     def _blocked(self) -> bool:
-        if self.panel.access is not None or self.client_address[0] == self.allowed:
+        if self.panel.access is not None:
             return False
-        self._json(403, {'error': 'Abra pelo Home Assistant'})
+        groups = self.headers.get(GROUPS)
+        if self.client_address[0] != self.allowed:
+            reason = 'Abra pelo Home Assistant'
+        elif groups is None:
+            reason = OLD_SUPERVISOR
+        elif ADMINS not in (g.strip() for g in groups.split(',')):
+            reason = NOT_ADMIN
+        else:
+            return False
+        if urlsplit(self.path).path.strip('/'):
+            self._json(403, {'error': reason})
+        else:
+            self._send(403, reason.encode(), 'text/plain; charset=utf-8')
         return True
 
     def do_GET(self) -> None:  # noqa: N802 - nome exigido pelo http.server

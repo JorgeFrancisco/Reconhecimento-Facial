@@ -178,7 +178,7 @@ class PeoplePageTest(AppTest):
             def ask(method, path, body=None):
                 link = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=10)
                 self.addCleanup(link.close)
-                link.request(method, path, body, {'Content-Type': 'application/json'})
+                link.request(method, path, body, {'Content-Type': 'application/json', 'X-Remote-User-Groups': 'system-admin'})
                 answer = link.getresponse()
                 return answer.status, answer.read()
 

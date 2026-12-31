@@ -394,10 +394,11 @@ class PanelTest(base.AppTest):
         return server.server_address[1]
 
     @staticmethod
-    def request(port, method, path, body=None, kind='application/json'):
+    def request(port, method, path, body=None, kind='application/json', groups='system-admin'):
         link = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
         try:
-            link.request(method, path, body, {'Content-Type': kind} if body is not None else {})
+            link.request(method, path, body, ({'Content-Type': kind} if body is not None else {})
+                         | ({} if groups is None else {'X-Remote-User-Groups': groups}))
             answer = link.getresponse()
             return answer.status, answer.read()
         finally:
@@ -469,7 +470,7 @@ class PanelTest(base.AppTest):
         entities.boxes = [[50.0, 50.0, 20.0, 20.0]]
 
         def picture(after='0'):
-            link.request('GET', f'/api/live?room=sala&after={after}')
+            link.request('GET', f'/api/live?room=sala&after={after}', headers={'X-Remote-User-Groups': 'system-admin'})
             answer = link.getresponse()
             return int(answer.headers['X-Image-Number']), cv2.imdecode(np.frombuffer(answer.read(), np.uint8), cv2.IMREAD_COLOR)
 
@@ -498,7 +499,7 @@ class PanelTest(base.AppTest):
         with mock.patch.object(live_video, 'copy_command', lambda source: [sys.executable, '-c', script]):
             link = http.client.HTTPConnection('127.0.0.1', port, timeout=20)
             self.addCleanup(link.close)
-            link.request('GET', '/api/video?room=sala')
+            link.request('GET', '/api/video?room=sala', headers={'X-Remote-User-Groups': 'system-admin'})
             answer = link.getresponse()
             self.assertEqual((answer.status, answer.headers['X-Codec']), (200, 'avc1.4D4016'))
             self.assertTrue(answer.read().endswith(b'quadro'))
@@ -612,6 +613,16 @@ class PanelTest(base.AppTest):
         port = self.serve(allowed=panel_module.SUPERVISOR_IP)
         for method, path, body in (('GET', '/', None), ('GET', '/api/status', None), ('POST', '/api/region', '{}')):
             self.assertEqual(self.request(port, method, path, body)[0], 403)
+
+    def test_only_administrators_can_open_it(self):
+        port = self.serve()
+        for groups, reason in (('system-users', 'Somente administradores'), ('system-admin-x', 'Somente administradores'), (None, 'Atualize o Supervisor')):
+            for method, path, body in (('GET', '/', None), ('GET', '/api/status', None), ('GET', '/api/video?room=sala', None), ('POST', '/api/person', '{}')):
+                with self.subTest(groups=groups, path=path):
+                    status, answer = self.request(port, method, path, body, groups=groups)
+                    text = answer.decode() if path == '/' else json.loads(answer)['error']
+                    self.assertEqual((status, reason in text), (403, True))
+        self.assertEqual(self.request(port, 'GET', '/', groups='system-users, system-admin')[0], 200)
 
     def test_a_refused_request_is_read_to_the_end(self):
         # recusar antes de o corpo chegar fechava a conexão, e a resposta se perdia

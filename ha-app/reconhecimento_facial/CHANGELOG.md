@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.99
+
+- **Página só para administradores:** o App recusa usuários do HA que não são administradores, mesmo que saibam o endereço da página.
+  É preciso ter o Supervisor 2026.10.4 ou mais novo; em um mais antigo, a página pede para atualizá-lo.
+
 ## 1.3.98
 
 - **Pessoa nova na aba Agora:** um cartão mostra a foto de quem espera um nome e abre direto a tela para informar quem é. Ele fica até você

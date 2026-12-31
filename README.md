@@ -71,8 +71,8 @@ Modelos usados:
 - O rosto usado para identificar alguém é **dado pessoal sensível** (LGPD). Avise e peça o consentimento de quem mora ou trabalha no local,
   e não cadastre visitantes sem que saibam.
 - Fora de casa, como em empresa ou condomínio, é preciso ter base legal e cuidar dos direitos de quem é filmado.
-- No HA, o menu do App só aparece para administradores, mas outro usuário com login no HA que souber o endereço da página consegue
-  abri-la. Nela é possível ver as câmeras e apagar pessoas: dê conta no HA só a quem você confia.
+- No HA, só administradores abrem a página do App, porque nela é possível ver as câmeras e apagar pessoas. É preciso ter o Supervisor
+  2026.10.4 ou mais novo.
 
 ## Limite de segurança
 
