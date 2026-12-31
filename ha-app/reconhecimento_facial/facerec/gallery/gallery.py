@@ -648,8 +648,9 @@ class Gallery:
         """Devolve à gaveta as de `done`. Refaz a gaveta como era antes das suspensões e tira só as que continuam
         suspensas: a ordem não depende de qual volta primeiro. Devolve essas, com a posição atualizada."""
         held = sorted(self.quarantine.of(identity.id, FROM_GALLERY, night), key=lambda s: (-s.batch, s.index))
+        codes = {s.code for s in held}  # a única amostra do ID fica no cadastro mesmo suspensa: não pode voltar em dobro
         whole: list[tuple[np.ndarray, SuspendedSample | None]] = [
-            (e, None) for e in (identity.night_prototypes if night else identity.prototypes)]
+            (e, None) for e in (identity.night_prototypes if night else identity.prototypes) if fingerprint(e) not in codes]
         for record in held:
             whole.insert(record.index, (record.vector, record))
         drawer = [e for e, record in whole if record is None or record in done]

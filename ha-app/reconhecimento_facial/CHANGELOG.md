@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.80
+
+- **Correção:** ao restaurar a única amostra de uma pessoa, que continua no cadastro mesmo suspensa, ela voltava em dobro.
+
 ## 1.3.79
 
 - **Imagem ao vivo na página do App:** a aba Agora mostra a câmera de cada ambiente, com opção de tela cheia e de ocultar a imagem. Os quadrados

@@ -340,6 +340,13 @@ class SuspensionTest(SuspectsTest):
         self.assertEqual(len(self.gallery.restore_suspended(self.gallery.quarantine.samples)), 3)
         self.assertEqual((self.dir / 'gallery.json').read_bytes(), original)
 
+    def test_restoring_the_only_sample_does_not_duplicate_it(self):
+        self.ana.prototypes, self.ana.night_prototypes = self.ana.prototypes[:1], []
+        self.gallery.suspend([(self.ana.id, False, self.ana.prototypes[0], Strong('', 'Bia', ('teste',)))])
+        self.assertEqual(len(self.ana.prototypes), 1)  # sem ela, a pessoa ficaria sem nenhuma
+        self.assertEqual(len(self.gallery.restore_suspended(self.gallery.quarantine.samples)), 1)
+        self.assertEqual((len(self.ana.prototypes), self.gallery.quarantine.samples), (1, []))
+
     def test_restore_one_by_one_in_any_order(self):
         self.contaminate(3)
         self.ana.night_prototypes[1:1] = photos_of(self.people['Bia'], 1)
