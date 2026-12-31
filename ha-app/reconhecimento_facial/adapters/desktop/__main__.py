@@ -8,6 +8,7 @@ App do HA) os ajustes também são os mesmos.
 
 Teclas: q/ESC sair | v vídeo com retângulo nos rostos | 1 rosto | 2 malha | m modo da malha | c escolhe a câmera
         n dá nome: cadastra a pessoa nova ou renomeia o rosto reconhecido (Enter salva, Esc cancela)
+        g liga e desliga a placa de vídeo nos modelos de rosto (--device escolhe qual)
         3 olhar | 4 estado do rosto | 5 Landmark106 | 6 PIPNet | 7 emoção | 8 idade | 9 FairFace
 """
 
@@ -27,6 +28,7 @@ import numpy as np
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore
+from facerec.log import log
 from facerec.models import DETECTORS, REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
 from facerec.render import LIVE_CROP, square_crop
 from facerec.room import MinuteReport, RoomVideo
@@ -35,6 +37,7 @@ from facerec.vision.dual import iou, stretch
 from facerec.vision.quality import QualityModels
 
 from . import overlay
+from .device import CPU, NAMES, Devices
 from .lab import LAB_KEYS, Lab
 from .sources import Source, WebcamFinder, choices, find_source, last_source, network_sources, save_last_source
 
@@ -99,6 +102,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument('--learn-threshold', type=float, help=f'semelhança mínima para aprender (padrão {d.learn_threshold})')
     ap.add_argument('--detector', choices=DETECTORS, help=f'modelo que procura rostos (padrão {d.detector}, como no HA)')
     ap.add_argument('--threads', type=int, help=f'núcleos de CPU por modelo (padrão {d.threads}, como no HA)')
+    ap.add_argument('--device', choices=NAMES, default=CPU, help='onde rodam os modelos que procuram e reconhecem rostos: '
+                    'cpu (padrão), gpu (placa Intel), nvidia ou npu. A tecla g alterna com o processador')
     ap.add_argument('--face', action='store_true', help='abre com o painel do rosto ligado (tecla 1)')
     ap.add_argument('--mesh', action='store_true', help='abre com a malha ligada (tecla 2)')
     ap.add_argument('--notebook', action='store_true', help='abre no modo notebook (tecla r): analisa toda imagem')
@@ -231,6 +236,10 @@ class DesktopApp:
         self.room.open()
         self.report = MinuteReport()
         self.detectors = detectors  # tamanho de entrada -> detector (webcam 320, câmera de rede 640)
+        self.message, self.message_until = '', 0.0
+        self.devices = Devices(args.device)
+        if args.device != CPU:
+            self.change_device(args.device)
         self.finder = WebcamFinder()  # webcams para a tecla "c" (procura numa thread)
         self.finder.search(int(self.source.source) if self.source.is_webcam else None)
         self.picker: list[Source] | None = None  # lista aberta pela tecla "c"
@@ -249,12 +258,20 @@ class DesktopApp:
         self.draw_mesh: Any = None
         self.events = None if args.no_events or args.snapshot else EventLog(args.data)
         self.typing: dict | None = None  # {'prompt', 'text', 'action', 'id'} enquanto digita um nome
-        self.message, self.message_until = '', 0.0
         self.roi_smooth: np.ndarray | None = None
         self.fps, self.proc_ms = 0.0, 0.0
         self.steps, self.last_step = 0, time.perf_counter()  # análises feitas e a hora da última
         self.keys = (overlay.BASE_KEYS + [('b', 'coberto', 'covered')] + [(k, label, option) for k, option, label in LAB_KEYS]
-                     + [('c', 'câmera', None), ('r', 'ritmo', None)] + overlay.ACTION_KEYS)
+                     + [('c', 'câmera', None), ('r', 'ritmo', None), ('g', 'placa', None)] + overlay.ACTION_KEYS)
+
+    def models(self) -> list:
+        """Os modelos que rodam o tempo todo: procurar (um por tamanho de entrada) e reconhecer rostos."""
+        return [*self.detectors.values(), self.engine.recognizer]
+
+    def change_device(self, choice: str | None = None) -> None:
+        text = self.devices.toggle(self.models()) if choice is None else self.devices.choose(choice, self.models())
+        log(text)
+        self.say(text)
 
     def say(self, msg: str) -> None:
         self.message, self.message_until = msg, time.time() + MESSAGE_SECONDS
@@ -482,6 +499,7 @@ class DesktopApp:
         camera.source, camera.detect_source = src.source, src.detect_source
         self.settings.detector_size = self.args.det_size or (320 if src.is_webcam else self.det_size)
         self.engine.detector, self.engine.refiner = load_detectors(self.settings, src, self.detectors)
+        self.devices.place(self.models())
         self.room = RoomVideo(camera, self.engine, self.settings.fps, mirror=src.is_webcam)
         self.room.open()
         self.lab.set_mirrored(src.is_webcam)
@@ -561,6 +579,8 @@ class DesktopApp:
         elif key == 'c':
             self.finder.search(int(self.source.source) if self.source.is_webcam else None)
             self.picker = choices(self.finder, self.args.data, self.source.source)[:9]
+        elif key == 'g':
+            self.change_device()
         elif key == 'r':
             self.mode_picker = True
         elif key == 'm' and not self.show_mesh:  # sem a malha na tela, a tecla parecia quebrada
