@@ -692,13 +692,12 @@ function entrada(nome, valor, ajuda, limite) {
 }
 function mostrarCamera(d) {
   $('qual').textContent = d.title;
-  const [r1, nome] = entrada('Nome do ambiente', d.name, '', 40), r2 = criar('label', 'Artigo'), artigo = criar('select');
-  artigo.append(...d.articles.map(a => new Option(a.name, a.value))); artigo.value = d.article; r2.append(artigo);
+  const [r1, nome] = entrada('Nome do ambiente', d.name, '', 40);
   const [r3, principal] = entrada('Endereço principal', d.source, 'Vídeo de melhor qualidade, usado para reconhecer. Exemplo: rtsp://usuario:senha@endereco:554/caminho');
   const [r4, leve] = entrada('Endereço do vídeo leve (opcional)', d.detect_source, 'Vídeo menor da mesma câmera, usado para procurar rostos e para a imagem ao vivo.');
   const [r5, sensor] = entrada('Sensor de movimento no Home Assistant (opcional)', d.motion_entity, 'Exemplo: binary_sensor.sala_movimento', 200);
-  const corpo = () => ({key: d.key, name: nome.value, article: artigo.value, source: principal.value, detect_source: leve.value, motion_entity: sensor.value});
-  const f = criar('div', '', 'formulario'); f.append(r1, r2, r3, r4, r5);
+  const corpo = () => ({key: d.key, name: nome.value, source: principal.value, detect_source: leve.value, motion_entity: sensor.value});
+  const f = criar('div', '', 'formulario'); f.append(r1, r3, r4, r5);
   $('formulario').append(f, barra(botao('Testar', '', async () => {
     $('prova').hidden = true;
     const r = await enviar('api/camera/test', corpo(), 'Testando a câmera. Pode levar alguns segundos...');

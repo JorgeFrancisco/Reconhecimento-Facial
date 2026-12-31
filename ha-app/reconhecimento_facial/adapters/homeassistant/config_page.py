@@ -23,14 +23,13 @@ if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
 
 ONLY_IN_HA = ('names', 'export_gallery', 'delete_ids')  # manutenção: continuam nas opções do App no HA
-ARTICLES = [{'value': 'a', 'name': 'a (na Sala)'}, {'value': 'o', 'name': 'o (no Escritório)'}]
 NOT_SAVED = 'Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'
 RESTARTING = 'Alterações salvas. O App está reiniciando para aplicá-las'
 ENTITY = re.compile(r'[a-z_]+\.[a-z0-9_]+')
 
 
 def camera_options(camera: CameraConfig) -> dict[str, str]:
-    return {'key': camera.slug, 'room': camera.room, 'source': camera.source, 'article': camera.article,
+    return {'key': camera.slug, 'room': camera.room, 'source': camera.source,
             'motion_entity': camera.motion_entity, 'detect_source': camera.detect_source}
 
 
@@ -104,7 +103,7 @@ class ConfigPage:
     def camera(self, key: str) -> dict:
         """O que o formulário mostra. Sem identificador: uma câmera nova."""
         found = self._find(key) if key else CameraConfig('', '')
-        return {'key': key, 'title': f'Câmera {found.of_room}' if key else 'Acrescentar câmera', 'name': found.room, 'article': found.article, 'articles': ARTICLES,
+        return {'key': key, 'title': f'Câmera {found.of_room}' if key else 'Acrescentar câmera', 'name': found.room,
                 'source': masked(found.source), 'detect_source': masked(found.detect_source), 'motion_entity': found.motion_entity,
                 'can_delete': bool(key) and len(self.settings.cameras) > 1,
                 'delete_text': 'O App deixa de ver esta câmera. A região de exclusão dela e as entidades do Home Assistant são apagadas. As pessoas e o histórico permanecem.'}
@@ -152,7 +151,7 @@ class ConfigPage:
         if any(c.room.casefold() == name.casefold() for c in self.settings.cameras if c is not old):
             raise Refused('Já existe uma câmera com esse nome')
         key = old.slug if old else CameraConfig(name, source).slug
-        return CameraConfig(name, source, 'o' if request.get('article') == 'o' else 'a', motion, light, key)
+        return CameraConfig(name, source, motion, light, key)
 
     def save_camera(self, request) -> dict:
         key = str(request.get('key') or '') if isinstance(request, dict) else ''

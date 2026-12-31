@@ -226,7 +226,7 @@ class EntryTest(SuspectsTest):
     """O que entra num cadastro que já existia é comparado com o que havia antes."""
 
     def hub(self) -> Hub:
-        settings = Settings(cameras=[CameraConfig('Sala', 'rtsp://x', 'a')])
+        settings = Settings(cameras=[CameraConfig('Sala', 'rtsp://x')])
         return Hub(settings, self.gallery, FakeDetector(), FakeRecognizer(), FakeQuality())
 
     def test_enroll_with_the_name_of_someone_else(self):

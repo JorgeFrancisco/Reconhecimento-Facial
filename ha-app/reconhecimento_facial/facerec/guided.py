@@ -58,7 +58,7 @@ class GuidedCapture:
     samples: list = field(default_factory=list)
     track_id: int | None = None  # trilha da pessoa (a primeira com rosto bom)
     track_seen: float = 0.0  # última vez que a trilha da pessoa apareceu
-    where: str | None = None  # "na Sala": câmera escolhida (None: a primeira que achar o rosto)
+    where: str | None = None  # "no ambiente Sala": câmera escolhida (None: a primeira que achar o rosto)
     nights: list = field(default_factory=list)  # cada amostra foi vista com pouca luz? (junto de samples)
     elapsed: float = 0.0  # s desde o começo, até a última conferência
     refused: Counter[str] = field(default_factory=Counter)  # rostos vistos que não serviram, por motivo
@@ -79,7 +79,7 @@ class Guided:
         return self.capture is not None
 
     def start(self, identity: Identity, now: float, where: str | None = None) -> str:
-        """`where`: só a câmera desse ambiente ("na Sala"); None aceita a primeira que achar o rosto."""
+        """`where`: só a câmera desse ambiente ("no ambiente Sala"); None aceita a primeira que achar o rosto."""
         name, duration = self.gallery.display_name(identity), self.duration
         self.capture = GuidedCapture(identity, name, now + duration, duration, where=where)
         place = f' {where}' if where else ''

@@ -199,7 +199,7 @@ class Room:
             if not switch.entity:
                 continue
             announce(cli, 'switch', s, switch.suffix, self.device, f'switch.{switch.entity}_{s}', {
-                'name': f'{switch.name} {c.of_room}', 'command_topic': f'{b}/{switch.command}/set',
+                'name': f'{switch.name} {c.in_room}', 'command_topic': f'{b}/{switch.command}/set',
                 'state_topic': f'{b}/{switch.command}/estado', 'icon': switch.icon,
             })
             cli.subscribe(f'{b}/{switch.command}/set')

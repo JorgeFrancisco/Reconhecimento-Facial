@@ -141,7 +141,7 @@ def load_settings(args, source: Source) -> Settings:
 
 
 def camera_config(source: Source) -> CameraConfig:
-    return CameraConfig('Computador', source.source, 'o', detect_source=source.detect_source)
+    return CameraConfig('Computador', source.source, detect_source=source.detect_source)
 
 
 def load_detectors(settings: Settings, source: Source, cache: dict) -> tuple:

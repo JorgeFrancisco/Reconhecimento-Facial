@@ -103,7 +103,7 @@ class ListTest(SilentTest):
         self.play(10)
         self.assertEqual(self.last('estado'), 'Ana')
         self.assertEqual([c['name'] for c in self.sala.entities.listed.cards], ['Ana'])
-        self.assertTrue(any('ERRO em malha da Sala: OSError' in line for line in self.logged))
+        self.assertTrue(any('ERRO em malha do ambiente Sala: OSError' in line for line in self.logged))
         self.assertEqual(loader.call_count, 1)  # carregar é lento: não tenta de novo a cada volta
         self.play(app_module.MESH_RETRY)
         self.assertEqual(loader.call_count, 2)

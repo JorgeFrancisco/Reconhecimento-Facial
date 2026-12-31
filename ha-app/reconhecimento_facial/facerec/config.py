@@ -58,7 +58,6 @@ def migrate_option_keys(raw: dict) -> dict:
 class CameraConfig:
     room: str  # nome do ambiente ("Sala", "Escritório")
     source: str  # rtsp://..., índice da webcam ou arquivo de vídeo
-    article: str = 'a'  # "a" (na Sala, vazia) ou "o" (no Escritório, vazio)
     # sensor de movimento da própria câmera no HA (ex.: binary_sensor.<câmera>_motion_alarm), se ela
     # tiver: acelera a busca por rostos quando ele liga e a deixa mais espaçada com tudo parado
     motion_entity: str = ''
@@ -78,15 +77,11 @@ class CameraConfig:
 
     @property
     def in_room(self) -> str:
-        return f'{"no" if self.article == "o" else "na"} {self.room}'
+        return f'no ambiente {self.room}'
 
     @property
     def of_room(self) -> str:
-        return f'{"do" if self.article == "o" else "da"} {self.room}'
-
-    @property
-    def empty(self) -> str:
-        return 'vazio' if self.article == 'o' else 'vazia'
+        return f'do ambiente {self.room}'
 
 
 def clean_name(text: str | None) -> str:
@@ -160,7 +155,7 @@ class Settings:
                 setattr(settings, f.name, options[f.name])
         settings.fixed_names = parse_fixed_names(options.get('names', []))
         cameras = [
-            CameraConfig(str(c['room']).strip(), str(c['source']).strip(), 'o' if c.get('article') == 'o' else 'a',
+            CameraConfig(str(c['room']).strip(), str(c['source']).strip(),
                          str(c.get('motion_entity') or '').strip(), str(c.get('detect_source') or '').strip(),
                          str(c.get('key') or ''))
             for c in options.get('cameras') or []

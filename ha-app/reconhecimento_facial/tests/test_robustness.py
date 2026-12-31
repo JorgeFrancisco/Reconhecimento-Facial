@@ -111,7 +111,7 @@ class AppTest(TempDataTest):
         super().setUp()
         self.ana, self.detector, self.recognizer = random_person(), FakeDetector(), FakeRecognizer()
         self.recognizer.embeddings = {100 + 120 * 0.3: self.ana}
-        settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Quarto', 'b', 'o')], steady_interval=0.0)
+        settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Quarto', 'b')], steady_interval=0.0)
         for name, value in (('load_settings', lambda: settings), ('limit_cpu', lambda n: None),
                             ('load_detector', lambda *a, **k: self.detector), ('load_recognizer', lambda: self.recognizer),
                             ('QualityModels', FakeQuality), ('video_card_report', lambda: [])):

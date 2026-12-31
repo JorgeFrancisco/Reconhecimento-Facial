@@ -299,8 +299,9 @@ class OptionsTest(unittest.TestCase):
         s = Settings.from_options({'cameras': [{'room': 'Sala', 'source': 'rtsp://a'},
                                                {'room': 'Escritório', 'source': 'rtsp://b', 'article': 'o'},
                                                {'room': '', 'source': 'rtsp://sem-nome'}]})
-        self.assertEqual([(c.room, c.slug, c.in_room, c.empty) for c in s.cameras],
-                         [('Sala', 'sala', 'na Sala', 'vazia'), ('Escritório', 'escritorio', 'no Escritório', 'vazio')])
+        self.assertEqual([(c.room, c.slug, c.in_room, c.of_room) for c in s.cameras],
+                         [('Sala', 'sala', 'no ambiente Sala', 'do ambiente Sala'),
+                          ('Escritório', 'escritorio', 'no ambiente Escritório', 'do ambiente Escritório')])
 
 
 if __name__ == '__main__':

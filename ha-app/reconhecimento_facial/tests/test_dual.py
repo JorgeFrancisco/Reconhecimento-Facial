@@ -226,7 +226,7 @@ class MainStreamTest(unittest.TestCase):
         self.engine = mock.Mock()
         self.engine.wants_detail.return_value = False  # nada se mexendo, ninguém no ambiente
         self.engine.detail_stuck.return_value = None  # principal entregando imagem boa
-        camera = mock.Mock(detect_source='rtsp://sub', source='rtsp://main', of_room='do Escritório')
+        camera = mock.Mock(detect_source='rtsp://sub', source='rtsp://main', of_room='do ambiente Escritório')
         self.room = RoomVideo(camera, self.engine, fps=4)
         self.room.on, self.room.detect = True, mock.Mock()
         mock.patch('facerec.room.Camera', side_effect=lambda *a, **k: mock.Mock()).start()  # sem ffmpeg

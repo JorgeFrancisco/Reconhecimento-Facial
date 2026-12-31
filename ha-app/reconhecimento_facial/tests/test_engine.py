@@ -1182,12 +1182,12 @@ class EngineTest(unittest.TestCase):
         guided = self.hub.guided
         guided.start(weak, self.now)
         emb = random_person()
-        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now))
+        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'no ambiente Sala', now=self.now))
         # outra trilha logo em seguida, com a da pessoa ainda à vista: não entra
-        self.assertFalse(guided.offer(self.guided_track(2), emb, True, 1, None, 'na Sala', now=self.now + 1))
+        self.assertFalse(guided.offer(self.guided_track(2), emb, True, 1, None, 'no ambiente Sala', now=self.now + 1))
         # a trilha da pessoa sumiu (câmera girou): o próximo rosto bom sozinho vira a trilha
-        self.assertTrue(guided.offer(self.guided_track(2), emb, True, 1, None, 'na Sala', now=self.now + 5))
-        self.assertFalse(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now + 5.5))
+        self.assertTrue(guided.offer(self.guided_track(2), emb, True, 1, None, 'no ambiente Sala', now=self.now + 5))
+        self.assertFalse(guided.offer(self.guided_track(1), emb, True, 1, None, 'no ambiente Sala', now=self.now + 5.5))
         self.assertEqual(len(guided.capture.samples), 2)
 
     def guided_with(self, qualities, already, night=False):
@@ -1199,7 +1199,7 @@ class EngineTest(unittest.TestCase):
         self.hub.guided.start(weak, self.now)
         for q in qualities:
             face = with_info(sample_of(cleo, 0.04), SampleInfo('Sala', 1e9, yaw=0.0, quality=q))
-            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'na Sala', night, self.now)
+            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'no ambiente Sala', night, self.now)
         return weak, self.hub.guided.stop()
 
     def test_guided_capture_refuses_very_low_quality_when_there_are_enough_samples(self):
@@ -1217,7 +1217,7 @@ class EngineTest(unittest.TestCase):
         self.hub.guided.start(weak, self.now)
         for e in old:
             face = with_info(with_similarity(e, 0.95), SampleInfo('Sala', 1e9, yaw=0.0, quality=0.3))
-            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'na Sala', False, self.now)
+            self.hub.guided.offer(self.guided_track(1), face, True, 1, None, 'no ambiente Sala', False, self.now)
         self.assertIn('no lugar de piores ou repetidas (4 de formato antigo)', self.hub.guided.stop())
 
     def test_learning_renews_an_old_sample(self):
@@ -1255,7 +1255,7 @@ class EngineTest(unittest.TestCase):
         guided.start(weak, self.now)
         cleo = weak.prototypes[0]
         for i in range(12):  # metade na parte clara, metade no corredor escuro
-            guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'na Sala', i % 2 == 1, self.now)
+            guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'no ambiente Sala', i % 2 == 1, self.now)
         message = guided.stop()
         self.assertIn('Luminosidade normal: 6 amostras aceitas (6 sem ângulo)', message)
         self.assertIn('Luminosidade baixa: 6 amostras aceitas', message)
@@ -1290,7 +1290,7 @@ class EngineTest(unittest.TestCase):
         guided, face = self.hub.guided, random_person()
         guided.start(weak, self.now)
         offer = lambda track, reliable, known=None, after=0.0: guided.offer(  # noqa: E731
-            self.guided_track(track), face, reliable, 1, known, 'na Sala', now=self.now + after, flaw=None)
+            self.guided_track(track), face, reliable, 1, known, 'no ambiente Sala', now=self.now + after, flaw=None)
         self.assertFalse(offer(1, False))
         self.assertTrue(offer(1, True))
         self.assertTrue(offer(1, False))  # a pessoa virou o rosto na mesma trilha
@@ -1327,12 +1327,12 @@ class EngineTest(unittest.TestCase):
         self.assertIn('0 rostos bons em 14 s (mínimo 4), nada guardado. Nenhum rosto apareceu na câmera.', message)
         guided.start(weak, self.now)
         emb = random_person()
-        guided.offer(track, emb, False, 1, None, 'na Sala', now=self.now)
-        guided.offer(track, emb, True, 1, None, 'na Sala', now=self.now)
-        guided.offer(track, emb, False, 1, None, 'na Sala', now=self.now)
-        guided.offer(track, emb, True, 2, None, 'na Sala', now=self.now)
-        guided.offer(track, emb, True, 1, 'Ana', 'na Sala', now=self.now)
-        guided.offer(track, emb, True, 1, None, 'no Escritório', now=self.now)  # outra câmera não conta
+        guided.offer(track, emb, False, 1, None, 'no ambiente Sala', now=self.now)
+        guided.offer(track, emb, True, 1, None, 'no ambiente Sala', now=self.now)
+        guided.offer(track, emb, False, 1, None, 'no ambiente Sala', now=self.now)
+        guided.offer(track, emb, True, 2, None, 'no ambiente Sala', now=self.now)
+        guided.offer(track, emb, True, 1, 'Ana', 'no ambiente Sala', now=self.now)
+        guided.offer(track, emb, True, 1, None, 'no ambiente Escritório', now=self.now)  # outra câmera não conta
         message = guided.stop()
         self.assertIn('1 rosto bom em', message)
         self.assertIn('Rostos descartados: 2 pequenos ou incertos, 1 com mais de um rosto na imagem, '
@@ -1343,10 +1343,10 @@ class EngineTest(unittest.TestCase):
         guided = self.hub.guided
         guided.start(weak, self.now)
         emb = random_person()
-        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'na Sala', now=self.now))
+        self.assertTrue(guided.offer(self.guided_track(1), emb, True, 1, None, 'no ambiente Sala', now=self.now))
         for t in range(2, 6):  # trilhas novas, todas reconhecidas como a Cleo
-            self.assertTrue(guided.offer(self.guided_track(t), emb, True, 1, 'Cleo', 'na Sala', now=self.now + 0.5))
-        self.assertFalse(guided.offer(self.guided_track(9), emb, True, 1, 'Ana', 'na Sala', now=self.now + 9))
+            self.assertTrue(guided.offer(self.guided_track(t), emb, True, 1, 'Cleo', 'no ambiente Sala', now=self.now + 0.5))
+        self.assertFalse(guided.offer(self.guided_track(9), emb, True, 1, 'Ana', 'no ambiente Sala', now=self.now + 9))
         self.assertEqual(len(guided.capture.samples), 5)
 
     def test_guided_capture_uses_the_chosen_duration(self):
@@ -1561,7 +1561,7 @@ class TwoRoomsTest(unittest.TestCase):
         self.ana = random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
-        settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Escritório', 'b', 'o')])
+        settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Escritório', 'b')])
         self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality())
         self.sala, self.escritorio = self.hub.engines
         self.now = 1000.0
@@ -1661,7 +1661,7 @@ class TwoRoomsTest(unittest.TestCase):
             self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
             engine.process(FRAME, self.now)
             self.hub.tick(self.now)
-        self.assertIn('na Sala', self.hub.start_guided(cleo.id, self.now, room='Sala'))
+        self.assertIn('no ambiente Sala', self.hub.start_guided(cleo.id, self.now, room='Sala'))
         for _ in range(8):
             frame(self.escritorio, sample_of(stranger, 0.02))
         self.assertTrue(self.hub.guided.active)

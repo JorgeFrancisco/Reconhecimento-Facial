@@ -177,7 +177,7 @@ Câmera RTSP ─┬─ principal (3 MP) ─────────────�
 
 ### Entidades criadas no HA
 
-Cada câmera (opção **Câmeras**: `room`, `source` e, opcional, `article` "a"/"o") vira um
+Cada câmera (opção **Câmeras**: `room` e `source`) vira um
 dispositivo do ambiente, que pode ser posto na área dele. A tabela mostra a Sala; um
 Escritório ganha `sensor.quem_esta_no_ambiente_escritorio` e assim por diante. O HA recebe só o que serve às automações: vídeo,
 cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.

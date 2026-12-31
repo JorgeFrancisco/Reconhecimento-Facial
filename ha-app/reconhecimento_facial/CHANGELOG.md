@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.88
+
+- **Sem artigo nos nomes:** os textos usam sempre "ambiente" e o nome dele, como "Reconhecimento no ambiente Sala". O campo Artigo saiu do
+  cadastro de câmera e das opções do App. Os identificadores das entidades não mudam.
+
 ## 1.3.87
 
 - **Nomes padronizados dos sensores:** "Quem está no ambiente Sala" (`sensor.quem_esta_no_ambiente_sala`) e "Pessoa confirmada no ambiente

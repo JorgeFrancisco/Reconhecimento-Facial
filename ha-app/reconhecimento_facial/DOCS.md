@@ -6,7 +6,7 @@ cria no Home Assistant, para cada ambiente, o sensor **Quem está no ambiente Sa
 "Desconhecido", "Alguém não identificado" (viu um rosto, mas não foi possível saber de quem) ou
 "Ninguém". A galeria de pessoas e o cadastro são comuns a todas as câmeras.
 
-Cada ambiente tem os próprios sensores, com o nome dele: uma câmera no Escritório cria **Quem está no ambiente Escritório**
+Cada ambiente tem os próprios sensores, com o nome dele: uma câmera no ambiente Escritório cria **Quem está no ambiente Escritório**
 (`sensor.quem_esta_no_ambiente_escritorio`). Neste texto, a Sala é só o exemplo.
 
 ## O que vai para o Home Assistant
@@ -40,7 +40,7 @@ O sensor **Pessoa confirmada no ambiente Sala** é mais rigoroso: exige rosto de
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
 maior e luminosidade baixa não foram testados. O atributo `confianca` traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
-O interruptor **Confirmar pessoas da Sala** desliga isso só naquele ambiente, na hora.
+O interruptor **Confirmar pessoas no ambiente Sala** desliga isso só naquele ambiente, na hora.
 
 **Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
 fizer parte de uma automação dessas, exija também algo que uma foto não tenha, como senha, chave ou
@@ -56,13 +56,11 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
   source: rtsp://172.30.32.1:8554/sala_ia
 - room: Escritório
   source: rtsp://172.30.32.1:8554/escritorio
-  article: o
 ```
 
 - `room`: nome do ambiente; `source`: endereço RTSP, da própria câmera
   (`rtsp://usuario:senha@IP:554/...`; caracteres especiais da senha com `%`, ex.: `@` = `%40`,
-  `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi);
-  `article` (opcional): `a` ou `o`, para os textos ficarem "da Sala" / "do Escritório".
+  `#` = `%23`) ou de um stream do go2rtc (para câmera sem RTSP, como as Xiaomi).
 - `detect_source` (opcional): o **stream secundário** da mesma câmera (na iM4, o mesmo endereço
   com `subtype=1`; de preferência 640x360, na proporção do principal: um secundário achatado em
   640x480 é esticado de volta). Para a câmera mandar o secundário uma vez só, ao App e ao vídeo da
@@ -82,7 +80,6 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
   - room: Escritório
     source: rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=0
     detect_source: rtsp://usuario:senha@IP:554/cam/realmonitor?channel=1&subtype=1
-    article: o
   ```
 - O App lê o RTSP com o ffmpeg, decodificando na **placa de vídeo** do servidor (Intel, VAAPI):
   reduz a imagem para no máximo 1920 de largura e fica só com os quadros que analisa (um a mais
@@ -443,7 +440,7 @@ uma, quantos rostos foram reconhecidos e quantos foram só acompanhados (`acompa
 
 ### Desligar o reconhecimento
 
-- **Reconhecimento da Sala** (um interruptor por ambiente, no dispositivo do ambiente): desligado,
+- **Reconhecimento no ambiente Sala** (um interruptor por ambiente, no dispositivo do ambiente): desligado,
   o App fecha o vídeo daquela câmera (o go2rtc também para de converter o stream), quem
   estava lá sai na hora e o sensor **Quem está** fica em "Desligado".
 - **Reconhecimento facial (todas as câmeras)** (no dispositivo "Cadastro e galeria"):

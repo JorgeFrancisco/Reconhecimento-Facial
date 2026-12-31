@@ -137,7 +137,7 @@ class ConfigPageTest(AppTest):
 
     def test_renaming_keeps_the_identifier_and_the_password_is_hidden(self):
         form = self.page.camera('sala')
-        self.assertEqual((form['source'], form['title'], form['can_delete']), (SHOWN, 'Câmera da Sala', True))
+        self.assertEqual((form['source'], form['title'], form['can_delete']), (SHOWN, 'Câmera do ambiente Sala', True))
         self.page.save_camera({**form, 'name': 'Sala de Jantar', 'motion_entity': 'binary_sensor.sala'})
         kept = self.kept()['cameras'][0]
         self.assertEqual((kept['key'], kept['room'], kept['source'], kept['motion_entity']), ('sala', 'Sala de Jantar', FULL, 'binary_sensor.sala'))
@@ -146,7 +146,7 @@ class ConfigPageTest(AppTest):
 
     def test_a_new_camera(self):
         self.assertEqual((self.page.camera('')['title'], self.page.camera('')['can_delete']), ('Acrescentar câmera', False))
-        new = {'key': '', 'name': ' Área  Externa ', 'source': 'rtsp://h/1', 'article': 'a'}
+        new = {'key': '', 'name': ' Área  Externa ', 'source': 'rtsp://h/1'}
         for change, reason in (({'name': ''}, 'nome'), ({'name': 'sala'}, 'Já existe'), ({'name': 'Sala Luz'}, 'não pode ser usado'), ({'name': '東京'}, 'não pode ser usado'),
                                ({'source': ''}, 'endereço'), ({'source': '/etc/x'}, 'rtsp'), ({'motion_entity': 'x y'}, 'Sensor'), ({'key': 'x'}, 'não encontrada')):
             with self.subTest(change):
