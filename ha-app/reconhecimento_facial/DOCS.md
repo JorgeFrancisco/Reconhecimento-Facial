@@ -144,7 +144,7 @@ também. Só texto e números: nenhuma imagem.
 
 Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**. O login é o do Home Assistant.
 
-- **Agora:** quem está em cada ambiente, a luz e a situação da câmera, atualizados a cada 3 segundos.
+- **Agora:** quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos.
 - **Câmeras:** o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
   lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
 

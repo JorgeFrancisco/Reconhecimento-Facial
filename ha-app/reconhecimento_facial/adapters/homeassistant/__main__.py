@@ -39,7 +39,7 @@ from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count
 from facerec.log import error_text, log  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names  # noqa: E402
-from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel  # noqa: E402
+from facerec.render import Row, empty_panel, face_boxes, face_live, gallery_panel, room_panel, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import IN_VIEW, MinuteReport, RoomVideo  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
@@ -127,6 +127,7 @@ class RoomRuntime(RoomVideo):
         self.list_sent_at = 0.0
         self.health = AnalysisHealth()
         self.open_retry_at = 0.0
+        self.names: list[str] = []  # quem está no ambiente, como publicado por último
         self.region_bad_since: float | None = None  # desde quando a região de exclusão não é válida
 
     def open(self) -> None:
@@ -185,7 +186,7 @@ class HomeAssistantApp:
                        open_second(s, self.gallery))
         self.pub = Publisher(s.cameras)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
-        self.panel = Panel(self.rooms, self.pub, s.confirm_people)  # página do App
+        self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -511,6 +512,7 @@ class HomeAssistantApp:
             presence = room.presence_state()
         entities.countdown(presence.countdown)
         off = not room.on
+        room.names = [] if off else presence.known + presence.unknown
         connected = not off and room.connected
         light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
         if light:
@@ -528,6 +530,12 @@ class HomeAssistantApp:
             },
         )
         return presence
+
+    def people_in(self, slug: str) -> list[dict]:
+        """Quem está no ambiente, para a página do App: nome, ID e a cor da pessoa, a mesma da galeria."""
+        names = next(room.names for room in self.rooms if room.camera.slug == slug)
+        rows = [self._person_row(name, '') for name in names if name != NEW_PERSON or self.hub.enrollment.active]
+        return [{'name': row.name, 'id': row.ident, 'color': '#{2:02x}{1:02x}{0:02x}'.format(*row_color(row))} for row in rows]
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.

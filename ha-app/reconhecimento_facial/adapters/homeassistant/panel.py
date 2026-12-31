@@ -43,9 +43,10 @@ class Refused(Exception):
 
 
 class Panel:
-    def __init__(self, rooms: Sequence[RoomVideo], pub: Publisher, confirm_people: bool = True) -> None:
+    def __init__(self, rooms: Sequence[RoomVideo], pub: Publisher, people: Callable[[str], list[dict]],
+                 confirm_people: bool = True) -> None:
         self.rooms = {room.camera.slug: room for room in rooms}
-        self.pub, self.confirm_people = pub, confirm_people
+        self.pub, self.people, self.confirm_people = pub, people, confirm_people
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], dict]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
@@ -81,7 +82,7 @@ class Panel:
         entities = self.entities[slug]
         who, light = entities.shown
         return {
-            'slug': slug, 'name': room.camera.room, 'who': who, 'light': light,
+            'slug': slug, 'name': room.camera.room, 'who': who, 'people': self.people(slug), 'light': light,
             'camera': 'Desligada' if not room.on else 'Conectada' if room.connected else 'Sem imagem',
             'region': room.engine.exclusion.state, 'region_warning': entities.region_warning,
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),

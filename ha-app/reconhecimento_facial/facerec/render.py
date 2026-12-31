@@ -99,6 +99,11 @@ def _fit(msg: str, width: int, scale: float, thickness: int) -> str:
     return msg.rstrip() + '...'
 
 
+def row_color(row: Row) -> tuple[int, int, int]:
+    """Cor da pessoa na lista (BGR); cinza para quem não tem nome."""
+    return name_color(row.name) if row.known else (150, 150, 150)
+
+
 COMPACT_ROW = 110  # px de cada linha quando a lista mostra só nome e ID
 
 
@@ -120,7 +125,7 @@ def room_panel(rows: list[Row], mesh_on: bool, empty_msg: str, photo_on: bool = 
         return empty_panel(empty_msg, width, height)  # a altura de uma linha: o cartão não muda de tamanho
     lines = []
     for row in rows[:5]:
-        color = name_color(row.name) if row.known else (150, 150, 150)
+        color = row_color(row)
         # rosto ao vivo quando a malha está ligada e a pessoa está na imagem; senão, a foto do cadastro
         if row.live:
             photo = row.live[0].copy()

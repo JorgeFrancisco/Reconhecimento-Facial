@@ -21,10 +21,12 @@ from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
+from facerec.presence import NEW_PERSON
+from facerec.render import name_color
 from facerec.vision.view import Shift, View, measure
 
 from tests import test_robustness as base
-from tests.helpers import RNG, FakeFace, random_person
+from tests.helpers import RNG, FakeFace, random_person, sample_of
 
 SAME, MOVED, UNSURE = 'mesma', 'girou', 'não sei'
 
@@ -332,7 +334,7 @@ class PanelTest(base.AppTest):
         text = storage.REGIONS.read_text(encoding='utf-8')
         self.assertNotIn('jpeg', text)
         self.room.engine.exclusion = Exclusion()
-        panel = Panel(self.app.rooms, self.app.pub)
+        panel = Panel(self.app.rooms, self.app.pub, self.app.people_in)
         self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
         self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'state': NONE})
         self.assertEqual(storage.load_regions(), {})
@@ -340,7 +342,7 @@ class PanelTest(base.AppTest):
     def test_a_damaged_file_does_not_stop_the_app(self):
         for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}, {'outra': 1}):
             storage.save_regions(content)
-            Panel(self.app.rooms, self.app.pub)
+            Panel(self.app.rooms, self.app.pub, self.app.people_in)
             self.assertEqual(self.room.engine.exclusion.state, NONE)
         storage.REGIONS.write_text('{', encoding='utf-8')
         self.assertEqual(storage.load_regions(), {})
@@ -418,7 +420,9 @@ class PanelTest(base.AppTest):
         sala, quarto = status['rooms']
         self.assertEqual((sala['name'], sala['camera'], sala['region'], sala['region_warning']), ('Sala', 'Conectada', NONE, False))
         self.assertEqual(sala['who'], self.room.entities.shown[0])
-        self.assertTrue(sala['who'])
+        ana = self.app.gallery.by_name('Ana')
+        blue, green, red = name_color('Ana')  # a mesma cor da galeria
+        self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}'}])
         self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])
         self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado nas opções do App')
         self.room.entities.region_invalid(True)
@@ -426,6 +430,18 @@ class PanelTest(base.AppTest):
         status = self.panel.status()
         self.assertTrue(status['rooms'][0]['region_warning'])
         self.assertEqual([s['command'] for s in status['rooms'][1]['switches']], [s.command for s in SWITCHES])
+
+    def test_the_page_lists_visitors_in_gray_and_nobody_when_off(self):
+        self.turns(1)
+        visitor = self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)], None)
+        names = [self.app.gallery.display_name(visitor), NEW_PERSON]  # pessoa nova: só com a oferta de cadastro aberta
+        self.room.names = names
+        self.assertEqual(self.app.people_in('sala'), [{'name': 'Visitante', 'id': visitor.id, 'color': '#969696'}])
+        with mock.patch.object(self.app.hub.enrollment, 'active', True):
+            self.assertEqual([p['name'] for p in self.app.people_in('sala')], ['Visitante', 'Pessoa nova'])
+        self.app.pub.turn_all(False)
+        self.turns(1)
+        self.assertEqual(self.app.people_in('sala'), [])
 
     def test_a_button_of_the_page_is_the_switch_of_home_assistant(self):
         self.turns(1)

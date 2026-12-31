@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.77
+
+- **Aba Agora com a cor de cada pessoa:** quem está no ambiente aparece com o nome na cor dela, a borda colorida à esquerda e o ID, como na lista do
+  painel do Home Assistant. A cor é a mesma da galeria. Visitante e pessoa nova aparecem em cinza.
+
 ## 1.3.76
 
 - **Página do App com abas:** **Agora** mostra quem está em cada ambiente, a luz e a situação da câmera. **Câmeras** reúne os botões de cada
