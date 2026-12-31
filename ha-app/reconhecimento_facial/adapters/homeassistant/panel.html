@@ -48,6 +48,7 @@ h2{font-size:1.1rem;margin:0}
 .visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
 .visor img,.visor video{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:fill;display:block}
 .visor i{position:absolute;inset:0;margin:auto}.visor s{position:absolute;border:2px solid #4caf50;border-radius:3px}
+.visor em{position:absolute;background:var(--zona);opacity:.45}
 .visor p{position:absolute;margin:0;padding:8px 14px;color:#fff;background:#000a;border-radius:8px}
 .visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778))}
 .topo{display:flex;align-items:center;gap:6px;min-height:40px}.topo h2{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -120,7 +121,7 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 </section>
 <section id="pessoa" aria-label="Ficha da pessoa" hidden>
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
-<div class="par"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"><h2>Câmera</h2></div></div>
+<div class="par"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
 <div class="par" id="tarefas"></div>
 <div class="par" id="edicao"></div>
 <div class="par" id="origens"></div>
@@ -199,8 +200,9 @@ function desenhar() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, tela.width, tela.height);
   if (foto) ctx.drawImage(foto, 0, 0, tela.width, tela.height);
   const l = tela.width / colunas, a = tela.height / linhas;
-  ctx.fillStyle = 'rgba(229,57,53,.5)';
+  ctx.fillStyle = estado.color || '#e53935'; ctx.globalAlpha = .5;
   for (const c of marcados) { const [x, y] = c.split(',').map(Number); ctx.fillRect(x * l, y * a, l, a); }
+  ctx.globalAlpha = 1;
   ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.beginPath();
   for (let x = 1; x < colunas; x++) { ctx.moveTo(x * l, 0); ctx.lineTo(x * l, tela.height); }
   for (let y = 1; y < linhas; y++) { ctx.moveTo(0, y * a); ctx.lineTo(tela.width, y * a); }
@@ -230,7 +232,7 @@ async function salvar(celulas) {
     let dados = await chamar('api/region', {room: ambiente, id: idFoto, cells: celulas});
     situacao(dados);
     if (!salvos.length) marcados.clear();
-    avisarEstado();
+    avisarEstado(); desenhar();
     for (let i = 0; i < 8 && dados.checking; i++) {
       await new Promise(r => setTimeout(r, 1000));
       dados = await chamar('api/state?room=' + encodeURIComponent(ambiente));
@@ -353,6 +355,7 @@ const DESENHOS = {  // o App diz qual usar
   person: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5',
   home: 'M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-6h4v6',
   arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
+  zone: 'M4 5h16v14H4zM4 12l7-7M4 19L18 5M11 19l9-9M18 19l2-2',
   eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
   'eye-off': 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM4 3l16 18',
   face: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1.2M15 9.5v1.2M8.8 14.3c1.7 1.9 4.7 1.9 6.4 0',
@@ -368,6 +371,24 @@ const vistos = {};  // ambiente -> partes do cartão, criadas uma vez: refazer p
 let montados = '';
 function lembrar(nome, valor) { try { localStorage.setItem(nome, valor); } catch { } }
 function lembrado(nome) { try { return localStorage.getItem(nome); } catch { return null; } }
+function atalhos(v, r) {  // ícones sobre a imagem, iguais em toda tela com vídeo
+  const icone = (nome, texto) => { const b = criar('button', '', 'icone atalho'); b.title = texto; b.setAttribute('aria-label', texto); b.append(desenho(nome)); return b; };
+  v.verZona = icone('zone', 'Mostrar a região de exclusão no vídeo');
+  v.verZona.onclick = () => { lembrar('zona/' + v.slug, lembrado('zona/' + v.slug) === 'sim' ? 'nao' : 'sim'); mostrar(situacaoGeral); };
+  return [...r.switches.filter(s => s.icon).map(s => { const b = icone(s.icon, s.label); ligarDesligar(b, 'aria-pressed', r.slug, s.command); return b; }), v.verZona];
+}
+function mostrarZona(v, r) {  // só a vista deste navegador: a região vale do mesmo jeito, à mostra ou não
+  const ligada = lembrado('zona/' + r.slug) === 'sim';
+  v.verZona.setAttribute('aria-pressed', ligada); v.temZona = r.zone.cells.length > 0; v.verZona.hidden = v.visor.hidden || !v.temZona;
+  const forma = JSON.stringify([ligada && r.zone, colunas, linhas]);
+  if (v.formaZona === forma) return;
+  v.formaZona = forma;
+  if (!v.zona) { v.zona = criar('i'); v.visor.append(v.zona); }
+  v.zona.style.setProperty('--zona', r.zone.color);
+  v.zona.replaceChildren(...(ligada ? r.zone.cells : []).map(([x, y]) => {
+    const e = criar('em'); Object.assign(e.style, {left: x / colunas * 100 + '%', top: y / linhas * 100 + '%', width: 100 / colunas + '%', height: 100 / linhas + '%'}); return e;
+  }));
+}
 function cartaoAmbiente(r) {
   const c = criar('div', '', 'cartao'), v = {slug: r.slug, pessoas: criar('div'), detalhes: criar('div', '', 'detalhes'),
     visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), topo: criar('div', '', 'topo'),
@@ -377,11 +398,7 @@ function cartaoAmbiente(r) {
   v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
   v.cheia.hidden = !document.fullscreenEnabled;
   v.cheia.title = 'Tela cheia'; v.cheia.setAttribute('aria-label', 'Tela cheia'); v.cheia.append(desenho('full'));
-  v.atalhos = r.switches.filter(s => s.icon).map(s => {
-    const b = criar('button', '', 'icone atalho'); b.title = s.label; b.setAttribute('aria-label', s.label); b.append(desenho(s.icon));
-    ligarDesligar(b, 'aria-pressed', r.slug, s.command);
-    return b;
-  });
+  v.atalhos = atalhos(v, r);
   v.topo.append(criar('h2', r.name), ...v.atalhos, v.ver, v.cheia);
   c.append(v.topo, v.pessoas, v.detalhes, v.visor);
   if (r.move) {
@@ -415,7 +432,7 @@ function arrumar(v) {
   const texto = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
   if (v.ver.title !== texto) { v.ver.title = texto; v.ver.setAttribute('aria-label', texto); v.ver.replaceChildren(desenho(v.aberto ? 'eye' : 'eye-off')); }
   v.ver.hidden = !v.video; v.visor.hidden = !v.video || !v.aberto;
-  for (const e of [v.cheia, v.controle, ...(v.atalhos || [])]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled);
+  for (const e of [v.cheia, v.controle, ...(v.atalhos || [])]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled) || (e === v.verZona && !v.temZona);
   if (!v.visor.hidden) aoVivo(v);
 }
 // O vídeo como a câmera o manda, com todos os quadros. Enquanto ele não toca, ou se o navegador não o aceita, ficam as imagens
@@ -514,7 +531,7 @@ function mostrarAmbientes(ambientes) {
     if (r.mesh) malha(v, r.slug); else pessoasDoAmbiente(v, r.people);
     v.detalhes.replaceChildren(...r.details.map(d => { const e = criar('span', d.text, d.icon); e.prepend(desenho(d.icon)); return e; }));
     if (r.move) marcarPasso(v, r.move.step);
-    v.video = r.video; v.visor.style.setProperty('--forma', r.aspect); v.visor.style.aspectRatio = r.aspect; arrumar(v);
+    v.video = r.video; v.visor.style.setProperty('--forma', r.aspect); v.visor.style.aspectRatio = r.aspect; arrumar(v); mostrarZona(v, r);
   }
 }
 function pessoasDoAmbiente(v, pessoas) {
@@ -618,10 +635,16 @@ function limparFicha() {
 function verCamera(slug) {
   if (!camera) {
     camera = {visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), numero: 0, valido: () => aba === 'pessoa'};
-    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); $('visao').append(camera.visor);
+    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); camera.topo = criar('div', '', 'topo'); $('visao').append(camera.topo, camera.visor);
   }
-  if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = 'Carregando a imagem...'; }
+  if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = 'Carregando a imagem...'; if (situacaoGeral) mostrar(situacaoGeral); }
   aoVivo(camera);
+}
+function arrumarFicha(ambientes) {  // os ícones da câmera à mostra na ficha
+  const r = camera && ambientes.find(a => a.slug === camera.slug);
+  if (!r) return;
+  if (camera.topo.dataset.de !== r.slug) { camera.topo.dataset.de = r.slug; camera.topo.replaceChildren(criar('h2', 'Câmera'), ...atalhos(camera, r)); }
+  camera.visor.style.setProperty('--forma', r.aspect); camera.visor.style.aspectRatio = r.aspect; mostrarZona(camera, r);
 }
 function tarefa(d, t) {
   const c = cartao(t.title, criar('p', t.text)), sala = criar('select'), tempo = criar('input', '', 'segundos'), r1 = criar('label', '', 'escolha'), r2 = criar('label', '', 'escolha');
@@ -761,7 +784,7 @@ function mostrar(dados) {
   const achar = Object.fromEntries(dados.rooms.map(r => [r.slug, r]));
   for (const e of document.querySelectorAll('[data-camera]')) e.textContent = achar[e.dataset.camera].camera;
   for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = achar[e.dataset.regiao].region;
-  mostrarAmbientes(dados.rooms);
+  mostrarAmbientes(dados.rooms); arrumarFicha(dados.rooms);
   for (const b of document.querySelectorAll('[data-chave]')) b.setAttribute(b.dataset.estado, ligados[b.dataset.chave]);
   const avisos = JSON.stringify(dados.alerts);
   if ($('alertas').dataset.quais !== avisos) {

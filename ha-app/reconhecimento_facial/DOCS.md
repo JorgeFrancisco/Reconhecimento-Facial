@@ -96,7 +96,7 @@ página do App, e mudar essas opções não tem mais efeito. Na opção **Câmer
 - Na página do App, dois botões por câmera mudam a lista de quem está no ambiente: **Malha facial na lista** (rosto ao vivo e malha
   de quem está na imagem) e **Foto do cadastro na lista**. Um não muda o outro, e a escolha da foto fica salva entre reinícios.
 - **Marcar rostos no vídeo** (desligado ao iniciar o App) desenha na página um quadrado sobre cada rosto que o detector acha.
-  Na aba **Agora**, o ícone de rosto ao lado do nome do ambiente faz o mesmo.
+  Na aba **Agora** e na ficha da pessoa, o ícone de rosto acima da imagem faz o mesmo.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
   e a pessoa nova pode ser cadastrada de qualquer ambiente, na aba **Pessoas**.
 - Cada câmera a mais pesa na CPU: com alguém em dois ambientes ao mesmo tempo, cada um é
@@ -164,8 +164,10 @@ chegar ao lugar certo.
   câmera voltar ao mesmo enquadramento. Mudar a luz, abrir uma porta ou mover uma cadeira não conta como giro.
   Com a imagem muito escura ou quase toda tapada por mais de 30 s, o App não consegue
   conferir, e ela também deixa de ser válida até conseguir.
-- **Revalidar região:** com a região inválida, a página mostra os quadradinhos salvos e um aviso em vermelho. Se eles estiverem sobre o
+- **Revalidar região:** com a região inválida, a página mostra os quadradinhos salvos em âmbar (em vermelho, ela é válida) e um aviso. Se eles estiverem sobre o
   lugar certo, aperte **Revalidar região**: o App passa a usar a imagem atual como referência. Se não estiverem, marque uma nova região.
+- **Ver a região no vídeo:** na aba **Agora** e na ficha da pessoa, o ícone de quadro listrado mostra ou oculta a região sobre a imagem. Ele só
+  aparece se houver uma região marcada, e a escolha vale para aquele navegador. A região funciona do mesmo jeito, à mostra ou não.
 - O sensor **Região de exclusão inválida** de cada ambiente (`binary_sensor.regiao_de_exclusao_invalida_...`) liga depois de 2 minutos
   seguidos nessa situação e serve para uma automação avisar no celular, por exemplo.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que

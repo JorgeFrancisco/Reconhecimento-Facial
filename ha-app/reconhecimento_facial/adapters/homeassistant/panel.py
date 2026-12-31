@@ -58,6 +58,7 @@ REGION_TEXTS = {
     TURNED: ('Inválida: câmera movida', f'A região salva não é válida: a câmera foi movida. {REVALIDATE}'),
     LOST: ('Inválida', f'A região salva não é válida: a imagem atual não corresponde à da marcação. {REVALIDATE}'),
 }
+REGION_COLOR, INVALID_COLOR = '#e53935', '#ffb300'  # a região que vale e a que deixou de valer
 NOBODY_COLOR = '#969696'  # o cinza de quem não tem nome
 CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera desconectada', 'Reconhecimento desligado'
 # os sensores do HA mantêm os valores curtos, usados em painéis e automações; a página mostra a situação por extenso
@@ -140,7 +141,7 @@ class Panel:
             'pictures': entities.photo_on or entities.mesh_on, 'mesh': entities.mesh_on and room.on,
             'camera': camera, 'details': self._details(room, entities, camera, light),
             'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
-            'region': REGION_TEXTS[room.engine.exclusion.state][0],
+            'region': REGION_TEXTS[room.engine.exclusion.state][0], 'zone': self._zone(room),
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s), 'icon': s.drawing,
                           'note': 'Desligado na aba Ajustes' if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
@@ -315,9 +316,14 @@ class Panel:
         return {'id': shown, 'jpeg': base64.b64encode(jpeg.tobytes()).decode(), **self._region(room)}
 
     @staticmethod
-    def _region(room: RoomVideo) -> dict:
+    def _zone(room: RoomVideo) -> dict:
+        """O que a página desenha sobre a imagem."""
         exclusion = room.engine.exclusion
-        return {'cells': sorted(exclusion.cells), 'text': REGION_TEXTS[exclusion.state][1], 'invalid': exclusion.invalid,
+        return {'cells': sorted(exclusion.cells), 'color': INVALID_COLOR if exclusion.invalid else REGION_COLOR}
+
+    def _region(self, room: RoomVideo) -> dict:
+        exclusion = room.engine.exclusion
+        return {**self._zone(room), 'text': REGION_TEXTS[exclusion.state][1], 'invalid': exclusion.invalid,
                 'checking': exclusion.state == WAITING}
 
     def state(self, slug) -> dict:

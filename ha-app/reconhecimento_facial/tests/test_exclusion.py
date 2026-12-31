@@ -18,7 +18,7 @@ from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
 from adapters.homeassistant.__main__ import REGION_WARN_AFTER
 from adapters.homeassistant.mqtt import SWITCHES
-from adapters.homeassistant.panel import KEPT_VIEWS, Panel, Refused
+from adapters.homeassistant.panel import INVALID_COLOR, KEPT_VIEWS, REGION_COLOR, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
@@ -313,9 +313,12 @@ class PanelTest(base.AppTest):
         self.turns(1)
         exclusion.state = LOST
         shown = self.panel.image('sala')
+        zone = self.panel.status()['rooms'][0]['zone']
+        self.assertEqual((zone['color'], shown['color'], zone['cells']), (INVALID_COLOR, INVALID_COLOR, shown['cells']))
         self.assertEqual((shown['invalid'], len(shown['cells'])), (True, len(cells)))  # a página mostra a região inválida
         same = [list(c) for c in shown['cells']]  # como chegam da página, em JSON
         self.assertTrue(self.mark(same)['checking'])
+        self.assertEqual(self.panel.status()['rooms'][0]['zone']['color'], REGION_COLOR)
         self.assertIn('revalidada', self.logged[-1])
         exclusion.restart()
         self.turns(2)
@@ -339,7 +342,7 @@ class PanelTest(base.AppTest):
         self.room.engine.exclusion = Exclusion()
         panel = Panel(self.app.rooms, self.app.pub, self.app.people_in)
         self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
-        self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'text': 'Região apagada.', 'invalid': False, 'checking': False})
+        self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'color': REGION_COLOR, 'text': 'Região apagada.', 'invalid': False, 'checking': False})
         self.assertEqual(storage.load_regions(), {})
 
     def test_a_damaged_file_does_not_stop_the_app(self):

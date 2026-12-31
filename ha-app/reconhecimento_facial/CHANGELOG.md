@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.92
+
+- **Região de exclusão inválida em outra cor:** os quadradinhos ficam em vermelho com a região válida e em âmbar com ela inválida.
+- **Ver a região no vídeo:** na aba Agora e na ficha da pessoa, um ícone mostra ou oculta a região de exclusão sobre a imagem.
+- **Marcar rostos na ficha da pessoa:** o mesmo ícone da aba Agora aparece também na câmera do Juntar amostras e do Trocar foto.
+
 ## 1.3.91
 
 - **Marcar rostos na aba Agora:** um ícone ao lado do nome do ambiente liga e desliga os quadrados dos rostos no vídeo, sem ir à aba Câmeras.
