@@ -162,8 +162,9 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 
 Uma tela que passa fotos, ou um quadro com o rosto de alguém, pode aparecer como "Desconhecido". Para o App ignorar esse
 lugar, abra a página dele, vá em **Câmeras** e aperte **Abrir** em Região de exclusão,
-marque os quadradinhos sobre a tela e aperte **Salvar região**. No celular, use **+** para ampliar e **Mover imagem** para
-chegar ao lugar certo.
+marque os quadradinhos sobre a tela e aperte **Salvar região**. No celular, use dois dedos ou **+** para ampliar e **Mover imagem**
+para chegar ao lugar certo. **Desfazer** volta uma marcação de cada vez, inclusive o **Desmarcar tudo**, e **Voltar à região salva** descarta
+o que ainda não foi salvo.
 
 - Só é ignorado o rosto **pequeno** (até 4% da largura da imagem, 77 px em 1920) e que está quase todo dentro da região.
   Quem passa na frente tem o rosto maior e continua sendo reconhecido. Alguém longe, bem atrás da região, pode ser
@@ -179,8 +180,8 @@ chegar ao lugar certo.
   aparece se houver uma região marcada, e a escolha vale para aquele navegador. A região funciona do mesmo jeito, à mostra ou não.
 - O sensor **Região de exclusão inválida** de cada ambiente (`binary_sensor.regiao_de_exclusao_invalida_...`) liga depois de 2 minutos
   seguidos nessa situação e serve para uma automação avisar no celular, por exemplo.
-- A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos da imagem, que
-  servem para perceber o giro.
+- A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos de até 6 vistas do
+  lugar, com luzes diferentes, que servem para perceber o giro. Eles continuam guardados se o App reiniciar.
 - O log diz quando a região passa a ser válida e quando deixa de ser, e o resumo de cada minuto mostra quantos rostos ela ignorou
   (`na_exclusao=`). Cada rosto ignorado ganha uma linha, com o tamanho e a posição. `parado em` é a foto da tela; se ele
   andou, pode ser uma pessoa: refaça a região com menos folga.

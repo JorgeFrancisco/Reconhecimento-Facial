@@ -160,6 +160,8 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 <div class="barra">
 <button id="revalidar" class="principal" hidden>Revalidar região</button>
 <button id="salvar" class="principal" disabled>Salvar região</button>
+<button id="desfazer" disabled>Desfazer</button>
+<button id="restaurar" hidden>Voltar à região salva</button>
 <button id="limpar" disabled>Desmarcar tudo</button>
 <button id="apagar" class="perigo" disabled>Apagar região salva</button>
 </div>
@@ -176,7 +178,7 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 <div class="cartao">
 <h2>Como funciona</h2>
 <p>Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.</p>
-<p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.</p>
+<p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. No celular, use dois dedos para ampliar a imagem. Se marcar algo sem querer, aperte Desfazer. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.</p>
 </div>
 </section>
 </div>
@@ -185,10 +187,11 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 'use strict';
 const $ = id => document.getElementById(id);
 const tela = $('tela'), ctx = tela.getContext('2d');
-let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salvos = [], estado = {}, pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
+let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salvos = [], estado = {}, pintando = null, ultimo = null, passos = [], zoom = 1, pedido = 0, ocupado = false;
 function avisar(texto, erro) { $('aviso').textContent = texto; $('aviso').className = erro ? 'erro' : ''; }
 function situacao(dados) { salvos = dados.cells.map(String); estado = dados; }
 function avisarEstado() { avisar(estado.text, estado.invalid); }
+const mesmos = celulas => marcados.size === celulas.length && celulas.every(c => marcados.has(c));
 const pares = celulas => [...celulas].map(c => c.split(',').map(Number));
 async function chamar(caminho, corpo) {
   const opcoes = corpo ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)} : {};
@@ -202,10 +205,12 @@ async function chamar(caminho, corpo) {
 function botoes() {
   $('salvar').disabled = ocupado || !foto || !marcados.size;
   $('limpar').disabled = ocupado || !marcados.size;
+  $('desfazer').disabled = ocupado || !passos.length;
+  $('restaurar').hidden = !salvos.length || mesmos(salvos); $('restaurar').disabled = ocupado || !foto;
   $('apagar').disabled = ocupado || !salvos.length;
   $('revalidar').hidden = !estado.invalid;
   // com os quadradinhos alterados, o botão certo é o Salvar
-  $('revalidar').disabled = ocupado || !foto || marcados.size !== salvos.length || !salvos.every(c => marcados.has(c));
+  $('revalidar').disabled = ocupado || !foto || !mesmos(salvos);
 }
 function desenhar() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, tela.width, tela.height);
@@ -221,7 +226,7 @@ function desenhar() {
 }
 async function carregar() {
   const este = ++pedido, ambiente = $('ambiente').value;
-  foto = idFoto = null; marcados.clear(); salvos = []; estado = {}; avisar('Carregando a imagem...'); desenhar();
+  foto = idFoto = null; marcados.clear(); passos = []; salvos = []; estado = {}; avisar('Carregando a imagem...'); desenhar();
   try {
     const dados = await chamar('api/image?room=' + encodeURIComponent(ambiente));
     const nova = new Image(); nova.src = 'data:image/jpeg;base64,' + dados.jpeg; await nova.decode();
@@ -267,13 +272,38 @@ function pintar(ate) {
   }
   ultimo = ate; desenhar();
 }
+function guardarPasso() { passos.push([...marcados]); if (passos.length > 50) passos.shift(); }
+function voltarPasso() { if (passos.length) { marcados = new Set(passos.pop()); desenhar(); } }
+const dedos = new Map(); let pinca = null;  // dois dedos: amplia a imagem, sem marcar nada
+function entreDedos() {
+  const [a, b] = [...dedos.values()];
+  return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, longe: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1)};
+}
+function beliscar() {
+  const agora = entreDedos(), moldura = tela.parentElement; ampliar(pinca.zoom * agora.longe / pinca.longe);
+  const r = tela.getBoundingClientRect();  // o ponto que estava entre os dedos continua entre eles
+  moldura.scrollLeft += r.left + pinca.fx * r.width - agora.x; moldura.scrollTop += r.top + pinca.fy * r.height - agora.y;
+}
 tela.addEventListener('pointerdown', e => {
   if ($('marcar').getAttribute('aria-pressed') !== 'true' || !foto || ocupado || e.button) return;
-  const c = celula(e); tela.setPointerCapture(e.pointerId);
-  pintando = marcados.has(c.join()) ? 'desmarcar' : 'marcar'; ultimo = null; pintar(c); e.preventDefault();
+  dedos.set(e.pointerId, {x: e.clientX, y: e.clientY}); tela.setPointerCapture(e.pointerId); e.preventDefault();
+  if (dedos.size === 2) {
+    if (pintando) voltarPasso();  // o primeiro dedo era do gesto de ampliar: o que ele marcou é desfeito
+    const d = entreDedos(), r = tela.getBoundingClientRect();
+    pintando = null; pinca = {zoom, longe: d.longe, fx: (d.x - r.left) / r.width, fy: (d.y - r.top) / r.height};
+  }
+  if (dedos.size > 1) return;
+  const c = celula(e); guardarPasso(); pintando = marcados.has(c.join()) ? 'desmarcar' : 'marcar'; ultimo = null; pintar(c);
 });
-tela.addEventListener('pointermove', e => { if (pintando) pintar(celula(e)); });
-for (const nome of ['pointerup', 'pointercancel']) tela.addEventListener(nome, () => { pintando = null; });
+tela.addEventListener('pointermove', e => {
+  if (dedos.has(e.pointerId)) dedos.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinca && dedos.size === 2) beliscar(); else if (pintando) pintar(celula(e));
+});
+for (const nome of ['pointerup', 'pointercancel']) tela.addEventListener(nome, e => {
+  if (!dedos.delete(e.pointerId)) return;
+  if (pintando && nome === 'pointercancel') voltarPasso();  // o navegador tomou o gesto para si
+  pintando = pinca = null;
+});
 function modo(marcar) {
   $('marcar').setAttribute('aria-pressed', marcar); $('mover').setAttribute('aria-pressed', !marcar);
   tela.style.touchAction = marcar ? 'none' : 'auto'; tela.style.cursor = marcar ? 'crosshair' : 'default';
@@ -283,9 +313,11 @@ function ampliar(valor) {
   $('menos').disabled = zoom === 1; $('mais').disabled = zoom === 4;
 }
 $('marcar').onclick = () => modo(true); $('mover').onclick = () => modo(false);
-$('mais').onclick = () => ampliar(zoom + 1); $('menos').onclick = () => ampliar(zoom - 1);
+$('mais').onclick = () => ampliar(Math.floor(zoom) + 1); $('menos').onclick = () => ampliar(Math.ceil(zoom) - 1);
 $('ambiente').onchange = $('atualizar').onclick = carregar;
-$('limpar').onclick = () => { marcados.clear(); desenhar(); };
+$('limpar').onclick = () => { guardarPasso(); marcados.clear(); desenhar(); };
+$('desfazer').onclick = voltarPasso;
+$('restaurar').onclick = () => { guardarPasso(); marcados = new Set(salvos); desenhar(); };
 $('salvar').onclick = () => salvar(pares(marcados));
 $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);

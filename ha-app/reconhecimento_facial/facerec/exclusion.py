@@ -6,6 +6,7 @@ girar, a região cobriria outro lugar: ela para de valer, e volta sozinha quando
 
 A luz muda ao longo do dia, e a imagem de quando a região foi marcada deixa de servir para comparar. Por isso o App vai
 guardando vistas mais novas do mesmo lugar, cada uma com o quanto já andou desde a primeira: um giro lento se soma e é visto.
+Elas vão para o disco com a região: depois de um reinício à noite, a vista de quando ela foi marcada, de dia, não bastaria.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ MAX_SHIFT = 5.0  # px (de 640) que a imagem pode andar e ainda ser a mesma
 CLEAR = 100  # pontos em comum com que uma vista basta; com menos, as outras também são comparadas
 LEARN = 50  # pontos em comum para uma imagem virar vista nova: com menos, a medida é imprecisa
 LEARN_EVERY = 60.0  # s entre vistas novas
-KEPT = 6  # vistas guardadas, só em memória, contando a primeira
+KEPT = 6  # vistas guardadas, contando a primeira
 
 NONE, ON, TURNED, WAITING = 'sem região', 'válida', 'câmera movida', 'conferindo'
 LOST = 'não é válida'  # o App não reconhece o lugar há UNSURE_FOR: giro grande, luz muito diferente ou imagem tapada
@@ -50,12 +51,14 @@ class Exclusion:
         self.view: View | None = None  # para onde a câmera apontava quando a região foi marcada
         self.state = NONE
         self._known: list[Known] = []  # a primeira é a de quando a região foi marcada; a última, a usada por último
+        self.unsaved = False  # há vista nova que ainda não foi para o disco
         self._checked_at = self._sure_at = self._learned_at = 0.0
 
     def set(self, cells: Iterable[tuple[int, int]], view: View | None) -> None:
         self.cells = frozenset(cells) if view is not None else frozenset()
         self.view = view if self.cells else None
         self._known = [Known(self.view, np.zeros(2))] if self.view is not None else []
+        self.unsaved = False
         self.state = WAITING if self.cells else NONE  # só vale depois da primeira conferência
         self.restart()
 
@@ -102,7 +105,7 @@ class Exclusion:
             self._known.append(self._known.pop(self._known.index(known)))
         if LEARN <= shift.points < CLEAR and moved <= MAX_SHIFT and now - self._learned_at >= LEARN_EVERY:
             self._known.append(Known(view, offset))
-            self._learned_at = now
+            self._learned_at, self.unsaved = now, True
             if len(self._known) > KEPT:
                 del self._known[1]  # a menos usada; a primeira fica sempre
         return moved
@@ -119,11 +122,27 @@ class Exclusion:
         return inside >= MIN_INSIDE * (x2 - x1) * (y2 - y1)
 
     def to_json(self) -> dict:
-        return {'cells': sorted(self.cells), 'view': self.view.to_json() if self.view is not None else None}
+        return {'cells': sorted(self.cells), 'view': self.view.to_json() if self.view is not None else None,
+                'later': [{'view': k.view.to_json(), 'offset': [float(n) for n in k.offset]} for k in self._known[1:]]}
 
     def load(self, raw) -> None:
         """Região guardada. Conteúdo estragado dá ValueError, KeyError ou TypeError, e nada muda."""
         self.set(valid_cells(raw['cells']), View.from_json(raw['view']))
+        if self.cells:
+            self._known += _later_views(raw.get('later'))
+
+
+def _later_views(raw) -> list[Known]:
+    """As vistas mais novas do arquivo. Uma estragada é deixada de lado: a região continua com as outras."""
+    found = []
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            view, offset = View.from_json(item['view']), np.array(item['offset'], float)
+        except (ValueError, KeyError, TypeError):
+            continue
+        if offset.shape == (2,) and float(np.hypot(*offset)) <= MAX_SHIFT:  # só se aprende vista do mesmo lugar
+            found.append(Known(view, offset))
+    return found[-(KEPT - 1):]
 
 
 def valid_cells(raw) -> list[tuple[int, int]]:

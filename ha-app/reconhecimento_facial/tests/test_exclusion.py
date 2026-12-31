@@ -18,7 +18,7 @@ from adapters.homeassistant import panel as panel_module
 from adapters.homeassistant import storage
 from adapters.homeassistant.__main__ import REGION_WARN_AFTER
 from adapters.homeassistant.mqtt import SWITCHES
-from adapters.homeassistant.panel import INVALID_COLOR, KEPT_VIEWS, REGION_COLOR, Panel, Refused
+from adapters.homeassistant.panel import INVALID_COLOR, KEPT_VIEWS, REGION_COLOR, SAVE_VIEWS_EVERY, Panel, Refused
 from facerec import exclusion as rules
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
@@ -199,6 +199,50 @@ class ExclusionTest(unittest.TestCase):
         self.assertEqual(len(self.region._known), KEPT)
         self.assertIs(self.region._known[0].view, self.region.view)
 
+    def evening(self):
+        """A luz mudou aos poucos: a última imagem já não se parece com a de quando a região foi marcada, só com as vistas do meio."""
+        def lit(share):
+            image = look(self.place)
+            image[:, :share] = night[:, :share]
+            return image
+
+        night = look(scene())
+        with mock.patch.object(rules, 'CLEAR', 10_000), mock.patch.object(rules, 'LEARN', 25):
+            for n, share in enumerate(range(0, 641, 80)):
+                self.region.check(lit(share), 0.0, 100.0 + n * LEARN_EVERY)
+                self.assertEqual(self.region.state, ON, share)
+        self.assertIsNone(measure(self.region.view, View.of(night)))
+        turned = np.zeros_like(night)
+        turned[:, :540] = night[:, 100:]
+        return night, turned
+
+    def restarted(self, change=lambda raw: None):
+        raw = json.loads(json.dumps(self.region.to_json()))
+        change(raw)
+        region = Exclusion()
+        region.load(raw)
+        return region
+
+    def test_after_a_restart_in_another_light_it_is_still_valid(self):
+        night, turned = self.evening()
+        self.assertTrue(self.region.unsaved)
+        region = self.restarted()
+        self.assertEqual((region.state, region.unsaved, len(region._known)), (WAITING, False, KEPT))
+        self.assertEqual(region.check(night, 0.0, 100.0), ON)
+        self.assertEqual(self.restarted().check(turned, 0.0, 100.0), TURNED)  # girou com o App parado
+        old = self.restarted(lambda raw: raw.pop('later'))  # arquivo da versão anterior
+        old.check(night, 0.0, 100.0)
+        self.assertEqual(old.check(night, 0.0, 100.0 + UNSURE_FOR), LOST)
+
+    def test_a_damaged_later_view_is_left_out(self):
+        self.evening()
+        good = self.region.to_json()['later'][-1]
+        for bad in (None, 'x', [None], [{}], [{**good, 'offset': [1]}], [{**good, 'offset': ['a', 'b']}], [{**good, 'offset': [float('nan'), 0]}],
+                    [{**good, 'offset': [90, 0]}], [{**good, 'view': {'points': '', 'marks': 'x'}}]):
+            region = self.restarted(lambda raw, bad=bad: raw.update(later=bad))
+            self.assertEqual((len(region._known), len(region.cells)), (1, len(CELLS)), bad)
+        self.assertEqual(len(self.restarted(lambda raw: raw.update(later=[None, good]))._known), 2)
+
     def test_a_slow_turn_adds_up_and_is_seen(self):
         steps = [('0', {'marcada': (2.0, 60)}), ('1', {'0': (2.0, 60)}), ('2', {'1': (2.0, 60)}), ('3', {'1': (0.0, 60)})]
         self.assertEqual(self.follow(steps), [ON, ON, TURNED, ON])
@@ -344,6 +388,28 @@ class PanelTest(base.AppTest):
         self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
         self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'color': REGION_COLOR, 'text': 'Região apagada.', 'invalid': False, 'checking': False})
         self.assertEqual(storage.load_regions(), {})
+
+    def test_new_views_go_to_the_disk_from_time_to_time(self):
+        self.turns(2)
+        self.mark()
+        exclusion, start = self.room.engine.exclusion, self.panel.views_saved_at
+        later = lambda: len(storage.load_regions()['sala']['later'])  # noqa: E731
+        exclusion._known.append(rules.Known(View.of(self.image), np.zeros(2)))
+        exclusion.unsaved = True
+        self.panel.save_views(start + SAVE_VIEWS_EVERY - 1)
+        self.assertEqual(later(), 0)
+        with mock.patch.object(storage, 'save_regions', return_value=False):
+            self.panel.save_views(start + SAVE_VIEWS_EVERY)
+        self.assertTrue(exclusion.unsaved)  # disco cheio: tenta de novo depois
+        self.panel.save_views(start + 2 * SAVE_VIEWS_EVERY)
+        self.assertEqual((later(), exclusion.unsaved), (1, False))
+        exclusion._known.append(rules.Known(View.of(self.image), np.zeros(2)))
+        exclusion.unsaved = True
+        self.panel.save_views()  # o App está parando
+        self.assertEqual(later(), 2)
+        with mock.patch.object(storage, 'save_regions') as save:
+            self.panel.save_views()
+        save.assert_not_called()
 
     def test_a_damaged_file_does_not_stop_the_app(self):
         for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}, {'outra': 1}):

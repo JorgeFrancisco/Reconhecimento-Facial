@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.2
+
+- **Região de exclusão depois de reiniciar:** o App passa a guardar em disco os pontos das vistas mais recentes do lugar, e não só os de quando
+  a região foi marcada. Assim, ao reiniciar ou atualizar com outra luz, a região pode continuar válida sem precisar de **Revalidar região**. Se a
+  câmera girou nesse tempo, isso continua sendo percebido. São só números: nenhuma imagem é gravada.
+- **Marcar a região no celular:** ampliar a imagem com dois dedos não marca mais quadradinhos. Os botões novos **Desfazer** e **Voltar à região
+  salva** corrigem uma marcação feita sem querer, sem precisar desmarcar tudo.
+
 ## 1.4.1
 
 - **Aba "Quem é?":** a ficha de um visitante abre em uma aba própria, que só existe nesse caso e substitui a aba Renomear. Ela mostra com quem

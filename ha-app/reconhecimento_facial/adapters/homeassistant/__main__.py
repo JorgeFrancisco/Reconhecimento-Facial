@@ -219,6 +219,7 @@ class HomeAssistantApp:
             if self.hub.second is not None:
                 self.guarded('gravar o segundo modelo', self.hub.second.save, True)
             self.guarded('vídeo do Juntar amostras', self.video.stop)
+            self.guarded('gravar as vistas da região de exclusão', self.panel.save_views)
             self.guarded('fechar o histórico', self.history.close)
 
     def restart(self) -> None:
@@ -249,6 +250,7 @@ class HomeAssistantApp:
                 self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
                 self.guarded(f'região de exclusão {room.camera.of_room}', self.publish_region, room)
+            self.guarded('vistas da região de exclusão', self.panel.save_views, time.monotonic())
             self.guarded('cadastro', self.tick_commands)
             self.guarded('vídeo do Juntar amostras', self.follow_video)
             self.guarded('oferta de cadastro', self.publish_enrollment)

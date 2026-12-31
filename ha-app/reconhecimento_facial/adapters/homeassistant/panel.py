@@ -50,6 +50,7 @@ NOT_ADMIN = 'Somente administradores do Home Assistant podem abrir esta página.
 OLD_SUPERVISOR = 'Não foi possível confirmar se você é administrador. Atualize o Supervisor do Home Assistant para a versão 2026.10.4 ou mais nova.'
 ANSWER = 10.0  # s de espera pelo laço principal
 MAX_BODY = 64 * 1024
+SAVE_VIEWS_EVERY = 300.0  # s entre gravações das vistas novas das regiões
 KEPT_VIEWS = 8  # imagens mostradas há pouco: a região vale para a que a pessoa viu, não para a de quando ela salvou
 PAGE = Path(__file__).with_name('panel.html')
 LOGIN_PAGE = PAGE.with_name('login.html')
@@ -108,6 +109,7 @@ class Panel:
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], Any]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
         self.saved = storage.load_regions()
+        self.views_saved_at = time.monotonic()
         for slug, room in self.rooms.items():
             if slug in self.saved:
                 try:
@@ -197,6 +199,20 @@ class Panel:
             raise Refused('Pedido inválido')
         self._room(request.get('room'))
         return request['room'], str(request.get(what))
+
+    def save_views(self, now: float | None = None) -> None:
+        """Leva ao disco as vistas novas das regiões, de tempos em tempos (`now` None: o App está parando)."""
+        if now is not None and now - self.views_saved_at < SAVE_VIEWS_EVERY:
+            return
+        fresh = {slug: r.engine.exclusion for slug, r in self.rooms.items() if slug in self.saved and r.engine.exclusion.unsaved}
+        if not fresh:
+            return
+        self.views_saved_at = now or 0.0
+        saved = {**self.saved, **{slug: exclusion.to_json() for slug, exclusion in fresh.items()}}
+        if storage.save_regions(saved):
+            self.saved = saved
+            for exclusion in fresh.values():
+                exclusion.unsaved = False
 
     def forget_camera(self, slug: str) -> None:
         """A câmera foi removida: a região e o passo dela não valem para outra com o mesmo nome."""
