@@ -6,6 +6,7 @@ com um único motor usado em dois lugares:
 1. **App (add-on) do Home Assistant**: lê uma ou mais câmeras RTSP e informa no HA **quem está em
    cada ambiente** ("Ana", "Ana e Desconhecido", "Ninguém"), com uma galeria só e uma
    página própria para vídeo, cadastro, histórico, câmeras e ajustes.
+   Também roda **sem o Home Assistant**, em um contêiner comum e com login próprio: veja [avulso](avulso/README.md).
 2. **Programa do computador** (`app.py`): o mesmo processamento com uma janela, para testar e
    otimizar no notebook (webcam, câmera RTSP ou arquivo de vídeo) antes de levar para o HA. Com as
    opções do App copiadas do HA, ele lê os mesmos streams, no mesmo ritmo e com os mesmos ajustes.

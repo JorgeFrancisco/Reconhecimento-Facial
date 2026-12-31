@@ -1,0 +1,29 @@
+# Reconhecimento Facial sem o Home Assistant. Explicações no README.md desta pasta.
+services:
+  reconhecimento:
+    build: ../ha-app/reconhecimento_facial
+    image: localhost/reconhecimento-facial-avulso
+    container_name: reconhecimento-facial
+    restart: unless-stopped
+    environment:
+      FACEREC_STANDALONE: "1"
+      FACEREC_BACKUP: /backup
+      TZ: America/Sao_Paulo
+      # Broker MQTT próprio (opcional):
+      # FACEREC_MQTT_HOST: endereco-do-broker
+      # FACEREC_MQTT_USER: usuario
+      # FACEREC_MQTT_PASSWORD: ${FACEREC_MQTT_PASSWORD}
+    ports:
+      # Só neste computador. Para abrir na rede, leia antes a parte de segurança do README.md.
+      - "127.0.0.1:8099:8099"
+    volumes:
+      - dados:/data
+      - ./backup:/backup
+    security_opt:
+      - no-new-privileges:true
+    # Placa de vídeo Intel (opcional), para ler as câmeras e para o ajuste "Usar a placa de vídeo":
+    # devices:
+    #   - /dev/dri/renderD128:/dev/dri/renderD128
+
+volumes:
+  dados:

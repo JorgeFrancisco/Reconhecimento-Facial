@@ -1,0 +1,3 @@
+# dados de rostos e senhas: nunca versionar
+backup/
+.env

@@ -15,7 +15,7 @@ from facerec.config import CameraConfig, Settings, clean_name
 from facerec.log import log
 from facerec.tuning import BY_KEY, OPTIONS
 
-from . import storage
+from . import mode, storage
 from .mqtt import accepted_cameras
 from .people import Refused
 
@@ -38,14 +38,18 @@ def load(options: dict) -> Settings:
     kept = storage.load_settings()
     if kept is None:
         first = Settings.from_options({'confirm_people': True, **options})
-        first.cameras = accepted_cameras(first.cameras)
-        if not first.cameras:
+        # avulso: começa sem câmeras, e não com a de exemplo
+        first.cameras = [] if mode.STANDALONE else accepted_cameras(first.cameras)
+        if not first.cameras and not mode.STANDALONE:
             return first
-        kept = {'shared': first.cameras[0].slug, 'cameras': [camera_options(c) for c in first.cameras],
+        kept = {'shared': mode.SHARED if mode.STANDALONE else first.cameras[0].slug, 'cameras': [camera_options(c) for c in first.cameras],
                 **{o.key: getattr(first, o.key) for o in OPTIONS}}
-        if storage.save_settings(kept):
+        if storage.save_settings(kept) and not mode.STANDALONE:
             log('Câmeras e ajustes copiados das opções do App no HA. Daqui em diante, vale o que estiver na página do App')
-    return Settings.from_options({**{k: options[k] for k in ONLY_IN_HA if k in options}, **kept})
+    found = Settings.from_options({**{k: options[k] for k in ONLY_IN_HA if k in options}, **kept})
+    if not kept.get('cameras'):
+        found.cameras = []  # avulso, antes da primeira câmera: a de exemplo não vale
+    return found
 
 
 class ConfigPage:
@@ -106,7 +110,8 @@ class ConfigPage:
         return {'key': key, 'title': f'Câmera {found.of_room}' if key else 'Acrescentar câmera', 'name': found.room,
                 'source': masked(found.source), 'detect_source': masked(found.detect_source), 'motion_entity': found.motion_entity,
                 'can_delete': bool(key) and len(self.settings.cameras) > 1,
-                'delete_text': 'O App deixa de ver esta câmera. A região de exclusão dela e as entidades do Home Assistant são apagadas. As pessoas e o histórico permanecem.'}
+                'motion_label': '' if mode.STANDALONE else 'Sensor de movimento no Home Assistant (opcional)',
+                'delete_text': f'O App deixa de ver esta câmera. A região de exclusão dela {"é apagada" if mode.STANDALONE else "e as entidades do Home Assistant são apagadas"}. As pessoas e o histórico permanecem.'}
 
     def _find(self, key: str) -> CameraConfig:
         found = next((c for c in self.settings.cameras if c.slug == key), None)

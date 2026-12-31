@@ -20,8 +20,10 @@ from typing import IO
 from facerec.log import error_text, log
 from facerec.vision.camera import READ_TIMEOUT_MS, hide_password
 
-VIDEOS = Path('/media/reconhecimento_facial')
-PLACE = 'Mídia > reconhecimento_facial'  # como a pasta aparece no HA
+from . import mode, storage
+
+VIDEOS = storage.DATA / 'videos' if mode.STANDALONE else Path('/media/reconhecimento_facial')
+PLACE = 'videos' if mode.STANDALONE else 'Mídia > reconhecimento_facial'  # como a pasta aparece para quem a procura
 KEEP = 3600.0  # s que o vídeo fica guardado
 CHECK_INTERVAL = 20.0  # s entre conferências do prazo
 OVERTIME = 20.0  # s além do tempo máximo do Juntar amostras: trava de segurança, se ninguém parar a gravação

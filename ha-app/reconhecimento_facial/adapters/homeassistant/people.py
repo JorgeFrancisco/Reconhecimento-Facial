@@ -18,6 +18,8 @@ from facerec.render import row_color
 from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
+from . import mode
+
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
 
@@ -39,6 +41,7 @@ def _amount(n: int, one: str, many: str) -> str:
     return f'{n} {one if n == 1 else many}'
 
 
+RECORD_NOTE = f'Fica guardado por 1 hora na pasta {"videos, junto dos dados do App" if mode.STANDALONE else "Mídia do Home Assistant"}'
 PHOTO_TIP = (f'A nota vai de 0 a 1000. Boa: {GOOD_PHOTO_SCORE:.0f} ou mais. Aceitável: de {MIN_PHOTO_SCORE:.0f} a {GOOD_PHOTO_SCORE - 1:.0f}. '
              f'Ruim: menos de {MIN_PHOTO_SCORE:.0f}. Contam a nitidez, a luz, o tamanho do rosto, estar de frente e com os olhos abertos.')
 
@@ -215,7 +218,7 @@ class PeoplePage:
                        + (f' Para confirmar, digite {name}.' if named else '')},
             'was_person': [] if named else [{'id': i.id, 'name': f'{self.gallery.display_name(i)} ({i.id})'}
                                             for i in self.gallery.identities if self.gallery.has_name(i)],
-            'camera': {'room': next(c.slug for c in self.app.settings.cameras if c.room == self.tasks.room), 'locked': self._busy(),
+            'camera': {'room': next((c.slug for c in self.app.settings.cameras if c.room == self.tasks.room), ''), 'locked': self._busy(),
                        'rooms': [{'slug': c.slug, 'name': c.room} for c in self.app.settings.cameras]},
             'tasks': [self._guided_task(identity), self._photo_task(identity)],
         }
@@ -237,7 +240,7 @@ class PeoplePage:
         return {**task, 'seconds': self.tasks.guided_seconds,
                 'min': guided.MIN_DURATION, 'max': guided.MAX_DURATION, 'left': self.hub.guided.remaining(time.time()) if capture else '',
                 'status': self.tasks.guided_text if self.app.task_of['guided'] == identity.id else '',
-                'record': {'label': 'Gravar vídeo', 'note': 'Fica guardado por 1 hora na pasta Mídia do Home Assistant', 'on': self.tasks.record_guided}}
+                'record': {'label': 'Gravar vídeo', 'note': RECORD_NOTE, 'on': self.tasks.record_guided}}
 
     def _photo_task(self, identity: Identity) -> dict:
         swap = self.hub.photo_swap.swap

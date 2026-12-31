@@ -19,7 +19,7 @@ import time
 import zlib
 from typing import Any
 
-from . import storage
+from . import mode, storage
 
 os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
 
@@ -43,6 +43,8 @@ from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels  # noqa: E402
 
+from .access import Access  # noqa: E402
+from .backup import GalleryBackup  # noqa: E402
 from .config_page import ConfigPage, load  # noqa: E402
 from .export import ExportedCopy  # noqa: E402
 from .guided_video import GuidedVideo  # noqa: E402
@@ -67,6 +69,8 @@ def cpu_part(what: str) -> str:
 
 
 def load_settings() -> Settings:
+    if mode.STANDALONE:
+        return load({'cameras': []})
     raw = json.loads((storage.DATA / 'options.json').read_text(encoding='utf-8'))
     migrated = migrate_options(OPTION_KEYS)
     return load({**raw, **migrated} if migrated else raw)
@@ -147,7 +151,7 @@ class HomeAssistantApp:
         self.cpu_parts = cpu = CpuParts()  # CPU de cada parte, no resumo de minuto
         self.settings = s = load_settings()
         s.cameras = accepted_cameras(s.cameras, s.shared)  # sem ambientes com entidades de mesmo identificador no HA
-        if not s.cameras:
+        if not s.cameras and not mode.STANDALONE:
             log('App parado: nenhum ambiente válido na opção "cameras"')
             raise SystemExit(1)
         at_once = cameras_at_once(s.parallel_cameras, len(s.cameras))
@@ -180,11 +184,14 @@ class HomeAssistantApp:
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
                        open_second(s, self.gallery, devices))
-        s.shared = s.shared or s.cameras[0].slug
+        s.shared = s.shared or (s.cameras[0].slug if s.cameras else mode.SHARED)
         self.pub = Publisher(s.cameras, s.shared)
         self.tasks = Tasks([c.room for c in s.cameras])
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
+        if mode.STANDALONE:
+            self.panel.access = Access(storage.ACCESS)
+        self.backup = GalleryBackup(mode.backup_folder())
         for camera in s.cameras:
             self.panel.motors[camera.slug] = motor = Motor(camera.source, camera.room)
             motor.start()
@@ -194,7 +201,7 @@ class HomeAssistantApp:
         self.panel.config = ConfigPage(self)
         self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
         self.report = MinuteReport(cpu)
-        self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
+        self.motion = CameraMotion([] if mode.STANDALONE else [c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
         for line in video_card_report():
             log(f'Placa de vídeo, driver {line}')
@@ -251,6 +258,7 @@ class HomeAssistantApp:
                     self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
+            self.guarded('cópia da galeria', self.backup.tick)
             self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
@@ -584,8 +592,9 @@ class HomeAssistantApp:
 def main() -> None:
     # processo 1 do contêiner: sem isto o SIGTERM é ignorado, e cada parada levava 10 s e um SIGKILL
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    storage.DATA.mkdir(parents=True, exist_ok=True)
     app = HomeAssistantApp()
-    app.guarded('abrir a página do App', app.panel.start)
+    app.guarded('abrir a página do App', app.panel.start, mode.listen())
     app.run()
     log('Reiniciando para aplicar as alterações')
     app.close()

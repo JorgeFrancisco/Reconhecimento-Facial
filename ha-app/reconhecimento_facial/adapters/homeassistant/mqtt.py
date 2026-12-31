@@ -12,14 +12,14 @@ ambiente, como quando havia uma câmera só. Trocá-los recriaria as entidades n
 from __future__ import annotations
 
 import json
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
 from facerec.log import error_text, log
 
-from . import storage
+from . import mode, storage
 from .supervisor import mqtt_service
 
 PREFIX = 'reconhecimento_facial'
@@ -278,9 +278,19 @@ class Room:
             self.link.cli.publish(f'{self.base}/confirmada', payload, retain=True)
 
 
+class NoBroker:
+    """Modo avulso sem MQTT: ninguém para avisar, e o resto do App não precisa saber."""
+
+    def publish(self, *_args, **_kwargs) -> None:
+        pass
+
+    def disconnect(self) -> None:
+        pass
+
+
 class Publisher:
     def __init__(self, cameras: list[CameraConfig], shared: str = '') -> None:
-        service = mqtt_service()
+        service = mode.own_broker() if mode.STANDALONE else mqtt_service()
         self.rooms = [Room(self, c) for c in cameras]
         # interruptor geral (desligado, nenhuma câmera é processada) e os de cada ambiente, salvos em /data
         self.all_on, kept = storage.load_switches()
@@ -293,6 +303,10 @@ class Publisher:
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
         self._new_person = False
+        self.cli: Any = NoBroker()
+        if service is None:
+            log('Sem MQTT: o App só aparece na própria página')
+            return
         self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f'{PREFIX}_{self.shared_slug}')
         if service.get('username'):
             self.cli.username_pw_set(service['username'], service.get('password'))

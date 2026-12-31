@@ -31,7 +31,7 @@ class Tasks:
         self.rooms = rooms
         prefs = storage.load_prefs()
         # só a câmera escolhida conta: outra pessoa sozinha em outro ambiente não entra no cadastro
-        self.room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]  # uma só, para todas as tarefas
+        self.room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0] if rooms else ''  # uma só, para todas as tarefas
         self.guided_seconds = guided_seconds(prefs.get('guided_seconds'))
         self.photo_seconds = photo_seconds(prefs.get('photo_swap_seconds'))
         self.record_guided = prefs.get('record_guided') is True  # gravar vídeo do Juntar amostras (vem desligado)

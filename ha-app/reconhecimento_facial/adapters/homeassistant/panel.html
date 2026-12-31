@@ -193,6 +193,7 @@ async function chamar(caminho, corpo) {
   let resposta, dados;
   try { resposta = await fetch(caminho, opcoes); dados = await resposta.json(); }
   catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
+  if (resposta.status === 401) location.reload();  // a sessão terminou: a tela de entrada aparece
   if (!resposta.ok) throw new Error(dados.error || 'Ocorreu um erro');
   return dados;
 }
@@ -531,7 +532,7 @@ function mostrarAmbientes(ambientes) {
   const forma = JSON.stringify(ambientes.map(r => [r.slug, r.name, r.move && [r.move.steps, r.move.buttons]]));
   if (forma !== montados) {
     montados = forma; for (const k of Object.keys(vistos)) delete vistos[k];
-    $('ambientes').replaceChildren(...ambientes.map(cartaoAmbiente));
+    $('ambientes').replaceChildren(...ambientes.map(cartaoAmbiente), ...(situacaoGeral.empty ? [criar('p', situacaoGeral.empty)] : []));
   }
   for (const r of ambientes) {
     const v = vistos[r.slug];
@@ -769,9 +770,9 @@ function mostrarCamera(d) {
   const [r1, nome] = entrada('Nome do ambiente', d.name, '', 40);
   const [r3, principal] = entrada('Endereço principal', d.source, 'Vídeo de melhor qualidade, usado para reconhecer. Exemplo: rtsp://usuario:senha@endereco:554/caminho');
   const [r4, leve] = entrada('Endereço do vídeo leve (opcional)', d.detect_source, 'Vídeo menor da mesma câmera, usado para procurar rostos e para a imagem ao vivo.');
-  const [r5, sensor] = entrada('Sensor de movimento no Home Assistant (opcional)', d.motion_entity, 'Exemplo: binary_sensor.movimento_no_ambiente_sala', 200);
+  const [r5, sensor] = entrada(d.motion_label, d.motion_entity, 'Exemplo: binary_sensor.movimento_no_ambiente_sala', 200);
   const corpo = () => ({key: d.key, name: nome.value, source: principal.value, detect_source: leve.value, motion_entity: sensor.value});
-  const f = criar('div', '', 'formulario'); f.append(r1, r3, r4, r5);
+  const f = criar('div', '', 'formulario'); f.append(r1, r3, r4, ...(d.motion_label ? [r5] : []));
   $('formulario').append(f, barra(botao('Testar', '', async () => {
     $('prova').hidden = true;
     const r = await enviar('api/camera/test', corpo(), 'Testando a câmera. Pode levar alguns segundos...');
@@ -803,7 +804,16 @@ function mostrarAjustes(d) {
   };
   $('opcoes').append(criar('p', d.note), ...d.groups.map(g => cartao(g.title, ...g.items.map(opcao))), barra(botao('Salvar ajustes', 'principal', async () => {
     await enviar('api/settings', {values: Object.fromEntries(Object.entries(campos).map(([k, ler]) => [k, ler()]))});
+  })), ...(situacaoGeral.own_login ? [cartaoAcesso()] : []));
+}
+function cartaoAcesso() {  // só com o login do próprio App
+  const campos = [['current', 'Senha atual', 'current-password'], ['password', 'Senha nova', 'new-password'], ['again', 'Repita a senha nova', 'new-password']]
+    .map(([k, nome, tipo]) => { const [r, i] = entrada(nome, '', '', 200); i.type = 'password'; i.autocomplete = tipo; return [k, r, i]; });
+  const f = criar('div', '', 'formulario'), x = criar('details'); f.append(...campos.map(c => c[1]));
+  x.append(criar('summary', 'Trocar senha'), f, barra(botao('Salvar senha', 'principal', async () => {
+    if (await enviar('api/password', Object.fromEntries(campos.map(([k, , i]) => [k, i.value])))) for (const c of campos) c[2].value = '';
   })));
+  return cartao('Acesso', x, barra(botao('Sair', '', async () => { if (await enviar('api/logout', {})) location.reload(); })));
 }
 async function lerPessoas() {
   if (aba === 'camera' && !$('formulario').children.length) { const qual = editada, d = await chamar('api/camera?room=' + encodeURIComponent(qual)); if (aba === 'camera' && qual === editada && !$('formulario').children.length) mostrarCamera(d); }

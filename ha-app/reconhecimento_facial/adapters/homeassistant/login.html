@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconhecimento Facial</title>
+<style>
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sobre:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sobre:#08202e}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
+form{width:100%;max-width:380px;display:grid;gap:14px;background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:20px}
+small,p{color:var(--fraco);margin:0}h1{font-size:1.45rem;line-height:1.2;margin:0}
+label{display:grid;gap:4px;color:var(--fraco)}
+input,button{font:inherit;min-height:44px;padding:0 12px;border:1px solid var(--linha);border-radius:8px;background:var(--fundo);color:var(--texto);width:100%}
+button{cursor:pointer;background:var(--destaque);border-color:var(--destaque);color:var(--sobre);font-weight:600}button:disabled{opacity:.45}
+:is(input,button):focus-visible{outline:3px solid var(--destaque);outline-offset:2px}
+#erro{color:var(--erro);font-weight:600;min-height:1.45em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<form id="entrada">
+<small>Reconhecimento Facial</small><h1 id="titulo"></h1><p id="texto" hidden></p>
+<div id="campos" style="display:grid;gap:14px"></div>
+<div id="erro" role="alert"></div>
+<button id="enviar" disabled></button>
+</form>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+async function chamar(caminho, corpo) {
+  let r, dados;
+  try { r = await fetch(caminho, corpo && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)}); dados = await r.json(); }
+  catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
+  if (!r.ok) throw new Error(dados.error);
+  return dados;
+}
+$('entrada').onsubmit = async e => {
+  e.preventDefault(); $('erro').textContent = ''; $('enviar').disabled = true;
+  try { await chamar('api/login', Object.fromEntries(new FormData($('entrada')))); location.reload(); }
+  catch (falha) { $('erro').textContent = falha.message; $('enviar').disabled = false; }
+};
+(async () => {
+  try {
+    const d = await chamar('api/login');
+    $('titulo').textContent = d.title; $('texto').textContent = d.text; $('texto').hidden = !d.text; $('enviar').textContent = d.button;
+    $('campos').append(...d.fields.map(f => {
+      const r = document.createElement('label'), i = document.createElement('input');
+      i.name = f.key; i.type = f.type; i.autocomplete = f.fill; i.required = true; i.maxLength = 200; r.append(f.label, i); return r;
+    }));
+    $('enviar').disabled = false; $('campos').querySelector('input').focus();
+  } catch (falha) { $('erro').textContent = falha.message; }
+})();
+</script>
+</body>
+</html>

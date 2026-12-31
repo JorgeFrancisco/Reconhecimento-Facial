@@ -19,7 +19,7 @@ THREAD_NAME = 'análise'
 
 def cameras_at_once(parallel: bool, cameras: int) -> int:
     """Quantas câmeras analisar ao mesmo tempo: uma por núcleo; com uma câmera só, não há o que dividir."""
-    return min(cameras, os.cpu_count() or 1) if parallel else 1
+    return max(1, min(cameras, os.cpu_count() or 1)) if parallel else 1
 
 
 def cores_per_model(threads: int, at_once: int) -> int:

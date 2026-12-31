@@ -1,6 +1,7 @@
-"""Página do App dentro do HA (ingress): quem está em cada ambiente, as pessoas, as câmeras e a região de exclusão.
+"""Página do App, dentro do HA (ingress) ou avulsa: quem está em cada ambiente, as pessoas, as câmeras e a região de exclusão.
 
-O login é o do HA. O servidor só responde ao Supervisor, que é quem repassa a página. Os pedidos são atendidos pelo
+No HA, o login é o dele: o servidor só responde ao Supervisor, que é quem repassa a página. Avulso, o login é o do App
+(access.py) e nada além da tela de entrada responde sem ele. Os pedidos são atendidos pelo
 laço principal (`tick`), como os botões do MQTT: nada do motor muda no meio da análise de um quadro.
 
 A imagem sai da memória direto para a página e nunca é gravada.
@@ -36,6 +37,7 @@ from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import storage
+from .access import COOKIE, SESSION, Access
 from .config_page import ConfigPage
 from .history_page import history_rows
 from .mqtt import Publisher, Room
@@ -47,6 +49,8 @@ ANSWER = 10.0  # s de espera pelo laço principal
 MAX_BODY = 64 * 1024
 KEPT_VIEWS = 8  # imagens mostradas há pouco: a região vale para a que a pessoa viu, não para a de quando ela salvou
 PAGE = Path(__file__).with_name('panel.html')
+LOGIN_PAGE = PAGE.with_name('login.html')
+NO_CAMERA = 'Nenhuma câmera cadastrada. Acrescente a primeira na aba Câmeras.'
 
 
 # situação da região: (no cartão da câmera, na tela da região)
@@ -93,6 +97,7 @@ class Panel:
         self.gallery: PeoplePage | None = None  # aba Pessoas
         self.history: History | None = None  # aba Histórico
         self.config: ConfigPage | None = None  # câmeras e ajustes
+        self.access: Access | None = None  # login próprio, no modo avulso (None: o do HA)
         self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
@@ -125,7 +130,7 @@ class Panel:
     def status(self) -> dict:
         """Tudo que as abas mostram, menos a imagem. Os textos vão prontos: a página só exibe."""
         return {
-            'started': self.started, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
+            'started': self.started, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
             'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
                        for slug, entities in self.entities.items() if entities.region_warning],
             'rooms': [self._status(slug, room) for slug, room in self.rooms.items()],
@@ -374,7 +379,7 @@ class Panel:
 
     def start(self, address: tuple[str, int] = ('0.0.0.0', PORT), allowed: str = SUPERVISOR_IP) -> ThreadingHTTPServer | None:
         """Começa a atender. Sem a página, o reconhecimento segue normalmente."""
-        handler = type('Handler', (_Handler,), {'panel': self, 'allowed': allowed, 'page': PAGE.read_bytes()})
+        handler = type('Handler', (_Handler,), {'panel': self, 'allowed': allowed, 'page': PAGE.read_bytes(), 'login_page': LOGIN_PAGE.read_bytes()})
         try:
             server = ThreadingHTTPServer(address, handler)
         except OSError as e:
@@ -389,17 +394,20 @@ class _Handler(BaseHTTPRequestHandler):
     panel: Panel
     allowed: str
     page: bytes
+    login_page: bytes
     timeout = 15  # s de uma conexão parada
 
     def log_message(self, *_args) -> None:
         """Os pedidos não vão para o log."""
 
-    def _send(self, code: int, body: bytes, kind: str, number: int | None = None) -> None:
+    def _send(self, code: int, body: bytes, kind: str, number: int | None = None, session: str | None = None) -> None:
         self.send_response(code)
         self._common(kind)
         self.send_header('Content-Length', str(len(body)))
         if number is not None:
             self.send_header('X-Image-Number', str(number))
+        if session is not None:
+            self.send_header('Set-Cookie', self._cookie(session))
         self.end_headers()
         self.wfile.write(body)
 
@@ -407,11 +415,47 @@ class _Handler(BaseHTTPRequestHandler):
         for name, value in (('Content-Type', kind), ('Cache-Control', 'no-store'),
                             ('X-Content-Type-Options', 'nosniff'),
                             ('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'unsafe-inline'; "
-                                                        "script-src 'unsafe-inline'")):
+                                                        "script-src 'unsafe-inline'" + ("; frame-ancestors 'none'" if self.panel.access else ''))):
             self.send_header(name, value)
 
-    def _json(self, code: int, content: dict) -> None:
-        self._send(code, json.dumps(content).encode(), 'application/json')
+    def _json(self, code: int, content: dict, session: str | None = None) -> None:
+        self._send(code, json.dumps(content).encode(), 'application/json', session=session)
+
+    # -------------------------------------------- login do modo avulso ---
+    def _cookie(self, session: str) -> str:
+        """Fora do alcance do JavaScript e de outros sites. Vazio: apaga."""
+        secure = '; Secure' if self.headers.get('X-Forwarded-Proto') == 'https' else ''
+        return f'{COOKIE}={session}; Path=/; Max-Age={SESSION if session else 0}; HttpOnly; SameSite=Strict{secure}'
+
+    def _session(self) -> str:
+        for part in self.headers.get('Cookie', '').split(';'):
+            name, _, value = part.strip().partition('=')
+            if name == COOKIE:
+                return value
+        return ''
+
+    def _enter(self, access: Access, path: str) -> bool:
+        """O que responde sem sessão (GET). True: já respondido."""
+        if path == 'api/login':
+            self._json(200, access.form())
+        elif access.valid(self._session()):
+            return False
+        elif path == '':
+            self._send(200, self.login_page, 'text/html; charset=utf-8')
+        else:
+            self._json(401, {'error': 'Entre novamente'})
+        return True
+
+    def _account(self, access: Access, path: str, request) -> None:
+        """Entrar, sair e trocar a senha. Não passa pelo laço principal: o cálculo da senha atrasaria as câmeras."""
+        address = self.client_address[0]
+        if path == 'api/login':
+            self._json(200, {'message': ''}, access.enter(request, address))
+        elif path == 'api/password':
+            self._json(200, {'message': 'Senha alterada. As outras sessões foram encerradas'}, access.change(request, address))
+        else:
+            access.leave(self._session())
+            self._json(200, {'message': ''}, '')
 
     def _answer(self, job: Callable[[], dict]) -> None:
         self._reply(lambda: self._json(200, self.panel.ask(job)))
@@ -449,7 +493,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header('X-Codec', video.codec)
                 self.end_headers()
                 for data in video.pieces():
-                    if not self.panel.rooms[slug].on:
+                    if not self.panel.rooms[slug].on or (self.panel.access is not None and not self.panel.access.valid(self._session())):
                         return
                     self.wfile.write(data)
         except NoVideo as e:
@@ -460,7 +504,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(200, jpeg, 'image/jpeg', number)
 
     def _blocked(self) -> bool:
-        if self.client_address[0] == self.allowed:
+        if self.panel.access is not None or self.client_address[0] == self.allowed:
             return False
         self._json(403, {'error': 'Abra pelo Home Assistant'})
         return True
@@ -471,6 +515,8 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         path, slug, ident = url.path.strip('/'), query.get('room', [''])[0], query.get('id', [''])[0]
+        if self.panel.access is not None and self._enter(self.panel.access, path):
+            return
         if path == '':
             self._send(200, self.page, 'text/html; charset=utf-8')
         elif path == 'api/status':
@@ -521,7 +567,15 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._json(400, {'error': 'Pedido inválido'})
             return
-        path = urlsplit(self.path).path.strip('/')
+        path, access = urlsplit(self.path).path.strip('/'), self.panel.access
+        if access is not None and path != 'api/login' and not access.valid(self._session()):
+            self._json(401, {'error': 'Entre novamente'})
+        elif access is not None and path in ('api/login', 'api/password', 'api/logout'):
+            self._reply(lambda: self._account(access, path, request))
+        else:
+            self._command(path, request)
+
+    def _command(self, path: str, request) -> None:
         if path == 'api/region':
             self._answer(lambda: self.panel.save(request))
         elif path == 'api/person':

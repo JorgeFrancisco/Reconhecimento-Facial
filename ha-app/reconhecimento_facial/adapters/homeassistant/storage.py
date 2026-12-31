@@ -13,7 +13,9 @@ from facerec.gallery.clean import clean_entry
 from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
 
-DATA = Path('/data')
+from . import mode
+
+DATA = Path(mode.option('DATA', '/data'))
 GALLERY = DATA / 'gallery.json'
 SECOND = DATA / 'gallery_second.json'  # amostras do segundo modelo (opção second_model)
 LEGACY_GALLERY = DATA / 'galeria.json'  # nome usado até a versão 0.6
@@ -22,8 +24,9 @@ SUSPENDED = DATA / 'suspended.json'  # amostras suspensas (ver facerec/gallery/s
 LEGACY_PHOTOS = DATA / 'fotos'
 APP_DIR = Path(__file__).resolve().parents[2]
 # galeria para semear uma instalação nova (não versionada; só existe se copiada para o servidor)
-INITIAL_GALLERIES = (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicial.json')
-SHARE = Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
+# avulso: começa sempre vazio, sem as pessoas de quem montou a imagem
+INITIAL_GALLERIES = () if mode.STANDALONE else (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicial.json')
+SHARE = DATA / 'share' if mode.STANDALONE else Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
 MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
 MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
 SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
@@ -32,6 +35,7 @@ LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câme
 REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
 HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
 SETTINGS = DATA / 'settings.json'  # câmeras e ajustes feitos na página do App
+ACCESS = DATA / 'access.json'  # senha da página (só o hash), no modo avulso
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'
@@ -75,7 +79,7 @@ def load_settings() -> dict | None:
     for path in (SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak')):
         try:
             raw = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(raw, dict) and raw.get('cameras'):
+            if isinstance(raw, dict) and (raw.get('cameras') or (mode.STANDALONE and raw)):  # avulso: começa sem câmeras
                 return raw
             log(f'{path.name} incompleto')
         except FileNotFoundError:

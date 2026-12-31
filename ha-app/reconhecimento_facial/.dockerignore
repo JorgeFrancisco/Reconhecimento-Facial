@@ -2,4 +2,7 @@
 adapters/desktop/
 tests/
 mypy.ini
+# galerias locais têm rostos: nunca vão para a imagem
+galeria*.json
+initial_gallery.json
 **/__pycache__/
