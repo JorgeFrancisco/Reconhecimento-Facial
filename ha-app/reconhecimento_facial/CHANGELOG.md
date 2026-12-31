@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.78
+
+- **Termos da luz:** o sensor **Luz** de cada ambiente, o log e os resultados do Juntar amostras passam a dizer **Luminosidade normal** e
+  **Baixa luminosidade**, no lugar de "Luz normal" e "Pouca luz". **Infravermelho** não muda.
+- **Atenção:** uma automação que compare o sensor com "Luz normal" ou "Pouca luz" precisa usar os textos novos.
+- **Página do App:** na aba Agora, a luz não aparece mais repetida ("Luz: Luz normal").
+
 ## 1.3.77
 
 - **Aba Agora com a cor de cada pessoa:** quem está no ambiente aparece com o nome na cor dela, a borda colorida à esquerda e o ID, como na lista do

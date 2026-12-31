@@ -210,7 +210,7 @@ class Room:
             'json_attributes_topic': f'{b}/passagem', 'icon': 'mdi:account-clock-outline',
         }, always_available=True)
         announce(cli, 'sensor', s, '_luz', self.device, f'sensor.luz_{c.in_room.split()[0]}_{s}', {
-            # Luz normal, Pouca luz ou Infravermelho: o histórico do HA guarda cada troca
+            # Luminosidade normal, Baixa luminosidade ou Infravermelho: o histórico do HA guarda cada troca
             'name': f'Luz {c.in_room}', 'state_topic': f'{b}/luz', 'icon': 'mdi:theme-light-dark',
         })
         # uma mensagem só (JSON) para os dois: o nome e a confiança mudam juntos
@@ -314,7 +314,7 @@ class Room:
         (cli or self.link.cli).publish(f'{self.base}/rostos', payload, retain=False)
 
     def light(self, mode: str) -> None:
-        """Luz do ambiente (Luz normal, Pouca luz, Infravermelho ou Desligado); só publica quando muda."""
+        """Luz do ambiente (Luminosidade normal, Baixa luminosidade, Infravermelho ou Desligado); só publica quando muda."""
         if mode != self._last_light:
             self._last_light = mode
             self.link.cli.publish(f'{self.base}/luz', mode, retain=True)

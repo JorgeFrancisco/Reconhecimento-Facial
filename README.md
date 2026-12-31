@@ -237,7 +237,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 - **Passagens:** cada rosto que sai de vista vira uma linha no sensor *Passagens* (e no log)
   com quem era ou por que não foi reconhecido, a semelhança com cada pessoa e o que houve com
   o aprendizado. Só texto, nenhuma imagem.
-- **Luz:** o sensor *Luz na Sala* (um por ambiente) diz se a câmera vê luz normal, pouca luz ou
+- **Luz:** o sensor *Luz na Sala* (um por ambiente) diz se a câmera vê luminosidade normal, baixa luminosidade ou
   infravermelho, e o histórico do HA guarda a hora de cada troca.
 - **Melhor foto:** nota de 0 a 1000 que multiplica tamanho, nitidez, luz, contraste e estar
   de frente, ajustada pela pose da cabeça, pela qualidade do rosto (eDifFIQA) e por olhos

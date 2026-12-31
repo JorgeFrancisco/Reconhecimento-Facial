@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import cv2
 
-from facerec.exclusion import COLUMNS, NONE, ROWS, valid_cells
+from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, valid_cells
 from facerec.log import error_text, log
 from facerec.room import RoomVideo
 from facerec.vision.dual import stretch
@@ -36,6 +36,18 @@ ANSWER = 10.0  # s de espera pelo laço principal
 MAX_BODY = 64 * 1024
 KEPT_VIEWS = 8  # imagens mostradas há pouco: a região vale para a que a pessoa viu, não para a de quando ela salvou
 PAGE = Path(__file__).with_name('panel.html')
+
+
+# situação da região: (no cartão da câmera, na tela da região)
+REVALIDATE = 'Se os quadradinhos estiverem sobre o lugar certo, aperte Revalidar região. Caso contrário, marque uma nova região.'
+REGION_TEXTS = {
+    NONE: ('Nenhuma', 'Nenhuma região marcada neste ambiente.'),
+    ON: ('Válida', 'Região válida.'),
+    WAITING: ('Conferindo', 'Conferindo se a região salva é válida. Isso leva até 30 segundos.'),
+    TURNED: ('Inválida: câmera movida', f'A região salva não é válida: a câmera foi movida. {REVALIDATE}'),
+    LOST: ('Inválida', f'A região salva não é válida: a imagem atual não corresponde à da marcação. {REVALIDATE}'),
+}
+NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
 
 
 class Refused(Exception):
@@ -74,17 +86,22 @@ class Panel:
                 answer.set_exception(e)
 
     def status(self) -> dict:
-        """Tudo que as abas mostram, menos a imagem."""
-        return {'columns': COLUMNS, 'rows': ROWS, 'all_on': self.pub.all_on,
-                'rooms': [self._status(slug, room) for slug, room in self.rooms.items()]}
+        """Tudo que as abas mostram, menos a imagem. Os textos vão prontos: a página só exibe."""
+        return {
+            'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
+            'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
+                       for slug, entities in self.entities.items() if entities.region_warning],
+            'rooms': [self._status(slug, room) for slug, room in self.rooms.items()],
+        }
 
     def _status(self, slug: str, room: RoomVideo) -> dict:
         entities = self.entities[slug]
         who, light = entities.shown
+        camera = 'Câmera desligada' if not room.on else 'Câmera conectada' if room.connected else 'Câmera sem imagem'
         return {
-            'slug': slug, 'name': room.camera.room, 'who': who, 'people': self.people(slug), 'light': light,
-            'camera': 'Desligada' if not room.on else 'Conectada' if room.connected else 'Sem imagem',
-            'region': room.engine.exclusion.state, 'region_warning': entities.region_warning,
+            'slug': slug, 'name': room.camera.room, 'who': who or 'Aguardando', 'people': self.people(slug),
+            'camera': camera, 'details': [camera, light] if room.on and light else [camera],
+            'region': REGION_TEXTS[room.engine.exclusion.state][0],
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
                           'note': 'Desligado nas opções do App' if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
@@ -104,7 +121,7 @@ class Panel:
             if switch is None:
                 raise Refused('Esta câmera não tem esse botão')
             saved = entities.turn(switch, on)
-        return {**self.status(), 'saved': saved}
+        return {**self.status(), 'warning': '' if saved else NOT_SAVED}
 
     def _room(self, slug) -> RoomVideo:
         room = self.rooms.get(slug) if isinstance(slug, str) else None
@@ -130,7 +147,8 @@ class Panel:
     @staticmethod
     def _region(room: RoomVideo) -> dict:
         exclusion = room.engine.exclusion
-        return {'cells': sorted(exclusion.cells), 'state': exclusion.state}
+        return {'cells': sorted(exclusion.cells), 'text': REGION_TEXTS[exclusion.state][1], 'invalid': exclusion.invalid,
+                'checking': exclusion.state == WAITING}
 
     def state(self, slug) -> dict:
         return self._region(self._room(slug))
@@ -165,7 +183,7 @@ class Panel:
         self.saved = saved
         done = 'apagada' if not cells else f'{"revalidada" if again else "marcada"}: {len(exclusion.cells)} quadradinhos'
         log(f'[{room.camera.room}] Região de exclusão {done}')
-        return self._region(room)
+        return self._region(room) if cells else {**self._region(room), 'text': 'Região apagada.'}
 
     # ------------------------------------------------------- servidor ---
     def ask(self, job: Callable[[], dict]) -> dict:

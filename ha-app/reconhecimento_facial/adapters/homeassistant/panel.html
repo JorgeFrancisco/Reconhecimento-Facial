@@ -39,6 +39,7 @@ h2{font-size:1.1rem;margin:0}
 .pessoa{border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
 .pessoa b{display:block;font-size:1.25rem;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--cor) 55%,#000)}
 .pessoa small{color:var(--fraco)}
+.detalhes{display:flex;flex-wrap:wrap;gap:2px 16px}
 @media (prefers-color-scheme:dark){.pessoa b{color:var(--cor)}}
 .linha{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--linha)}
 .linha small{display:block;color:var(--fraco)}
@@ -100,17 +101,10 @@ h2{font-size:1.1rem;margin:0}
 'use strict';
 const $ = id => document.getElementById(id);
 const tela = $('tela'), ctx = tela.getContext('2d');
-let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salvos = [], estado = '', pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
-const INVALIDOS = ['câmera movida', 'não é válida'];
-const REVALIDAR = 'Se os quadradinhos estiverem sobre o lugar certo, aperte Revalidar região. Caso contrário, marque uma nova região.';
-const textos = {'sem região': 'Nenhuma região marcada neste ambiente.', 'válida': 'Região válida.',
-  'câmera movida': 'A região salva não é válida: a câmera foi movida. ' + REVALIDAR,
-  'não é válida': 'A região salva não é válida: a imagem atual não corresponde à da marcação. ' + REVALIDAR,
-  'conferindo': 'Conferindo se a região salva é válida. Isso leva até 30 segundos. Em seguida, aperte Atualizar imagem.'};
-
+let colunas = 32, linhas = 18, foto = null, idFoto = null, marcados = new Set(), salvos = [], estado = {}, pintando = null, ultimo = null, zoom = 1, pedido = 0, ocupado = false;
 function avisar(texto, erro) { $('aviso').textContent = texto; $('aviso').className = erro ? 'erro' : ''; }
-function situacao(dados) { salvos = dados.cells.map(String); estado = dados.state; }
-function avisarEstado() { avisar(textos[estado] || estado, INVALIDOS.includes(estado)); }
+function situacao(dados) { salvos = dados.cells.map(String); estado = dados; }
+function avisarEstado() { avisar(estado.text, estado.invalid); }
 const pares = celulas => [...celulas].map(c => c.split(',').map(Number));
 async function chamar(caminho, corpo) {
   const opcoes = corpo ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)} : {};
@@ -124,7 +118,7 @@ function botoes() {
   $('salvar').disabled = ocupado || !foto || !marcados.size;
   $('limpar').disabled = ocupado || !marcados.size;
   $('apagar').disabled = ocupado || !salvos.length;
-  $('revalidar').hidden = !INVALIDOS.includes(estado);
+  $('revalidar').hidden = !estado.invalid;
   // com os quadradinhos alterados, o botão certo é o Salvar
   $('revalidar').disabled = ocupado || !foto || marcados.size !== salvos.length || !salvos.every(c => marcados.has(c));
 }
@@ -141,7 +135,7 @@ function desenhar() {
 }
 async function carregar() {
   const este = ++pedido, ambiente = $('ambiente').value;
-  foto = idFoto = null; marcados.clear(); salvos = []; estado = ''; avisar('Carregando a imagem...'); desenhar();
+  foto = idFoto = null; marcados.clear(); salvos = []; estado = {}; avisar('Carregando a imagem...'); desenhar();
   try {
     const dados = await chamar('api/image?room=' + encodeURIComponent(ambiente));
     const nova = new Image(); nova.src = 'data:image/jpeg;base64,' + dados.jpeg; await nova.decode();
@@ -162,14 +156,14 @@ async function salvar(celulas) {
   try {
     let dados = await chamar('api/region', {room: ambiente, id: idFoto, cells: celulas});
     situacao(dados);
-    if (!salvos.length) { marcados.clear(); avisar('Região apagada.'); }
-    for (let i = 0; i < 8 && dados.state === 'conferindo'; i++) {
-      avisar(textos.conferindo);
+    if (!salvos.length) marcados.clear();
+    avisarEstado();
+    for (let i = 0; i < 8 && dados.checking; i++) {
       await new Promise(r => setTimeout(r, 1000));
       dados = await chamar('api/state?room=' + encodeURIComponent(ambiente));
       situacao(dados);
+      if (este === pedido) avisarEstado();
     }
-    if (salvos.length && este === pedido) avisarEstado();
   } catch (e) { avisar(e.message, true); }
   ocupado = false; $('ambiente').disabled = $('atualizar').disabled = false; desenhar();
 }
@@ -245,7 +239,7 @@ function chave(ambiente, comando, nome, nota) {
     b.disabled = true; mudando++; leitura++;
     try {
       const dados = await chamar('api/switch', {room: ambiente, command: comando, on: ligar});
-      recado(dados.saved ? '' : 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.', !dados.saved);
+      recado(dados.warning, Boolean(dados.warning));
       mudando--; mostrar(dados);
     } catch (e) { mudando--; recado(e.message, true); }
     b.disabled = false; b.focus({preventScroll: true});
@@ -254,7 +248,7 @@ function chave(ambiente, comando, nome, nota) {
   return linha;
 }
 function montar(dados) {
-  $('geral').replaceChildren(chave(null, 'geral', 'Reconhecimento em todas as câmeras'));
+  $('geral').replaceChildren(chave(null, 'geral', dados.general.label));
   $('cartoes').replaceChildren(...dados.rooms.map(r => {
     const c = criar('div', '', 'cartao'), estado = criar('p'), regiao = criar('div', '', 'linha'), b = criar('button', 'Abrir');
     estado.dataset.camera = r.slug;
@@ -266,18 +260,17 @@ function montar(dados) {
   }));
   $('ambiente').replaceChildren(...dados.rooms.map(r => new Option(r.name, r.slug)));
 }
-const REGIAO = {'sem região': 'Nenhuma', 'válida': 'Válida', 'conferindo': 'Conferindo', 'câmera movida': 'Inválida: câmera movida', 'não é válida': 'Inválida'};
 function mostrar(dados) {
   situacaoGeral = dados; colunas = dados.columns; linhas = dados.rows;
   // os cartões só são refeitos se as câmeras ou os botões mudarem: refazer sempre tiraria o foco de quem usa o teclado
   const forma = JSON.stringify(dados.rooms.map(r => [r.slug, r.name, r.switches.map(s => [s.command, s.label, s.note])]));
   if (forma !== desenhado) { desenhado = forma; montar(dados); }
-  const ligados = {'/geral': dados.all_on};
+  const ligados = {'/geral': dados.general.on};
   for (const r of dados.rooms) for (const s of r.switches) ligados[r.slug + '/' + s.command] = s.on;
   for (const b of document.querySelectorAll('.chave')) b.setAttribute('aria-checked', ligados[b.dataset.chave]);
   const achar = Object.fromEntries(dados.rooms.map(r => [r.slug, r]));
-  for (const e of document.querySelectorAll('[data-camera]')) e.textContent = 'Câmera: ' + achar[e.dataset.camera].camera.toLowerCase();
-  for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = REGIAO[achar[e.dataset.regiao].region] || achar[e.dataset.regiao].region;
+  for (const e of document.querySelectorAll('[data-camera]')) e.textContent = achar[e.dataset.camera].camera;
+  for (const e of document.querySelectorAll('[data-regiao]')) e.textContent = achar[e.dataset.regiao].region;
   $('ambientes').replaceChildren(...dados.rooms.map(r => {
     const c = criar('div', '', 'cartao');
     c.append(criar('h2', r.name));
@@ -285,17 +278,16 @@ function mostrar(dados) {
       const e = criar('div', '', 'pessoa');
       e.style.setProperty('--cor', p.color); e.append(criar('b', p.name), criar('small', p.id)); c.append(e);
     }
-    if (!r.people.length) c.append(criar('p', r.who || 'Aguardando', 'quem'));
-    const detalhes = r.camera === 'Desligada' ? [] : ['Câmera: ' + r.camera.toLowerCase(), r.light && 'Luz: ' + r.light];
-    if (detalhes.length) c.append(criar('p', detalhes.filter(Boolean).join(' · ')));
+    if (!r.people.length) c.append(criar('p', r.who, 'quem'));
+    const detalhes = criar('p', '', 'detalhes'); detalhes.append(...r.details.map(d => criar('span', d))); c.append(detalhes);
     return c;
   }));
-  const avisos = dados.rooms.filter(r => r.region_warning).map(r => r.slug).join();
+  const avisos = JSON.stringify(dados.alerts);
   if ($('alertas').dataset.quais !== avisos) {
     $('alertas').dataset.quais = avisos;
-    $('alertas').replaceChildren(...dados.rooms.filter(r => r.region_warning).map(r => {
+    $('alertas').replaceChildren(...dados.alerts.map(aviso => {
       const a = criar('div', '', 'alerta'), b = criar('button', 'Abrir região');
-      b.onclick = () => abrir('regiao', r.slug); a.append(criar('span', r.name + ': a região de exclusão não é válida.'), b);
+      b.onclick = () => abrir('regiao', aviso.room); a.append(criar('span', aviso.text), b);
       return a;
     }));
   }

@@ -170,7 +170,7 @@ class RestartedChoiceTest(unittest.TestCase):
 
 class GuidedPayloadTest(unittest.TestCase):
     def test_long_result_fits_the_state_and_keeps_the_whole_text(self):
-        msg = 'Ana: 68 rostos bons. ' + 'Luz normal: 49 rostos → 15 variados. ' * 12
+        msg = 'Ana: 68 rostos bons. ' + 'Luminosidade normal: 49 rostos → 15 variados. ' * 12
         payload = json.loads(m.guided_payload(msg))
         self.assertLessEqual(len(payload['resumo']), 255)
         self.assertTrue(payload['resumo'].endswith('…'))

@@ -942,11 +942,11 @@ class EngineTest(unittest.TestCase):
             self.detector.faces = [face]
             self.recognizer.embeddings = {float(face.landmarks[0][0]): emb}
             self.engine.process(dark_face, self.now)
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
         self.assertGreaterEqual(len(ana.night_prototypes), 1)
         self.assertEqual(len(ana.prototypes), len(normal))
         notes = [t for track in self.engine.tracker.tracks for t in track.passage.learn]
-        self.assertIn('aprendeu (pouca luz pelo rosto; ambiente: Luz normal)', notes)
+        self.assertIn('aprendeu (baixa luminosidade pelo rosto; ambiente: Luminosidade normal)', notes)
 
     def test_recognized_good_faces_build_the_persons_face_reference(self):
         ana = self.gallery.by_name('Ana')
@@ -971,7 +971,7 @@ class EngineTest(unittest.TestCase):
         light = passage['luz_rosto']
         self.assertEqual(light['brilho'], round(FRAME.mean()))
         self.assertEqual((light['lados'], light['contraste']), (0.0, 0.0))  # imagem lisa
-        self.assertEqual((light['qualidade'], light['luz']), (0.5, 'Luz normal'))
+        self.assertEqual((light['qualidade'], light['luz']), (0.5, 'Luminosidade normal'))
 
     def test_guided_capture_adds_samples_to_the_chosen_id(self):
         weak, seen_here = self.guided_setup()
@@ -983,7 +983,7 @@ class EngineTest(unittest.TestCase):
             if msg:
                 messages.append(msg)
         self.assertFalse(self.hub.guided.active)
-        self.assertRegex(messages[-1], r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
+        self.assertRegex(messages[-1], r'Cleo: \d+ rostos bons em \d+ s\. Luminosidade normal: \d+ amostras? aceitas?')
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIsNone(self.hub.enrollment.candidate)  # não virou oferta de pessoa nova
         self.now += 6
@@ -1003,7 +1003,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
         self.assertEqual(len(weak.prototypes), len(day))  # as de luz normal ficam como estavam
         self.assertTrue(all(any(p is d for d in day) for p in weak.prototypes))
-        self.assertIn('Pouca luz: ', self.hub.guided.status)
+        self.assertIn('Baixa luminosidade: ', self.hub.guided.status)
 
     def test_learning_in_the_dark_never_replaces_normal_light_samples(self):
         ana = self.gallery.by_name('Ana')
@@ -1036,9 +1036,9 @@ class EngineTest(unittest.TestCase):
         run(FRAME, 9)
         self.assertEqual(self.engine.light, 'Infravermelho')
         run(FRAME, 2)
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
         run(dim, 11)
-        self.assertEqual(self.engine.light, 'Pouca luz')
+        self.assertEqual(self.engine.light, 'Baixa luminosidade')
 
     def test_minute_log_shows_the_bright_part_and_the_faces_brightness(self):
         half_dark = np.zeros_like(FRAME)
@@ -1070,18 +1070,18 @@ class EngineTest(unittest.TestCase):
                 self.now += 0.25
                 self.engine.process(frame(brightness), self.now)
         run(110, 2)
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
         for b in (99, 102, 98, 101, 97, 103) * 3:  # manhã oscilando em volta de 100, 15 s de cada lado
             run(b, 15)
-            self.assertEqual(self.engine.light, 'Luz normal')
+            self.assertEqual(self.engine.light, 'Luminosidade normal')
             self.assertFalse(self.engine.night)  # amostras continuam no conjunto de luz normal
         run(90, 11)  # escureceu de verdade
-        self.assertEqual(self.engine.light, 'Pouca luz')
+        self.assertEqual(self.engine.light, 'Baixa luminosidade')
         for b in (99, 102, 98, 104):
             run(b, 15)
-            self.assertEqual(self.engine.light, 'Pouca luz')
+            self.assertEqual(self.engine.light, 'Baixa luminosidade')
         run(108, 11)
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
 
     def test_with_a_day_reference_the_light_follows_the_bright_part(self):
         self.detector.faces = []
@@ -1095,15 +1095,15 @@ class EngineTest(unittest.TestCase):
                 self.now += 0.25
                 self.engine.process(frame(value), self.now)
         run(100, 11)  # 67% da referência: com a média fixa (abaixo de 105) isso oscilava
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
         run(135, 11)  # fim de tarde, ~90% da referência
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
         run(85, 11)  # 57%: escureceu de verdade
-        self.assertEqual(self.engine.light, 'Pouca luz')
+        self.assertEqual(self.engine.light, 'Baixa luminosidade')
         run(100, 11)  # 67%: no meio da faixa, fica como estava
-        self.assertEqual(self.engine.light, 'Pouca luz')
+        self.assertEqual(self.engine.light, 'Baixa luminosidade')
         run(110, 11)  # 73%
-        self.assertEqual(self.engine.light, 'Luz normal')
+        self.assertEqual(self.engine.light, 'Luminosidade normal')
 
     def test_the_minute_log_feeds_the_day_reference_without_infrared(self):
         self.detector.faces = []
@@ -1163,7 +1163,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertTrue(self.hub.guided.active)
-        self.assertRegex(self.hub.stop_guided(), r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
+        self.assertRegex(self.hub.stop_guided(), r'Cleo: \d+ rostos bons em \d+ s\. Luminosidade normal: \d+ amostras? aceitas?')
         self.assertFalse(self.hub.guided.active)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertIn('Nenhum', self.hub.stop_guided())
@@ -1213,7 +1213,8 @@ class EngineTest(unittest.TestCase):
 
     def test_guided_message_tells_how_many_old_ones_gave_their_place(self):
         weak, _seen_here = self.guided_setup()
-        old = [with_similarity(weak.prototypes[0], 0.8) for _ in range(4)]
+        # 0,7: com 0,8, um rosto às vezes ficava quase igual à média dos quatro e não entrava, como deve ser
+        old = [with_similarity(weak.prototypes[0], 0.7) for _ in range(4)]
         weak.prototypes = [weak.prototypes[0], *old]
         self.hub.guided.start(weak, self.now)
         for e in old:
@@ -1247,7 +1248,7 @@ class EngineTest(unittest.TestCase):
                            (0.4, 'recusadas: 3 com nota abaixo de 0,10; 1 rosto restante, pouco para guardar.')):
             with self.subTest(last=last):
                 person, message = self.guided_with([0.0, 0.01, 0.02, last], ENOUGH_SAMPLES)
-                self.assertIn('Luz normal: nada guardado; ' + tail, message)
+                self.assertIn('Luminosidade normal: nada guardado; ' + tail, message)
                 self.assertEqual(len(person.prototypes), ENOUGH_SAMPLES)
 
     def test_guided_capture_stores_each_face_in_the_set_of_its_own_light(self):
@@ -1258,8 +1259,8 @@ class EngineTest(unittest.TestCase):
         for i in range(12):  # metade na parte clara, metade no corredor escuro
             guided.offer(self.guided_track(1), sample_of(cleo, 0.04), True, 1, None, 'na Sala', i % 2 == 1, self.now)
         message = guided.stop()
-        self.assertIn('Luz normal: 6 amostras aceitas (6 sem ângulo)', message)
-        self.assertIn('Pouca luz: 6 amostras aceitas', message)
+        self.assertIn('Luminosidade normal: 6 amostras aceitas (6 sem ângulo)', message)
+        self.assertIn('Baixa luminosidade: 6 amostras aceitas', message)
         self.assertGreater(len(weak.prototypes), 1)
         self.assertGreaterEqual(len(weak.night_prototypes), 1)
 
@@ -1358,7 +1359,7 @@ class EngineTest(unittest.TestCase):
             self.step(FakeFace(100, 100), sample_of(seen_here, 0.02))
             self.hub.tick(self.now)
         self.assertFalse(self.hub.guided.active)
-        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luminosidade normal: \d+ amostras? aceitas?')
         self.hub.guided.set_duration(999)
         self.assertEqual(self.hub.guided.duration, 360)
 
@@ -1669,7 +1670,7 @@ class TwoRoomsTest(unittest.TestCase):
         self.assertEqual(self.hub.guided.capture.samples, [])
         for _ in range(130):
             frame(self.sala, sample_of(seen_here, 0.02))
-        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luz normal: \d+ amostras? aceitas?')
+        self.assertRegex(self.hub.guided.status, r'Cleo: \d+ rostos bons em \d+ s\. Luminosidade normal: \d+ amostras? aceitas?')
         self.assertTrue(all(float(normalize(p) @ normalize(stranger)) < 0.5 for p in cleo.prototypes))
 
     def test_guided_capture_refuses_an_unknown_camera(self):

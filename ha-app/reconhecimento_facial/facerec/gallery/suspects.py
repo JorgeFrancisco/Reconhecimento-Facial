@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 OTHER_PERSON = 'parece outra pessoa'
 MISFIT = 'não combina com o cadastro'
 ENTRY = 'entrou sem combinar com o cadastro'
-NORMAL, DARK = 'luz normal', 'pouca luz'
+NORMAL, DARK = 'luminosidade normal', 'baixa luminosidade'
 
 CLOSER = 0.10  # mediana com a outra pessoa - mediana com o próprio cadastro
 ALIKE = 0.40  # semelhança a partir da qual duas amostras contam como parecidas
@@ -69,7 +69,7 @@ class Suspicion:
     identity_id: str
     person: str
     sample: str
-    drawer: str  # 'luz normal' ou 'pouca luz'
+    drawer: str  # NORMAL ou DARK
     position: int  # posição na gaveta, a partir de 1
     kind: str
     resembles_id: str | None

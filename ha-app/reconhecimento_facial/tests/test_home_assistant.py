@@ -291,7 +291,7 @@ class CommandsTest(base.AppTest):
     def test_status_is_published_only_when_it_changes(self):
         cli = self.pub.cli
         for method, values in ((self.pub.photo_left, ('43 s', '42 s')), (self.pub.guided_left, ('43 s', '42 s')),
-                               (self.app.rooms[0].entities.light, ('Luz normal', 'Pouca luz')),
+                               (self.app.rooms[0].entities.light, ('Luminosidade normal', 'Baixa luminosidade')),
                                (self.app.rooms[0].entities.countdown, ('00:10', '00:09'))):
             cli.publish.reset_mock()
             for value in (values[0], values[0], values[1]):

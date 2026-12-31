@@ -132,7 +132,7 @@ class AnalysisFailureTest(base.AppTest):
         self.assertEqual(self.published('estado'), [ERROR, 'Ana'])
         self.assertIsNone(self.last('atributos').get('erro'))
         self.assertNotEqual((self.last('contagem'), self.last('luz')), (ERROR, ERROR))
-        self.assertEqual(self.last('luz'), 'Luz normal')
+        self.assertEqual(self.last('luz'), 'Luminosidade normal')
 
     def test_time_without_analysis_does_not_count_as_absence(self):
         failing = self.break_analysis(self.sala)
@@ -187,7 +187,7 @@ class AnalysisFailureTest(base.AppTest):
         self.sala.video.read = lambda: (None, 0)
         self.play(6)
         self.assertEqual(self.last('estado'), 'Sem câmera')
-        self.assertEqual((self.last('contagem'), self.last('luz')), ('—', 'Luz normal'))  # o motivo agora é a câmera
+        self.assertEqual((self.last('contagem'), self.last('luz')), ('—', 'Luminosidade normal'))  # o motivo agora é a câmera
         self.assertIsNone(self.last('atributos').get('erro'))
 
     def test_failures_far_apart_are_not_a_lasting_one(self):

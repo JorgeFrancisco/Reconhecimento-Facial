@@ -267,7 +267,7 @@ class PanelTest(base.AppTest):
         self.room.engine.pause()
         self.turns(1)
         self.room.engine.tracker.tracks = []
-        self.assertEqual(self.mark()['state'], WAITING)
+        self.assertTrue(self.mark()['checking'])
         self.turns(3)
         engine = self.room.engine
         self.assertEqual((engine.exclusion.state, engine.tracker.tracks), (ON, []))
@@ -310,9 +310,9 @@ class PanelTest(base.AppTest):
         self.turns(1)
         exclusion.state = LOST
         shown = self.panel.image('sala')
-        self.assertEqual((shown['state'], len(shown['cells'])), (LOST, len(cells)))  # a página mostra a região inválida
+        self.assertEqual((shown['invalid'], len(shown['cells'])), (True, len(cells)))  # a página mostra a região inválida
         same = [list(c) for c in shown['cells']]  # como chegam da página, em JSON
-        self.assertEqual(self.mark(same)['state'], WAITING)
+        self.assertTrue(self.mark(same)['checking'])
         self.assertIn('revalidada', self.logged[-1])
         exclusion.restart()
         self.turns(2)
@@ -336,7 +336,7 @@ class PanelTest(base.AppTest):
         self.room.engine.exclusion = Exclusion()
         panel = Panel(self.app.rooms, self.app.pub, self.app.people_in)
         self.assertEqual((len(self.room.engine.exclusion.cells), self.room.engine.exclusion.state), (4, WAITING))
-        self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'state': NONE})
+        self.assertEqual(panel.save({'room': 'sala', 'cells': []}), {'cells': [], 'text': 'Região apagada.', 'invalid': False, 'checking': False})
         self.assertEqual(storage.load_regions(), {})
 
     def test_a_damaged_file_does_not_stop_the_app(self):
@@ -418,7 +418,8 @@ class PanelTest(base.AppTest):
         self.turns(4)
         status = json.loads(json.dumps(self.panel.status()))  # como chega à página
         sala, quarto = status['rooms']
-        self.assertEqual((sala['name'], sala['camera'], sala['region'], sala['region_warning']), ('Sala', 'Conectada', NONE, False))
+        self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
+        self.assertEqual(sala['details'], ['Câmera conectada', 'Luminosidade normal'])
         self.assertEqual(sala['who'], self.room.entities.shown[0])
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
@@ -428,7 +429,7 @@ class PanelTest(base.AppTest):
         self.room.entities.region_invalid(True)
         self.app.rooms[1].camera.motion_entity = 'binary_sensor.x'  # só a câmera com sensor ganha o botão dele
         status = self.panel.status()
-        self.assertTrue(status['rooms'][0]['region_warning'])
+        self.assertEqual(status['alerts'], [{'room': 'sala', 'text': 'Sala: a região de exclusão não é válida.'}])
         self.assertEqual([s['command'] for s in status['rooms'][1]['switches']], [s.command for s in SWITCHES])
 
     def test_the_page_lists_visitors_in_gray_and_nobody_when_off(self):
@@ -453,15 +454,15 @@ class PanelTest(base.AppTest):
             return code, json.loads(answer)
 
         code, answer = press(room='sala', command='angulo', on=True)
-        self.assertEqual((code, answer['saved'], entities.angle_on, self.app.rooms[1].entities.angle_on), (200, True, True, False))
+        self.assertEqual((code, answer['warning'], entities.angle_on, self.app.rooms[1].entities.angle_on), (200, '', True, False))
         self.client.publish.assert_any_call(f'{entities.base}/angulo/estado', 'ON', retain=True)
         self.assertEqual(storage.load_switches()[1]['angle_on'], {'sala'})
-        self.assertFalse(press(room=None, on=False)[1]['all_on'])
+        self.assertFalse(press(room=None, on=False)[1]['general']['on'])
         self.client.publish.assert_any_call(f'{self.app.pub.base}/geral/estado', 'OFF', retain=True)
         self.assertFalse(storage.load_switches()[0])
         with mock.patch.object(storage.os, 'replace', side_effect=OSError(28, 'cheio')):
             code, answer = press(room='sala', command='foto', on=False)
-        self.assertEqual((code, answer['saved'], entities.photo_on), (200, False, False))  # vale até reiniciar, e a página avisa
+        self.assertEqual((code, answer['warning'], entities.photo_on), (200, panel_module.NOT_SAVED, False))  # vale até reiniciar, e a página avisa
         for wrong in ({'room': 'sala', 'command': 'movimento', 'on': True}, {'room': 'sala', 'command': 'x', 'on': True},
                       {'room': 'nada', 'command': 'foto', 'on': True}, {'room': 'sala', 'command': 'foto', 'on': 'ON'}, []):
             with self.subTest(wrong=wrong):
@@ -515,4 +516,4 @@ class PanelTest(base.AppTest):
     def test_the_grid_of_the_page_is_the_one_of_the_rules(self):
         self.assertIn(f'colunas = {rules.COLUMNS}, linhas = {rules.ROWS}', panel_module.PAGE.read_text(encoding='utf-8'))
         for state in (NONE, ON, TURNED, WAITING, LOST):
-            self.assertIn(f"'{state}'", panel_module.PAGE.read_text(encoding='utf-8'))
+            self.assertEqual(len(panel_module.REGION_TEXTS[state]), 2)  # toda situação tem os textos prontos

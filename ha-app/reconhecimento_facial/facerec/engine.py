@@ -995,7 +995,7 @@ class Engine:
             return f'semelhança_baixa ({sim:.2f}, mínimo {self.settings.learn_threshold:.2f})'
         bright = float(np.mean(track.good_brights)) if track.good_brights else None
         night, how = self.room_light.sample_night(identity, bright)
-        self._learn_note = f"{'pouca luz' if night else 'luz normal'} pelo {how}; ambiente: {self.room_light.seen}"
+        self._learn_note = f"{'baixa luminosidade' if night else 'luminosidade normal'} pelo {how}; ambiente: {self.room_light.seen}"
         repeated = f'quase_igual ({sim:.2f}, já tem amostra assim)'
         if self.gallery.alike(identity, mean, night) is None:
             return repeated  # sem medir o ângulo à toa

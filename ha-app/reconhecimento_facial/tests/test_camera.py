@@ -167,7 +167,7 @@ class ReadTest(unittest.TestCase):
         self.assertTrue(c.green(CompactImage(bytes(1920 * 1080 * 3 // 2), 1920, 1080)))
 
     def test_first_frames_of_a_connection_are_dropped(self):
-        # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Pouca luz"
+        # antes da primeira imagem completa o decodificador entrega imagens verdes: davam "Baixa luminosidade"
         cam = camera_without_thread()
         lisa, cena = bytes(24 * [9]), bytes(range(0, 240, 10))  # 2x4 pixels: lisa e com variação
         verde = bytes([0, 135, 0] * 8)  # imagem vazia do decodificador (Y, U e V zerados)

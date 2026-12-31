@@ -115,7 +115,7 @@ def face_light(frame: np.ndarray, face) -> tuple[float, float, float]:
     return mean, abs(left - right) / max(mean, 1.0), float(gray.std()) / max(mean, 1.0)
 
 
-NORMAL, LOW, INFRARED = 'Luz normal', 'Pouca luz', 'Infravermelho'
+NORMAL, LOW, INFRARED = 'Luminosidade normal', 'Baixa luminosidade', 'Infravermelho'
 
 
 def _hysteresis(value: float, enter: float, leave: float, previous: str | None) -> str:

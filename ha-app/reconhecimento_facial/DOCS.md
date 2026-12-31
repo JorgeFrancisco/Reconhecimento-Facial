@@ -27,7 +27,7 @@ ser reconhecida como a pessoa, e o sensor **Quem está** mostra o nome dela norm
 
 O sensor **Pessoa confirmada na Sala** é mais rigoroso: exige rosto de frente em vários quadros seguidos,
 semelhança de 0,60 ou mais e prova de vida, que recusou fotos e um vídeo no celular nos testes. Papel, tela
-maior e pouca luz não foram testados. O sensor **Confiança da pessoa confirmada na Sala** traz a menor
+maior e baixa luminosidade não foram testados. O sensor **Confiança da pessoa confirmada na Sala** traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
 O interruptor **Confirmar pessoas da Sala** desliga isso só naquele ambiente, na hora.
 
@@ -361,7 +361,7 @@ máscara ou mão cobrindo e sem óculos escuros. Foto ou tela diante da câmera 
 (prova de vida; não vale no infravermelho), nem abre oferta de cadastro, e o rosto não pode
 encher a imagem. Também precisa estar parecido o bastante com o
 cadastro (opção **Limiar para aprender**, 0,6) e não ser quase igual a uma amostra que já
-existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras de luz normal e de pouca luz**). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
+existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras de luminosidade normal e de baixa luminosidade**). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
 com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
 `quase_igual`, `foto_ou_tela`, `perto_demais`), e cada passagem diz o que houve em cada tentativa.
 
@@ -403,9 +403,9 @@ Ao atualizar, as opções e a galeria são convertidas automaticamente, mantendo
 
 As novidades de cada versão aparecem no aviso de atualização do HA (arquivo `CHANGELOG.md`).
 
-## Amostras de luz normal e de pouca luz
+## Amostras de luminosidade normal e de baixa luminosidade
 
-Cada pessoa tem duas gavetas de amostras: **luz normal** e **pouca luz**
+Cada pessoa tem duas gavetas de amostras: **luminosidade normal** e **baixa luminosidade**
 (imagem escura, ou câmera no infravermelho, quando a imagem fica sem cor). Para o
 reconhecimento, a mesma pessoa no escuro é quase outra pessoa, então o App guarda cada amostra
 na gaveta da luz em que ela foi vista e compara o rosto com as duas.
@@ -421,10 +421,10 @@ antigo (sem ângulo ou sem nota) e a nova tem nota de 0,10 ou mais, ou se as dua
 melhor. Nos outros casos, a nova é recusada. Assim as antigas saem aos poucos, sem deixar de reconhecer a pessoa.
 
 Quem não é reconhecido no escuro (ou só no escuro) melhora com o **cadastro guiado** feito com
-pouca luz: as amostras vão para a gaveta de pouca luz e não apagam as de luz normal.
+baixa luminosidade: as amostras vão para a gaveta de baixa luminosidade e não apagam as de luminosidade normal.
 
-O sensor **Luz na Sala** (um por ambiente) mostra a luz que a câmera vê: **Luz normal**, **Pouca
-luz** (imagem colorida, mas escura) ou **Infravermelho** (imagem sem cor). Ele só muda depois de
+O sensor **Luz na Sala** (um por ambiente) mostra a luz que a câmera vê: **Luminosidade normal**, **Baixa
+luminosidade** (imagem colorida, mas escura) ou **Infravermelho** (imagem sem cor). Ele só muda depois de
 10 s com a mesma luz, então tentativas rápidas da câmera de sair do infravermelho não aparecem; o
 histórico do HA guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
 
