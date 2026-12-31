@@ -214,10 +214,20 @@ class Enrollment:
         c.presence.forget(NEW_PERSON)
         self.close(READY)
 
-    def was_known(self, name: str) -> None:
-        """O usuário disse que a pessoa nova é alguém já cadastrado."""
-        if self.candidate is not None:
-            self._cancel(self.candidate, name)
+    def keep_visitor(self, c: Candidate) -> tuple[str, str]:
+        """Guarda já a pessoa nova como visitante, a pedido do usuário; a oferta continua. Devolve (ID, motivo da recusa)."""
+        if c.identity is None:
+            good = c.good_samples(self.min_quality)
+            if len(good) < MIN_SAMPLES_ENROLL:
+                return '', f'Ainda não há amostras suficientes: {len(good)} de {MIN_SAMPLES_ENROLL}. Aguarde alguns segundos com a pessoa diante da câmera'
+            if c.photo is None:
+                return '', 'Ainda não há foto do rosto. Aguarde alguns segundos com a pessoa diante da câmera'
+            identity = self.gallery.enroll(good, night=c.night)
+            log(f'Pessoa nova guardada como visitante para informar quem é: {identity.id} ({len(good)} amostras, {self._store_photo(identity)})')
+            c.identity, c.samples, c.qualities, c.night_samples = identity, [], [], 0  # já estão no visitante: não entram de novo
+            c.presence.forget(NEW_PERSON)
+            self.photos_version += 1
+        return c.identity.id, ''
 
     def _store_photo(self, identity: Identity) -> str:
         """Guarda a melhor foto da pessoa nova no cadastro e diz o que houve (log e status)."""
@@ -424,9 +434,9 @@ class Enrollment:
         hint = ''
         if similar:
             name = self.gallery.display_name(similar[0])
-            hint = f'. Parece {name} ({similar[1]:.2f}): se for, digite "{name}" para completar o cadastro'
+            hint = f'. Parece {name} ({similar[1]:.2f}): se for, informe "{name}" para completar o cadastro'
             if not photo_ok:  # com foto ruim é fácil confundir: o aviso vem antes de tudo
-                self.status = f'ATENÇÃO, parece {name} ({similar[1]:.2f})! Pessoa nova vista às {seen}: '                               f'{n} amostras, {good} com qualidade{detail}. Se for, digite "{name}"'
+                self.status = f'ATENÇÃO, parece {name} ({similar[1]:.2f})! Pessoa nova vista às {seen}: '                               f'{n} amostras, {good} com qualidade{detail}. Se for, informe "{name}"'
                 return
         self.status = f'Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}{hint}'
 

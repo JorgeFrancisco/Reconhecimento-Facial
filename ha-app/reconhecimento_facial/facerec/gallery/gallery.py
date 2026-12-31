@@ -423,7 +423,7 @@ class Gallery:
     def name_visitor(self, identity: Identity, name: str, embs: list[np.ndarray], night: bool = False) -> Identity:
         """Dá nome a um visitante; se o nome já existe, junta o visitante a essa pessoa."""
         self.blocked = []
-        new: list[np.ndarray] = [came_by(e, ENROLLED) for e in self.select_prototypes(embs)] if embs else []
+        new = self._to_enroll(embs)
         existing = self.by_name(name, exclude=identity)
         if existing is None:
             identity.name = name
@@ -444,6 +444,22 @@ class Gallery:
         self._dirty = True
         self.save(force=True)
         return target
+
+    def _to_enroll(self, embs: list[np.ndarray]) -> list[np.ndarray]:
+        return [came_by(e, ENROLLED) for e in self.select_prototypes(embs)] if embs else []
+
+    def try_join(self, visitor: Identity, trial: Identity, embs: list[np.ndarray], night: bool) -> tuple[list[np.ndarray], list[Strong]]:
+        """Ensaio de `name_visitor` em `trial`, uma cópia do cadastro da pessoa: nada é gravado, e a galeria não muda.
+
+        Devolve as amostras que chegariam ao cadastro e o motivo de cada uma que ficaria suspensa.
+        """
+        groups, renewed = [(visitor.prototypes, False), (visitor.night_prototypes, True), (self._to_enroll(embs), night)], self.renewed
+        held = {id(e): verdict for e, verdict in self._foreign(trial, [e for samples, _ in groups for e in samples])}
+        arriving = [[e for e in samples if id(e) not in held] for samples, _ in groups]
+        for samples, (_, dark) in zip(arriving, groups, strict=True):
+            self._renew(trial, samples, dark)
+        self.renewed = renewed
+        return [e for samples in arriving for e in samples], list(held.values())
 
     def enroll(self, embs: list[np.ndarray], name: str | None = None, night: bool = False) -> Identity:
         """Cadastra uma pessoa nova; se o nome já existe, as amostras vão para essa pessoa."""
@@ -544,16 +560,20 @@ class Gallery:
         """A amostra é, com evidências fortes, de outra pessoa cadastrada (não é aprendida)."""
         return not self._screen(identity, [emb])[0].refusal
 
+    def _foreign(self, identity: Identity, embs: list[np.ndarray]) -> list[tuple[np.ndarray, Strong]]:
+        """Das amostras que chegam, as de outra pessoa, com o motivo. As que o usuário já restaurou não contam."""
+        released = self.quarantine.released.get(identity.id, [])
+        return [(e, verdict) for e, verdict in zip(embs, self._screen(identity, embs), strict=True)
+                if not verdict.refusal and fingerprint(e) not in released]
+
     def _admit(self, identity: Identity, groups: list[tuple[list[np.ndarray], bool]]) -> list[np.ndarray]:
         """Põe no cadastro as amostras que chegam (amostras, pouca luz?). As de outra pessoa ficam suspensas,
         sem entrar: num cadastro cheio, elas tirariam o lugar das boas. Devolve as que entraram."""
         arriving = [(e, night) for embs, night in groups for e in embs]
-        verdicts = self._screen(identity, [e for e, _ in arriving])
-        released = self.quarantine.released.get(identity.id, [])
-        batch, now, held = self.quarantine.next_batch(), time.time(), []
-        for (emb, night), verdict in zip(arriving, verdicts, strict=True):
-            if not verdict.refusal and fingerprint(emb) not in released:
-                held.append((emb, self._record(identity, emb, night, FROM_ENTRY, 0, batch, now, verdict)))
+        light = {id(e): night for e, night in arriving}
+        batch, now = self.quarantine.next_batch(), time.time()
+        held = [(emb, self._record(identity, emb, light[id(emb)], FROM_ENTRY, 0, batch, now, verdict))
+                for emb, verdict in self._foreign(identity, [e for e, _ in arriving])]
         if held and not self._hold([record for _, record in held]):
             held = []  # sem gravar em disco, suspender poderia perder a amostra: entra, e o aviso continua
         self.blocked = [record for _, record in held]

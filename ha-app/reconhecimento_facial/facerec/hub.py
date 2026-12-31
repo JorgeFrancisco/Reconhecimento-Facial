@@ -16,6 +16,7 @@ from .engine import Engine
 from .enrollment import Enrollment
 from .gallery import Gallery, Identity
 from .guided import Guided
+from .joining import JoinPreview, preview
 from .log import log
 from .photo_swap import PhotoSwap
 from .second_opinion import SecondOpinion
@@ -262,34 +263,37 @@ class Hub:
             return self._join(visitor, person, name)
         return self._remove(visitor, name, f'Visitante {visitor.id} era {name}: apagado, sem passar amostras nem foto')
 
-    def new_was_person(self, person_id: str, keep: bool) -> str:
-        """O mesmo, para a pessoa nova da oferta de cadastro, que pode ainda não estar guardada como visitante."""
+    def identify_new(self) -> tuple[str, str]:
+        """A pessoa nova da oferta fica guardada como visitante, para informar quem é. Devolve (ID, motivo da recusa)."""
         candidate = self.enrollment.candidate
         if candidate is None:
-            return 'Nenhuma pessoa nova para cadastrar'
-        if candidate.identity is not None:
-            return self.was_person(candidate.identity.id, person_id, keep)
-        person = self.gallery.get(person_id) if person_id else None
-        if person is None or not self.gallery.has_name(person):
-            return 'Escolha a pessoa certa na lista'
-        name = self.gallery.display_name(person)
-        if keep:
-            self.enroll(name)  # confere a qualidade e a foto, como em qualquer cadastro
-            return self.enrollment.status
-        self.enrollment.was_known(name)
-        return f'A pessoa nova era {name}: oferta encerrada, sem passar amostras nem foto'
+            return '', 'Nenhuma pessoa nova para identificar'
+        return self.enrollment.keep_visitor(candidate)
+
+    def waiting_samples(self, visitor: Identity) -> tuple[list, bool]:
+        """Amostras que a oferta de cadastro juntou do visitante e ainda não guardou, e se foram com pouca luz."""
+        candidate = self.enrollment.candidate
+        if candidate is None or candidate.identity is not visitor:
+            return [], False
+        return candidate.good_samples(self.enrollment.min_quality), candidate.night
+
+    def preview_join(self, visitor: Identity, person: Identity) -> JoinPreview:
+        """O que mudaria no cadastro da pessoa se o visitante fosse juntado a ela agora."""
+        return preview(self.gallery, visitor, person, *self.waiting_samples(visitor))
 
     def _join(self, visitor: Identity, person: Identity, name: str) -> str:
         """Passa as amostras do visitante (e a foto, se for melhor) para a pessoa. As que parecem de outra ficam suspensas."""
-        candidate, label = self.enrollment.candidate, self.gallery.display_name(visitor)
-        mine = candidate if candidate is not None and candidate.identity is visitor else None
-        samples = mine.good_samples(self.enrollment.min_quality) if mine else []
+        label, before = self.gallery.display_name(visitor), person.all_prototypes
+        samples, night = self.waiting_samples(visitor)
         self._release(visitor)
-        self.gallery.name_visitor(visitor, name, samples, mine.night if mine else False)
+        self.gallery.name_visitor(visitor, name, samples, night)
         entered = {id(e) for e in self.gallery.entries[-1][2]}
-        kept, held = sum(id(e) in entered for e in person.all_prototypes), len(self.gallery.blocked)
+        stayed = {id(e) for e in person.all_prototypes}
+        kept, held, left = sum(id(e) in entered for e in person.all_prototypes), len(self.gallery.blocked), sum(id(e) not in stayed for e in before)
         self._forget(visitor.id, label, False, name)
         message = f'Visitante {visitor.id} era {name}: amostras passadas para o cadastro: {kept}'
+        if left:
+            message += f'. Substituídas: {left}'
         if held:
             message += f'. Suspensas, por parecerem de outra pessoa: {held}'
         log(message)

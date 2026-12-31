@@ -18,7 +18,7 @@ from facerec.render import row_color
 from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
-from . import mode
+from . import mode, who
 
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
@@ -26,9 +26,7 @@ if TYPE_CHECKING:
 SAMPLE_COLUMNS = {'data': 'Data', 'ambiente': 'Ambiente', 'entrada': 'Origem', 'luz': 'Luminosidade', 'rosto_px': 'Rosto (px)',
                   'lateral': 'Lateral (°)', 'vertical': 'Vertical (°)', 'brilho': 'Brilho', 'qualidade': 'Qualidade'}
 NEW = 'nova'  # no lugar do ID: a foto da pessoa nova
-KNOWN_TEXT = ('Se for alguém da galeria, escolha a pessoa. Aproveite as amostras somente se tiver certeza de quem é e o rosto estiver visível na foto. '
-              'As que parecerem de outra pessoa ficam suspensas.')
-KNOWN_BUTTONS = [{'label': 'É esta pessoa: aproveitar amostras', 'keep': True}, {'label': 'É esta pessoa: descartar amostras', 'keep': False}]
+IDENTIFY = 'Informar quem é'
 GONE = 'Este cadastro não existe mais'
 
 
@@ -61,8 +59,8 @@ class PeoplePage:
             'restore': lambda r: self.hub.restore_suspended(self._text(r, 'choice')),
             'different': lambda r: self.hub.set_different(self._text(r, 'choice'), True),
             'undo_different': lambda r: self.hub.set_different(self._text(r, 'choice'), False),
-            'enroll': self._enroll,
-            'new_was_person': self._new_was_person,
+            'identify': self._identify,
+            'name_visitor': self._name_visitor,
             'room': self._choose_room,
             'guided_start': self._guided_start,
             'guided_stop': lambda r: self._told('guided', self.hub.stop_guided()),
@@ -79,9 +77,10 @@ class PeoplePage:
         action = self.actions.get(str(request.get('action'))) if isinstance(request, dict) else None
         if action is None:
             raise Refused('Pedido inválido')
+        request.pop('open', None)
         message = action(request)
         ident = request.get('id')
-        return {'message': message, 'gone': isinstance(ident, str) and self.gallery.get(ident) is None}
+        return {'message': message, 'gone': isinstance(ident, str) and self.gallery.get(ident) is None, 'open': request.get('open', '')}
 
     @staticmethod
     def _text(request: dict, key: str) -> str:
@@ -104,21 +103,38 @@ class PeoplePage:
     def _same_offer(self, request: dict) -> None:
         candidate, key = self._offer
         if candidate is None or candidate is not self.hub.enrollment.candidate or key != request.get('offer'):
-            raise Refused('A pessoa nova mudou. Confira a foto antes de cadastrar')  # o nome iria para outra pessoa
+            raise Refused('A pessoa nova mudou. Confira a foto e tente novamente')  # o nome iria para outra pessoa
 
-    def _new_was_person(self, request: dict) -> str:
+    def _identify(self, request: dict) -> str:
+        """Pessoa nova da oferta: guarda como visitante e abre a ficha dela."""
         self._same_offer(request)
+        ident, refusal = self.hub.identify_new()
+        if refusal:
+            raise Refused(refusal)
+        request['open'] = ident
+        return ''
+
+    def _name_visitor(self, request: dict) -> str:
+        """O visitante é uma pessoa que ainda não está na galeria."""
+        identity, name = self._identity(self._text(request, 'id')), clean_name(self._text(request, 'name'))
+        if self.gallery.has_name(identity):
+            raise Refused('Este cadastro já tem nome')
+        taken = next((n for n in map(self.gallery.display_name, self.gallery.identities) if n.casefold() == name.casefold()), None)
+        if taken:
+            raise Refused(f'{taken} já está na galeria. Escolha essa pessoa na lista para ver o que muda no cadastro')
         candidate = self.hub.enrollment.candidate
-        keep, person = request.get('keep') is True, self._text(request, 'person')
-        if candidate is not None and candidate.identity is not None:  # já guardado como visitante: sai da galeria
-            return self.app.delete_person(lambda ident, who: self.hub.was_person(ident, who, keep), person, candidate.identity.id)
-        return self.hub.new_was_person(person, keep)
-
-    def _enroll(self, request: dict) -> str:
-        self._same_offer(request)
-        self.tasks.enroll_name = clean_name(self._text(request, 'name'))
+        if candidate is None or candidate.identity is not identity:
+            return self.hub.rename(identity.id, name)
+        self.tasks.enroll_name = name  # a oferta é dele: as amostras juntadas agora também entram
         self.app.enroll()
         return self.hub.enrollment.status
+
+    def join_preview(self, ident: str, person: str) -> dict:
+        """O que muda no cadastro da pessoa se o visitante for juntado a ela."""
+        visitor, chosen = self._identity(ident), self._identity(person)
+        if self.gallery.has_name(visitor) or not self.gallery.has_name(chosen):
+            raise Refused('Escolha a pessoa certa na lista')
+        return who.consequences(self.hub.preview_join(visitor, chosen), self.gallery.display_name(chosen))
 
     def _room(self, request: dict) -> str:
         slug = self._text(request, 'room')
@@ -185,12 +201,7 @@ class PeoplePage:
         if candidate is not self._offer[0]:
             self._offer = candidate, secrets.token_hex(8)
         jpeg = candidate.photo
-        return {'key': self._offer[1], 'name': self.tasks.enroll_name, 'photo': str(hash(jpeg)) if jpeg else '', 'known': self._known()}
-
-    def _known(self) -> dict | None:
-        """As opções de "já é cadastrada"; None se não houver ninguém com nome."""
-        named = [{'id': i.id, 'name': f'{self.gallery.display_name(i)} ({i.id})'} for i in self.gallery.identities if self.gallery.has_name(i)]
-        return {'title': 'Já é cadastrada', 'text': KNOWN_TEXT, 'people': named, 'buttons': KNOWN_BUTTONS} if named else None
+        return {'key': self._offer[1], 'photo': str(hash(jpeg)) if jpeg else '', 'button': IDENTIFY, 'open': candidate.identity.id if candidate.identity else ''}
 
     def waiting(self) -> dict | None:
         """Cartão da aba Agora: quem espera um nome. Fica até alguém resolver, mesmo depois que a oferta de cadastro encerra."""
@@ -199,7 +210,8 @@ class PeoplePage:
         others = sorted((i for i in self.gallery.identities if not self.gallery.has_name(i) and i is not shown),
                         key=lambda i: -(i.last_seen or i.created_at or 0))
         if offer:
-            card = {'title': 'Pessoa nova para cadastrar', 'text': self.hub.enrollment.status, 'photo_id': NEW, 'photo': offer['photo'], 'open': ''}
+            card = {'title': 'Pessoa nova para cadastrar', 'text': self.hub.enrollment.status, 'photo_id': NEW, 'photo': offer['photo'],
+                    'open': offer['open'], 'offer': offer['key']}
         elif others:
             first = others.pop(0)
             card = {'title': 'Visitante sem nome', 'text': f'Último reconhecimento: {self._last(first)}', 'photo_id': first.id,
@@ -207,7 +219,7 @@ class PeoplePage:
         else:
             return None
         more = f'Mais {_amount(len(others), "visitante", "visitantes")} sem nome na aba Pessoas' if others else ''
-        return {**card, 'more': more, 'button': 'Informar quem é'}
+        return {**card, 'more': more, 'button': IDENTIFY}
 
     def _suspects(self) -> list[dict]:
         found = sorted(self.hub.suspects.alerts.values(), key=lambda a: -a['desde'])
@@ -254,8 +266,7 @@ class PeoplePage:
             'rename': name if named else '',
             'delete': {'typed': named, 'text': 'O cadastro, as amostras e a foto serão apagados. Não é possível desfazer.'
                        + (f' Para confirmar, digite {name}.' if named else '')},
-            'known': None if named else self._known(),
-            'first': '' if named else 'nome',  # parte que abre primeiro: em um visitante, dizer quem é
+            'who': None if named else who.question(self.hub, identity),  # só um visitante tem a aba "Quem é?", no lugar de Renomear
             'camera': {'room': next((c.slug for c in self.app.settings.cameras if c.room == self.tasks.room), ''), 'locked': self._busy(),
                        'rooms': [{'slug': c.slug, 'name': c.room} for c in self.app.settings.cameras]},
             'tasks': [self._guided_task(identity), self._photo_task(identity)],

@@ -274,7 +274,7 @@ essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.
 - Se ninguém der nome até o fim da oferta, a pessoa fica guardada como **Visitante**
   (amostras com qualidade, pelo menos 16, e a melhor foto, mesmo ruim). Quando ela voltar, a
   oferta reaparece para dar o nome; dá também para dar o nome depois, **sem ela presente**,
-  pela troca de nome dos IDs (**Renomear ID**).
+  na ficha do visitante, aba **Quem é?**.
 
 ### Amostras suspeitas e suspensas
 
@@ -345,12 +345,13 @@ Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abr
   a mão.
 - **Apagar:** quem tem nome só é apagado com esse nome digitado. Saem as amostras, a foto e a cópia de segurança; esta ação não
   pode ser desfeita.
-- **Já é cadastrada:** se a pessoa nova ou um visitante é alguém da galeria, escolha a pessoa no cartão **Pessoa nova** ou na ficha do
-  visitante, parte **Renomear**. Quem era fica anotado no log, e o visitante sai da galeria.
-  - **É esta pessoa: aproveitar amostras** passa as amostras para o cadastro dela, e a foto, se for melhor que a atual. Ajuda quando o App
-    ainda não a conhece naquele ambiente. As que parecerem de outra pessoa ficam suspensas. Com foto ruim, uma pessoa nova ainda não
-    guardada como visitante não completa um cadastro que já é completo.
-  - **É esta pessoa: descartar amostras** não passa nada. Use quando a imagem for ruim.
+- **Quem é?** (só na ficha de um visitante, no lugar de Renomear): escolha a pessoa da galeria ou **Outra pessoa, ainda sem cadastro**. O botão
+  **Informar quem é**, dos cartões das abas Agora e Pessoas, abre essa parte; se a pessoa nova ainda não estava guardada, ela passa a ser um visitante.
+  - Para alguém da galeria, o App mostra antes o que mudaria: amostras que entram, que saem (as muito parecidas com outras melhores ou mais
+    recentes) e que ficariam suspensas por parecerem de outra pessoa, o cadastro hoje e depois, e se a foto mudaria. Também diz se recomenda juntar.
+    Os números são os do momento: se o visitante estiver diante da câmera, podem mudar um pouco até a confirmação.
+  - **Juntar ao cadastro** passa as amostras, e a foto, se for melhor que a atual. Ajuda quando o App ainda não conhece a pessoa naquele ambiente.
+  - **Não juntar e apagar o visitante** não muda o cadastro. Quem era fica anotado no log.
 - Também dá para apagar pela opção **Apagar IDs** (um por linha), reiniciando o App.
 
 ## Aprendizado

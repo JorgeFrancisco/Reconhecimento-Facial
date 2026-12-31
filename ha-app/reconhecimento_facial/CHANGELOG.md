@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+
+- **Aba "Quem é?":** a ficha de um visitante abre em uma aba própria, que só existe nesse caso e substitui a aba Renomear. Ela mostra com quem
+  o visitante mais se parece e, para a pessoa escolhida, o que mudaria no cadastro antes de decidir: quantas amostras entram, quantas saem, quantas
+  ficariam suspensas, a comparação por ângulo e ambiente, e se a foto mudaria. O App indica se recomenda juntar.
+- **Pessoa nova:** o cartão agora tem só o botão **Informar quem é**, que leva à mesma aba.
+- **Resultado da junção:** a mensagem e o log informam também quantas amostras foram substituídas.
+
 ## 1.4.0
 
 - **Aviso na primeira abertura:** em uma instalação nova, a página mostra as condições de uso: uso não comercial, modelos de terceiros,

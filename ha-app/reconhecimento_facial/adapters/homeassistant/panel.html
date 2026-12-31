@@ -99,6 +99,7 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 .par.iguais{align-items:stretch}#dados{align-content:start}#dados dl{flex:1 1 170px;min-width:0;overflow-wrap:anywhere}#dados dl+dl{flex-basis:100%}
 .ajuda{position:relative;width:22px;min-height:22px;height:22px;padding:0;margin-left:8px;border-radius:50%;font-size:.8rem;line-height:1;color:var(--fraco)}.ajuda::before{content:"";position:absolute;inset:-10px}
 dd small{display:block;margin-top:4px;color:var(--fraco)}
+.parecer{font-weight:600;color:var(--texto);border-left:4px solid var(--destaque);padding:4px 0 4px 12px;margin:12px 0}.parecer.alerta{border-color:var(--erro)}.efeito ul{margin:4px 0 12px;padding-left:20px}.efeito .item p{color:var(--texto)}#quemeh .escolha{max-width:100%}#quemeh select{min-width:0;flex:1 1 auto;width:100%}#quemeh .tabela{max-width:100%}
 .andamento{color:var(--texto);font-weight:600}
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
 .cartao h3{margin:14px 0 4px;font-size:1rem}#novidade,#espera{margin-bottom:12px}#espera:empty{display:none}#espera .rosto{width:84px}.grande>div{flex:1 1 240px;min-width:0}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
@@ -130,6 +131,7 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
 <div class="par iguais"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
 <div class="partes" id="partes" role="group" aria-label="Partes da ficha"></div>
+<div id="quemeh"></div>
 <div class="par" id="tarefas"></div>
 <div class="par" id="edicao"></div>
 <div class="par" id="origens"></div>
@@ -617,19 +619,41 @@ function tabela(dados) {
   t.tBodies[0].append(...dados.rows.map(l => { const r = criar('tr'); r.append(...l.map(v => criar('td', v))); return r; }));
   caixa.append(t); return caixa;
 }
-function jaCadastrada(k, pedido, antes) {
-  const quem = criar('select'); quem.setAttribute('aria-label', 'Pessoa cadastrada'); quem.append(new Option('Escolha a pessoa', ''), ...k.people.map(p => new Option(p.name, p.id)));
-  if (antes) quem.value = antes;
-  const botoes = k.buttons.map(b => botao(b.label, '', () => pedir({...pedido, person: quem.value, keep: b.keep})));
-  const liberar = () => { for (const b of botoes) b.disabled = !quem.value; };
-  quem.onchange = liberar; liberar();
-  return [criar('p', k.text), barra(quem, ...botoes)];
+async function informar(w) {  // abre a aba "Quem é?" de quem espera um nome
+  if (w.open) return abrir('pessoa', w.open);
+  recado('Aguarde...');
+  try { abrir('pessoa', (await chamar('api/person', {action: 'identify', offer: w.offer})).open); } catch (e) { recado(e.message, true); }
+}
+function quemEh(d) {
+  const w = d.who, c = cartao('Quem é esta pessoa?', criar('p', w.text)), quem = criar('select'), r = criar('label', 'Pessoa', 'escolha'), efeito = criar('div', '', 'efeito');
+  if (!w.selected) quem.append(new Option('Escolha a pessoa', ''));
+  quem.append(...w.options.map(p => new Option(p.name, p.id))); quem.value = escolhido = w.options.some(p => p.id === escolhido) ? escolhido : w.selected;
+  const [rotulo, nome] = campo('Nome', '');
+  let visto = '';
+  const mudar = async calado => {  // `calado`: o cadastro mudou; só redesenha se a prévia ficou diferente
+    const quer = escolhido = quem.value;
+    if (calado && (!quer || quer === w.new.id)) return;
+    if (!quer) return efeito.replaceChildren();
+    if (quer === w.new.id) return efeito.replaceChildren(criar('p', w.new.text), barra(rotulo, botao(w.new.button, 'principal', () => pedir({action: 'name_visitor', id: d.id, name: nome.value}))));
+    if (!calado) efeito.replaceChildren(criar('p', 'Calculando o que muda no cadastro...'));
+    try {
+      const p = await chamar('api/join?id=' + encodeURIComponent(d.id) + '&person=' + encodeURIComponent(quer));
+      if (quem.value !== quer || calado && visto === JSON.stringify(p)) return;
+      visto = JSON.stringify(p);
+      const linhas = criar('ul'); linhas.append(...p.lines.map(l => criar('li', l)));
+      efeito.replaceChildren(criar('p', p.advice, p.warn ? 'parecer alerta' : 'parecer'), criar('h3', 'Se juntar'), linhas, tabela(p.table), ...p.buttons.map(b => {
+        const e = criar('div', '', 'item'); e.append(criar('p', b.text), botao(b.label, b.main ? 'principal' : '', () => pedir({action: 'was_person', id: d.id, person: quer, keep: b.keep}))); return e;
+      }));
+    } catch (e) { if (quem.value === quer) efeito.replaceChildren(criar('p', e.message, 'parecer alerta')); }
+  };
+  quem.onchange = () => mudar(); r.append(quem); c.append(barra(r), efeito); mudar(); refazer = () => mudar(true);
+  return c;
 }
 function mostrarEspera(w) {
-  renovar('espera', w && [w.title, w.photo_id, w.photo, w.open, w.more, w.button], () => {
+  renovar('espera', w && [w.title, w.photo_id, w.photo, w.open, w.offer, w.more, w.button], () => {
     if (!w) return null;
     const c = cartao(w.title), g = criar('div', '', 'grande'), lado = criar('div');
-    lado.append(criar('p', '', 'texto-espera'), ...(w.more ? [criar('p', w.more)] : []), barra(botao(w.button, 'principal', () => w.open ? abrir('pessoa', w.open) : abrir('pessoas'))));
+    lado.append(criar('p', '', 'texto-espera'), ...(w.more ? [criar('p', w.more)] : []), barra(botao(w.button, 'principal', () => informar(w))));
     g.append(rosto(w.photo_id, w.photo, w.title), lado); c.append(g); return c;
   });
   if (w) $('espera').querySelector('.texto-espera').textContent = w.text;
@@ -637,12 +661,8 @@ function mostrarEspera(w) {
 function mostrarPessoas(d) {
   renovar('novidade', [d.offer, !d.offer && d.offer_status], ([o, texto]) => {
     if (!o) return texto ? criar('p', texto) : null;
-    const antes = $('novidade').dataset.oferta === o.key ? $('novidade').querySelector('select')?.value : '';
     const c = cartao('Pessoa nova'), g = criar('div', '', 'grande'), lado = criar('div');
-    const [rotulo, nome] = campo('Nome', $('novidade').dataset.oferta === o.key ? $('novidade').querySelector('input')?.value : o.name);
-    $('novidade').dataset.oferta = o.key;
-    lado.append(criar('p', '', 'texto-oferta'), barra(rotulo, botao('Cadastrar', 'principal', () => pedir({action: 'enroll', name: nome.value, offer: o.key}))));
-    if (o.known) lado.append(criar('h3', o.known.title), ...jaCadastrada(o.known, {action: 'new_was_person', offer: o.key}, antes));
+    lado.append(criar('p', '', 'texto-oferta'), barra(botao(o.button, 'principal', () => informar({open: o.open, offer: o.key}))));
     g.append(rosto('nova', o.photo, 'pessoa nova'), lado); c.append(g); return c;
   });
   if (d.offer) $('novidade').querySelector('.texto-oferta').textContent = d.offer_status;  // muda a toda hora: não refaz o que está sendo escolhido
@@ -657,18 +677,18 @@ function mostrarPessoas(d) {
     lista('Pares parecidos', parecidos, i => botao(i.button, '', () => pedir({action: i.action, choice: i.choice}))),
   ]);
 }
-const PARTES = {guided: 'Juntar amostras', photo: 'Trocar foto', nome: 'Renomear', amostras: 'Amostras', apagar: 'Apagar'};
-let parte = '';
+const PARTES = {quem: 'Quem é?', guided: 'Juntar amostras', photo: 'Trocar foto', nome: 'Renomear', amostras: 'Amostras', apagar: 'Apagar'};
+let parte = '', escolhido = '', refazer = null;
 function mostrarParte(qual) {
   if (qual) parte = qual;
   for (const b of $('partes').children) b.setAttribute('aria-pressed', b.dataset.parte === parte);
   for (const e of [...$('tarefas').children, ...$('edicao').children]) e.hidden = e.dataset.parte !== parte;
-  $('origens').hidden = $('amostras').hidden = parte !== 'amostras';
+  $('quemeh').hidden = parte !== 'quem'; $('origens').hidden = $('amostras').hidden = parte !== 'amostras';
 }
 $('partes').append(...Object.entries(PARTES).map(([qual, nome]) => { const b = criar('button', nome); b.onclick = () => mostrarParte(qual); b.dataset.parte = qual; return b; }));
 function limparFicha() {
-  parte = '';
-  for (const id of ['dados', 'tarefas', 'edicao', 'origens', 'amostras']) { $(id).replaceChildren(); delete $(id).dataset.quais; }
+  parte = escolhido = '';
+  for (const id of ['dados', 'quemeh', 'tarefas', 'edicao', 'origens', 'amostras']) { $(id).replaceChildren(); delete $(id).dataset.quais; }
   $('quem').textContent = '';
 }
 function verCamera(slug) {
@@ -732,18 +752,20 @@ function mostrarFicha(d) {
   });
   renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
   for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');
-  renovar('edicao', [d.id, d.rename, d.delete, d.known], () => {
+  renovar('edicao', [d.id, d.rename, d.delete], () => {
     const [r1, nome] = campo('Nome', d.rename), [r2, certeza] = campo('Nome', '');
     const apagar = criar('details'); apagar.append(criar('summary', 'Apagar cadastro'), criar('p', d.delete.text),
       barra(...(d.delete.typed ? [r2] : []), botao('Apagar definitivamente', 'perigo', () => pedir({action: 'delete', id: d.id, name: certeza.value}))));
     const de = (qual, c) => { c.dataset.parte = qual; return c; };
-    const partes = [cartao('Renomear', barra(r1, botao('Salvar nome', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))];
-    if (d.known) partes.push(cartao(d.known.title, ...jaCadastrada(d.known, {action: 'was_person', id: d.id})));
-    return [...partes.map(c => de('nome', c)), de('apagar', cartao('Apagar', apagar))];
+    return [de('nome', cartao('Renomear', barra(r1, botao('Salvar nome', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))), de('apagar', cartao('Apagar', apagar))];
   });
   renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
   renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
-  mostrarParte(parte ? '' : d.tasks.find(t => t.running)?.key || d.first || d.tasks[0].key);  // ao abrir: a tarefa em andamento
+  renovar('quemeh', d.who && [d.id, d.who.text, d.who.options, d.who.selected], () => d.who ? quemEh(d) : null);
+  if (d.who && $('quemeh').dataset.versao !== d.who.version) { $('quemeh').dataset.versao = d.who.version; refazer(); }
+  for (const b of $('partes').children) b.hidden = b.dataset.parte === (d.who ? 'nome' : 'quem');  // só um visitante tem a aba "Quem é?"
+  if (!d.who && parte === 'quem') parte = '';
+  mostrarParte(parte ? '' : d.tasks.find(t => t.running)?.key || (d.who ? 'quem' : d.tasks[0].key));  // ao abrir: a tarefa em andamento
   aoVivo(camera);
 }
 const filtros = {room: '', kind: '', limit: 100};

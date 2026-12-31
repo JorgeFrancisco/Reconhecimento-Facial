@@ -875,7 +875,7 @@ class EngineTest(unittest.TestCase):
         self.assertIn('parecido com Cleo', view.detail)
         enrollment = self.hub.enrollment
         self.assertTrue(enrollment.active)  # sem foto boa agora, mas parece alguém com foto
-        self.assertIn('digite "Cleo"', enrollment.status)
+        self.assertIn('informe "Cleo"', enrollment.status)
         self.assertTrue(self.hub.enroll('Cleo'), enrollment.status)
         self.assertEqual([i.id for i in self.gallery.identities if i.name == 'Cleo'], [weak.id])
         self.assertGreater(len(weak.prototypes), 1)

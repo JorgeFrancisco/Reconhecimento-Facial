@@ -30,8 +30,8 @@ class PeoplePageTest(AppTest):
         self.assertIn('Último reconhecimento: Nunca', shown['people'][0]['lines'])
         self.assertEqual((shown['offer'], shown['suspects'], shown['suspended'], shown['pairs']), (None, [], [], []))
         ana, visitor = (json.loads(json.dumps(self.page.person(i))) for i in (self.who, self.visitor.id))
-        self.assertEqual((ana['rename'], ana['delete']['typed'], ana['known']), ('Ana', True, None))
-        self.assertEqual((visitor['rename'], visitor['delete']['typed'], [p['id'] for p in visitor['known']['people']]), ('', False, [self.who]))
+        self.assertEqual((ana['rename'], ana['delete']['typed'], ana['who']), ('Ana', True, None))
+        self.assertEqual((visitor['rename'], visitor['delete']['typed'], [p['id'] for p in visitor['who']['options']]), ('', False, [self.who, 'nova']))
         self.assertEqual(sum(int(n) for row in ana['angles']['rows'] for n in row[1:]), len(self.gallery.get(self.who).all_prototypes))
         self.assertTrue(all(len(row) == len(ana['samples']['head']) for row in ana['samples']['rows']))
         with self.assertRaises(Refused):
@@ -108,30 +108,49 @@ class PeoplePageTest(AppTest):
         shown = self.page.overview()['offer']
         self.assertEqual((self.page.photo(NEW), shown['key']), (b'jpeg', self.page.overview()['offer']['key']))
         self.offer()  # chegou outra pessoa entre ver a foto e apertar o botão
-        with self.assertRaises(Refused):
-            self.do('enroll', name='Bia', offer=shown['key'])
-        with self.assertRaises(Refused):
-            self.do('enroll', name='Bia', offer='')
-        self.do('enroll', name='Bia', offer=self.page.overview()['offer']['key'])
-        self.assertIsNotNone(self.gallery.by_name('Bia'))
+        for key in (shown['key'], ''):
+            with self.assertRaises(Refused):
+                self.do('identify', offer=key)
+        self.assertEqual(len(self.gallery.identities), 2)
+        ident = self.do('identify', offer=self.page.overview()['offer']['key'])['open']
+        self.assertEqual((self.page.overview()['offer']['open'], self.app.panel.status()['waiting']['open']), (ident, ident))
+        self.assertEqual(self.do('identify', offer=self.page.overview()['offer']['key'])['open'], ident)  # de novo: não guarda outro
+        with self.assertRaisesRegex(Refused, 'já está na galeria'):
+            self.do('name_visitor', id=ident, name='ana')
+        self.assertIn('Digite', self.do('name_visitor', id=ident, name=' ')['message'])
+        self.assertIn('Bia', self.do('name_visitor', id=ident, name='Bia')['message'])
+        self.assertEqual(self.gallery.by_name('Bia').id, ident)
+        with self.assertRaisesRegex(Refused, 'já tem nome'):
+            self.do('name_visitor', id=ident, name='Caio')
         self.assertIsNone(self.page.overview()['offer'])
         with self.assertRaises(Refused):
             self.page.photo(NEW)
 
-    def test_the_new_person_is_someone_registered(self):
-        for keep, more in ((False, 0), (True, 1)):
-            with self.subTest(keep=keep):
-                self.offer()
-                shown, before = self.page.overview()['offer'], len(self.gallery.get(self.who).all_prototypes)
-                self.assertEqual([p['id'] for p in shown['known']['people']], [self.who])
-                with self.assertRaises(Refused):
-                    self.do('new_was_person', person=self.who, offer='outra', keep=keep)
-                self.assertIn('Escolha a pessoa', self.do('new_was_person', person='', offer=shown['key'], keep=keep)['message'])
-                with mock.patch.object(self.gallery, '_screen', lambda who, embs: [Strong('sem evidência')] * len(embs)), \
-                        mock.patch('facerec.enrollment.MIN_PHOTO_SCORE', 0.0):
-                    self.assertIn('Ana', self.do('new_was_person', person=self.who, offer=shown['key'], keep=keep)['message'])
-                self.assertEqual(len(self.gallery.get(self.who).all_prototypes) > before, bool(more))
-                self.assertIsNone(self.page.overview()['offer'])
+    def test_a_new_person_without_enough_images_is_not_kept(self):
+        for change in ({'photo': None}, {'qualities': [0.0] * 12}):
+            with self.subTest(change=list(change)):
+                candidate = self.offer().candidate
+                for name, value in change.items():
+                    setattr(candidate, name, value)
+                with self.assertRaisesRegex(Refused, 'Ainda não há'):
+                    self.do('identify', offer=self.page.overview()['offer']['key'])
+                self.assertEqual(len(self.gallery.identities), 2)
+
+    def test_a_visitor_out_of_sight_gets_a_name(self):
+        self.assertIn('se chama Bia', self.do('name_visitor', id=self.visitor.id, name='Bia')['message'])
+        self.assertIsNone(self.page.person(self.visitor.id)['who'])
+
+    def test_the_most_alike_person_comes_first(self):
+        face = random_person()
+        bia = self.gallery.enroll([sample_of(face) for _ in range(3)], 'Bia')
+        visitor = self.gallery.enroll([sample_of(face) for _ in range(3)])
+        asked = self.page.person(visitor.id)['who']
+        self.assertEqual((asked['selected'], asked['options'][0]['id'], 'Bia' in asked['text']), (bia.id, bia.id, True))
+        self.assertEqual(self.page.person(self.visitor.id)['who']['selected'], '')  # não parece ninguém: o usuário escolhe
+        self.assertFalse(self.page.join_preview(self.visitor.id, bia.id)['buttons'][0]['main'])
+        for ident, person in ((bia.id, self.who), (visitor.id, self.visitor.id), (visitor.id, 'FACE-00000000')):
+            with self.assertRaises(Refused):
+                self.page.join_preview(ident, person)
 
     def test_whoever_waits_for_a_name_stays_in_the_first_tab(self):
         waiting = lambda: self.app.panel.status()['waiting']  # noqa: E731
@@ -184,6 +203,8 @@ class PeoplePageTest(AppTest):
 
             self.assertEqual(len(json.loads(ask('GET', '/api/people')[1])['people']), 2)
             self.assertEqual(json.loads(ask('GET', f'/api/person?id={self.who}')[1])['name'], 'Ana')
+            self.assertIn('advice', json.loads(ask('GET', f'/api/join?id={self.visitor.id}&person={self.who}')[1]))
+            self.assertEqual(ask('GET', f'/api/join?id={self.visitor.id}')[0], 409)
             self.assertEqual(ask('GET', f'/api/photo?id={NEW}'), (200, b'jpeg'))
             self.assertEqual(ask('GET', '/api/photo?id=../x')[0], 409)
             done = ask('POST', '/api/person', json.dumps({'action': 'rename', 'id': self.who, 'name': 'Bia'}))
