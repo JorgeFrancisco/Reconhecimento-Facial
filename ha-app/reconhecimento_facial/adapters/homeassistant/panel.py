@@ -133,6 +133,7 @@ class Panel:
             'started': self.started, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
             'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
                        for slug, entities in self.entities.items() if entities.region_warning],
+            'waiting': self.gallery.waiting() if self.gallery is not None else None,
             'rooms': [self._status(slug, room) for slug, room in self.rooms.items()],
         }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.98
+
+- **Pessoa nova na aba Agora:** um cartão mostra a foto de quem espera um nome e abre direto a tela para informar quem é. Ele fica até você
+  resolver, mesmo que a oferta de cadastro encerre porque outra pessoa apareceu ou porque o App reiniciou.
+- **Já é cadastrada:** no cartão da pessoa nova, dá para dizer que ela é alguém da galeria, sem precisar abrir a ficha do visitante.
+- **Aproveitar as amostras:** ao dizer quem é, escolha entre passar as amostras para essa pessoa ou descartá-las. Antes, eram sempre
+  descartadas. As que parecerem de outra pessoa ficam suspensas.
+- **Ficha de visitante:** abre na parte **Renomear**.
+
 ## 1.3.97
 
 - **App pronto para baixar:** o HA não monta mais o App no próprio aparelho. Instalar e atualizar fica mais rápido e usa menos processador.

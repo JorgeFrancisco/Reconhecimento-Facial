@@ -30,8 +30,8 @@ class PeoplePageTest(AppTest):
         self.assertIn('Último reconhecimento: Nunca', shown['people'][0]['lines'])
         self.assertEqual((shown['offer'], shown['suspects'], shown['suspended'], shown['pairs']), (None, [], [], []))
         ana, visitor = (json.loads(json.dumps(self.page.person(i))) for i in (self.who, self.visitor.id))
-        self.assertEqual((ana['rename'], ana['delete']['typed'], ana['was_person']), ('Ana', True, []))
-        self.assertEqual((visitor['rename'], visitor['delete']['typed'], [p['id'] for p in visitor['was_person']]), ('', False, [self.who]))
+        self.assertEqual((ana['rename'], ana['delete']['typed'], ana['known']), ('Ana', True, None))
+        self.assertEqual((visitor['rename'], visitor['delete']['typed'], [p['id'] for p in visitor['known']['people']]), ('', False, [self.who]))
         self.assertEqual(sum(int(n) for row in ana['angles']['rows'] for n in row[1:]), len(self.gallery.get(self.who).all_prototypes))
         self.assertTrue(all(len(row) == len(ana['samples']['head']) for row in ana['samples']['rows']))
         with self.assertRaises(Refused):
@@ -117,6 +117,31 @@ class PeoplePageTest(AppTest):
         self.assertIsNone(self.page.overview()['offer'])
         with self.assertRaises(Refused):
             self.page.photo(NEW)
+
+    def test_the_new_person_is_someone_registered(self):
+        for keep, more in ((False, 0), (True, 1)):
+            with self.subTest(keep=keep):
+                self.offer()
+                shown, before = self.page.overview()['offer'], len(self.gallery.get(self.who).all_prototypes)
+                self.assertEqual([p['id'] for p in shown['known']['people']], [self.who])
+                with self.assertRaises(Refused):
+                    self.do('new_was_person', person=self.who, offer='outra', keep=keep)
+                self.assertIn('Escolha a pessoa', self.do('new_was_person', person='', offer=shown['key'], keep=keep)['message'])
+                with mock.patch.object(self.gallery, '_screen', lambda who, embs: [Strong('sem evidência')] * len(embs)), \
+                        mock.patch('facerec.enrollment.MIN_PHOTO_SCORE', 0.0):
+                    self.assertIn('Ana', self.do('new_was_person', person=self.who, offer=shown['key'], keep=keep)['message'])
+                self.assertEqual(len(self.gallery.get(self.who).all_prototypes) > before, bool(more))
+                self.assertIsNone(self.page.overview()['offer'])
+
+    def test_whoever_waits_for_a_name_stays_in_the_first_tab(self):
+        waiting = lambda: self.app.panel.status()['waiting']  # noqa: E731
+        self.assertEqual((waiting()['open'], waiting()['more']), (self.visitor.id, ''))
+        self.offer()
+        self.assertEqual((waiting()['open'], waiting()['photo_id'], waiting()['more']), ('', NEW, 'Mais 1 visitante sem nome na aba Pessoas'))
+        self.app.hub.enrollment.close('')
+        self.assertEqual(waiting()['open'], self.visitor.id)
+        self.do('was_person', id=self.visitor.id, person=self.who, keep=False)
+        self.assertIsNone(waiting())
 
     def test_a_person_still_being_collected_is_not_offered(self):
         self.offer().active = False

@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 
 from facerec.confirm import Confirmation, _Sequence, _Visit
+from facerec.gallery.suspects import Strong
 from facerec.passages import BAD_FACE, LOOKALIKE, PassageLog, summarize
 
 from tests import test_engine
@@ -124,6 +125,23 @@ class HubTest(unittest.TestCase):
         self.assertTrue(all(np.array_equal(a, b) for a, b in zip(ana.all_prototypes, samples, strict=True)))
         self.assertEqual(self.gallery.has_photo(ana), photo)
         self.assertEqual(summarize(self.engine.tracker.tracks[0].passage, 'Sala', 0, 1, 8)['resultado'], 'Ana')
+
+    def test_the_samples_of_the_visitor_go_to_the_registered_person(self):
+        ana, face = self.gallery.by_name('Ana'), random_person()
+        visitor, bia = self.visitor(face), list(self.gallery.by_name('Bia').all_prototypes)
+        for _ in range(3):
+            self.step(FakeFace(100, 100), sample_of(face))
+        before, arriving = list(ana.all_prototypes), list(visitor.all_prototypes)
+        with mock.patch.object(self.gallery, '_screen', lambda who, embs: [Strong('sem evidência')] * len(embs)):
+            message = self.hub.was_person(visitor.id, ana.id, keep=True)
+        self.assertRegex(message, r'era Ana: amostras passadas para o cadastro: [1-9]')
+        self.assertIsNone(self.gallery.get(visitor.id))
+        self.assertFalse(self.gallery.has_photo(visitor))
+        self.assertTrue(all(any(e is b for e in ana.all_prototypes) for b in before))
+        self.assertTrue(any(any(e is a for e in ana.all_prototypes) for a in arriving))
+        self.assertEqual(len(self.gallery.by_name('Bia').all_prototypes), len(bia))
+        self.assertEqual(list(self.engine.presence.seen), ['Ana'])
+        self.assertIsNone(self.hub.enrollment.candidate)
 
     def test_only_a_visitor_can_be_another_person(self):
         ana, bia, visitor = self.gallery.by_name('Ana'), self.gallery.by_name('Bia'), self.visitor()

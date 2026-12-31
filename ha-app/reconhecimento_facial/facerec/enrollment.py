@@ -214,6 +214,11 @@ class Enrollment:
         c.presence.forget(NEW_PERSON)
         self.close(READY)
 
+    def was_known(self, name: str) -> None:
+        """O usuário disse que a pessoa nova é alguém já cadastrado."""
+        if self.candidate is not None:
+            self._cancel(self.candidate, name)
+
     def _store_photo(self, identity: Identity) -> str:
         """Guarda a melhor foto da pessoa nova no cadastro e diz o que houve (log e status)."""
         c = self.candidate

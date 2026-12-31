@@ -249,8 +249,8 @@ class Hub:
             return self._remove(identity, None, f'{name} ({identity.id}): ID apagado, com amostras e foto')
         return self._remove(identity, None, f'Visitante {identity.id} apagado, com amostras e foto')
 
-    def was_person(self, visitor_id: str, person_id: str) -> str:
-        """Botão "É esta pessoa": o visitante era alguém já cadastrado. Sai sem passar amostras nem foto."""
+    def was_person(self, visitor_id: str, person_id: str, keep: bool = False) -> str:
+        """O visitante era alguém já cadastrado. `keep`: as amostras dele passam para essa pessoa; sem isso, são descartadas."""
         visitor = self.gallery.get(visitor_id) if visitor_id else None
         if visitor is None or self.gallery.has_name(visitor):
             return 'Escolha na lista de IDs um visitante sem nome'
@@ -258,22 +258,68 @@ class Hub:
         if person is None or not self.gallery.has_name(person):
             return 'Escolha a pessoa certa na lista'
         name = self.gallery.display_name(person)
+        if keep:
+            return self._join(visitor, person, name)
         return self._remove(visitor, name, f'Visitante {visitor.id} era {name}: apagado, sem passar amostras nem foto')
+
+    def new_was_person(self, person_id: str, keep: bool) -> str:
+        """O mesmo, para a pessoa nova da oferta de cadastro, que pode ainda não estar guardada como visitante."""
+        candidate = self.enrollment.candidate
+        if candidate is None:
+            return 'Nenhuma pessoa nova para cadastrar'
+        if candidate.identity is not None:
+            return self.was_person(candidate.identity.id, person_id, keep)
+        person = self.gallery.get(person_id) if person_id else None
+        if person is None or not self.gallery.has_name(person):
+            return 'Escolha a pessoa certa na lista'
+        name = self.gallery.display_name(person)
+        if keep:
+            self.enroll(name)  # confere a qualidade e a foto, como em qualquer cadastro
+            return self.enrollment.status
+        self.enrollment.was_known(name)
+        return f'A pessoa nova era {name}: oferta encerrada, sem passar amostras nem foto'
+
+    def _join(self, visitor: Identity, person: Identity, name: str) -> str:
+        """Passa as amostras do visitante (e a foto, se for melhor) para a pessoa. As que parecem de outra ficam suspensas."""
+        candidate, label = self.enrollment.candidate, self.gallery.display_name(visitor)
+        mine = candidate if candidate is not None and candidate.identity is visitor else None
+        samples = mine.good_samples(self.enrollment.min_quality) if mine else []
+        self._release(visitor)
+        self.gallery.name_visitor(visitor, name, samples, mine.night if mine else False)
+        entered = {id(e) for e in self.gallery.entries[-1][2]}
+        kept, held = sum(id(e) in entered for e in person.all_prototypes), len(self.gallery.blocked)
+        self._forget(visitor.id, label, False, name)
+        message = f'Visitante {visitor.id} era {name}: amostras passadas para o cadastro: {kept}'
+        if held:
+            message += f'. Suspensas, por parecerem de outra pessoa: {held}'
+        log(message)
+        if warning := self.suspects.tick():
+            message = f'{warning}. {message}'
+        if self.gallery.unsaved:
+            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
+        return message
 
     def _remove(self, identity: Identity, person: str | None, message: str) -> str:
         """Apaga o ID com o App ligado. `person`: nome de quem ele era de fato, se o usuário disse."""
         name = self.gallery.display_name(identity)
         shared = self.gallery.by_name(name, exclude=identity) is not None
+        self._release(identity)
+        self.gallery.delete([identity.id])
+        self._forget(identity.id, name, shared, person)
+        log(message)
+        if self.gallery.unsaved or self.gallery.has_photo(identity):
+            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
+        return message
+
+    def _release(self, identity: Identity) -> None:
+        """Encerra o que está em andamento para um ID que vai sair da galeria."""
         if self.guided.capture is not None and self.guided.capture.identity is identity:
             self.guided.cancel()
         if self.photo_swap.swap is not None and self.photo_swap.swap.identity is identity:
             self.photo_swap.swap = None
         self.enrollment.forget_visitor(identity)
-        self.gallery.delete([identity.id])
-        self.suspects.forget(identity.id)
+
+    def _forget(self, identity_id: str, name: str, shared: bool, person: str | None) -> None:
+        self.suspects.forget(identity_id)
         for engine in self.engines:
-            engine.forget_identity(identity.id, name, shared, person)
-        log(message)
-        if self.gallery.unsaved or self.gallery.has_photo(identity):
-            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
-        return message
+            engine.forget_identity(identity_id, name, shared, person)

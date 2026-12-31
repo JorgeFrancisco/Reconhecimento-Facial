@@ -149,7 +149,7 @@ Cada passagem traz também o motivo, a duração, o maior tamanho do rosto em px
 
 Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**. O login é o do Home Assistant.
 
-- **Agora:** quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
+- **Agora:** a pessoa nova ou o visitante que espera um nome, com um botão para informar quem é, e quem está em cada ambiente, com o ID e a cor de cada pessoa (a mesma da galeria), a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra.
@@ -345,8 +345,12 @@ Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abr
   a mão.
 - **Apagar:** quem tem nome só é apagado com esse nome digitado. Saem as amostras, a foto e a cópia de segurança; esta ação não
   pode ser desfeita.
-- **É esta pessoa:** se um visitante era alguém já cadastrado, abra a ficha do visitante e escolha a pessoa. O visitante é apagado,
-  sem passar amostras nem foto para ela. Quem era fica anotado no log.
+- **Já é cadastrada:** se a pessoa nova ou um visitante é alguém da galeria, escolha a pessoa no cartão **Pessoa nova** ou na ficha do
+  visitante, parte **Renomear**. Quem era fica anotado no log, e o visitante sai da galeria.
+  - **É esta pessoa: aproveitar amostras** passa as amostras para o cadastro dela, e a foto, se for melhor que a atual. Ajuda quando o App
+    ainda não a conhece naquele ambiente. As que parecerem de outra pessoa ficam suspensas. Com foto ruim, uma pessoa nova ainda não
+    guardada como visitante não completa um cadastro que já é completo.
+  - **É esta pessoa: descartar amostras** não passa nada. Use quando a imagem for ruim.
 - Também dá para apagar pela opção **Apagar IDs** (um por linha), reiniciando o App.
 
 ## Aprendizado
