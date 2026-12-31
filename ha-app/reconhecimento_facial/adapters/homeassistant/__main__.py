@@ -60,6 +60,7 @@ LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na 
 # quando chega a seguinte. Um cartão aberto depois do último envio ficaria em branco, e um celular que
 # perdesse o envio da lista vazia continuaria mostrando quem já saiu.
 LIST_RESEND = 5.0
+LIST_OFF = 'Foto e malha desligadas'  # imagem da lista sem nada para mostrar além do que os sensores já dizem
 
 
 def cpu_part(what: str) -> str:
@@ -511,10 +512,19 @@ class HomeAssistantApp:
         return presence
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
-        """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo."""
+        """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
+
+        Com a foto e a malha desligadas, os nomes já estão no sensor "Quem está": a imagem para de ser enviada. Vai só
+        uma, com o aviso, para o HA não continuar mostrando a última lista (talvez de quem já saiu).
+        """
         engine, entities = room.engine, room.entities
         now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
         if tick < self.pub.images_after:
+            return
+        if not (mesh_on or entities.photo_on):
+            if entities.photos_pending:
+                entities.photos(room_panel([], False, LIST_OFF, False))
+                room.list_key, room.list_sent_at, entities.photos_pending = None, tick, False
             return
         rows = self._list_rows(room, presence, now, tick)
         live = mesh_on and any(view is not None for _, view in rows)

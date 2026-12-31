@@ -87,9 +87,10 @@ Na opção **Câmeras**, coloque uma linha por ambiente:
   Escritório** e a lista de quem está lá (foto, nome, ID e, com o interruptor ligado, a malha
   facial). Em Configurações > Dispositivos, ponha cada um na área do ambiente.
 - Dois interruptores por ambiente mudam a lista: **Malha facial** (rosto ao vivo e malha de quem
-  está na imagem) e **Foto do cadastro** (desligado, a lista mostra só nome e ID; com a malha
-  ligada, a primeira coluna mostra só o rosto ao vivo). Um não muda o outro, e a escolha da foto
-  fica salva entre reinícios.
+  está na imagem) e **Foto do cadastro** (desligado, com a malha ligada, a primeira coluna mostra
+  só o rosto ao vivo). Um não muda o outro, e a escolha da foto fica salva entre reinícios. Com os
+  dois desligados, o App não envia a imagem da lista (ela mostra "Foto e malha desligadas"): os
+  nomes estão no sensor **Quem está**, que muda na hora.
 - **Marcar rostos no vídeo** (desligado ao iniciar o App): o sensor **Rostos no vídeo** passa a
   trazer a caixa de cada rosto que o detector acha, em % da imagem (atributo `rostos`, com
   `[x, y, largura, altura]`), e um cartão do painel desenha os quadrados por cima do vídeo da

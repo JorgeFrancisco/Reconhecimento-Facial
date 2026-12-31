@@ -192,7 +192,7 @@ O cadastro, a galeria e a troca de nomes ficam no dispositivo comum e valem para
 | `sensor.angulo_do_rosto_sala` | Quem está na imagem agora e o ângulo do rosto (de frente, virado ou de perfil), com o interruptor abaixo ligado |
 | `switch.medir_angulo_do_rosto_sala` | Põe no log e nos atributos das Passagens o ângulo do rosto em graus, para entender por que alguém não foi reconhecido (começa desligado; usa um pouco mais de processador) |
 | `sensor.sala_vazia_em` | `agora` enquanto o rosto aparece; depois contagem `mm:ss` até "Ninguém" |
-| `camera.fotos_quem_esta_na_sala` | Lista de quem está no ambiente: foto (a melhor de cada um), nome e ID |
+| `camera.fotos_quem_esta_na_sala` | Lista de quem está no ambiente: foto (a melhor de cada um), nome e ID; sem imagem com a foto e a malha desligadas |
 | `switch.marcar_rostos_no_video_sala` | Liga os quadrados sobre os rostos no vídeo do painel (começa desligado) |
 | `sensor.rostos_no_video_sala` | Quantos rostos o detector acha agora; o atributo `rostos` traz a caixa de cada um em % da imagem (`[x, y, largura, altura]`), só com o interruptor acima ligado |
 | `switch.malha_facial_sala` | Põe na lista o rosto ao vivo (no lugar da foto) e a malha facial, a semelhança e se está na imagem agora (só calculada quando ligado) |

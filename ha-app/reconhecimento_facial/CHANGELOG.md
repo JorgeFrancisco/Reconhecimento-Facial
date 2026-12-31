@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.74
+
+- **Lista de quem está no ambiente sem imagem à toa:** com **Foto do cadastro** e **Malha facial** desligadas, a lista só repetia em imagem o nome
+  que o sensor **Quem está** já informa. Agora, nesse caso, o App não gera nem envia a imagem. Ao ligar um dos dois, ela volta na hora.
+- **Atenção:** um cartão que mostre a câmera **Lista de quem está** com os dois desligados passa a exibir "Foto e malha desligadas".
+  Para ver os nomes nessa situação, use o sensor **Quem está**.
+
 ## 1.3.73
 
 - **Região de exclusão que deixou de ser válida:** depois de girar a câmera, a página podia continuar mostrando os quadradinhos antigos, no lugar

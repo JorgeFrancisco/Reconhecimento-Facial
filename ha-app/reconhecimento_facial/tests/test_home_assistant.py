@@ -455,6 +455,22 @@ class ListTest(base.AppTest):
         self.app.publish_list(self.room, nobody)
         self.assertEqual(self.sent.call_count, 2)
 
+    def test_no_image_with_the_photo_and_the_mesh_off(self):
+        ana = types.SimpleNamespace(known=['Ana'], unknown=[], unidentified=False)
+        self.publish(known=['Ana'])
+        entities = self.room.entities
+        entities.photo_on, entities.photos_pending = False, True  # o que o interruptor faz
+        for _ in range(3):
+            self.app.publish_list(self.room, ana)
+            self.room.list_sent_at -= app_module.LIST_RESEND
+        self.assertEqual(self.sent.call_count, 2)  # a lista e um único aviso no lugar dela
+        self.assertEqual(self.panel.call_args.args[:3], ([], False, app_module.LIST_OFF))
+        for switch in ('photo_on', 'mesh_on'):  # qualquer um dos dois traz a lista de volta na hora
+            with self.subTest(switch), mock.patch.object(entities, switch, True):
+                entities.photos_pending = True
+                self.app.publish_list(self.room, ana)
+                self.assertEqual([r.name for r in self.panel.call_args.args[0]], ['Ana'])
+
     def test_text_of_an_empty_list(self):
         self.assertIn('Sala', self.publish()[2])
         seen = types.SimpleNamespace(known=[], unknown=[], unidentified=True)
