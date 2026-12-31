@@ -173,7 +173,7 @@ class PanelTest(Videos, base.AppTest):
         self.ana = self.app.gallery.by_name('Ana')
 
     def switch(self, on: bool) -> None:
-        self.app.tasks.choose_guided(self.app.tasks.guided_room, self.app.tasks.guided_seconds, on)
+        self.app.tasks.choose_guided(self.app.tasks.guided_seconds, on)
 
     def start(self) -> None:
         self.app.start_guided(self.ana.id)
@@ -192,7 +192,7 @@ class PanelTest(Videos, base.AppTest):
         self.switch(True)
         self.start()
         self.assertIn('-i a ', ' '.join(FakeFfmpeg.opened[-1].cmd))
-        self.app.tasks.guided_room = 'Quarto'  # vale para o próximo
+        self.app.tasks.room = 'Quarto'  # vale para o próximo
         self.app.follow_video()
         self.assertTrue(self.app.video.recording)
         guided = self.app.hub.guided

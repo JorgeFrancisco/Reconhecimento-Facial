@@ -31,26 +31,28 @@ class Tasks:
         self.rooms = rooms
         prefs = storage.load_prefs()
         # só a câmera escolhida conta: outra pessoa sozinha em outro ambiente não entra no cadastro
-        self.guided_room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]
-        self.photo_room = prefs.get('photo_swap_room') if prefs.get('photo_swap_room') in rooms else rooms[0]
+        self.room = prefs.get('guided_room') if prefs.get('guided_room') in rooms else rooms[0]  # uma só, para todas as tarefas
         self.guided_seconds = guided_seconds(prefs.get('guided_seconds'))
         self.photo_seconds = photo_seconds(prefs.get('photo_swap_seconds'))
         self.record_guided = prefs.get('record_guided') is True  # gravar vídeo do Juntar amostras (vem desligado)
         self.guided_text = self.photo_text = ''  # andamento ou resultado
         self.enroll_name = ''  # nome para a pessoa nova: o digitado ou o de quem ela se parece
 
-    def choose_guided(self, room: str, seconds, record: bool) -> None:
-        self.guided_room, self.guided_seconds, self.record_guided = room, guided_seconds(seconds, self.guided_seconds), record
-        self._save('Juntar amostras', room, self.guided_seconds, {
-            'guided_room': room, 'guided_seconds': self.guided_seconds, 'record_guided': record})
+    def choose_room(self, room: str) -> None:
+        self.room = room
+        self._save(f'Câmera da ficha: {room}', {'guided_room': room})
 
-    def choose_photo(self, room: str, seconds) -> None:
-        self.photo_room, self.photo_seconds = room, photo_seconds(seconds, self.photo_seconds)
-        self._save('Trocar foto', room, self.photo_seconds, {'photo_swap_room': room, 'photo_swap_seconds': self.photo_seconds})
+    def choose_guided(self, seconds, record: bool) -> None:
+        self.guided_seconds, self.record_guided = guided_seconds(seconds, self.guided_seconds), record
+        self._save(f'Juntar amostras: {self.guided_seconds:g} s', {'guided_seconds': self.guided_seconds, 'record_guided': record})
+
+    def choose_photo(self, seconds) -> None:
+        self.photo_seconds = photo_seconds(seconds, self.photo_seconds)
+        self._save(f'Trocar foto: {self.photo_seconds:g} s', {'photo_swap_seconds': self.photo_seconds})
 
     @staticmethod
-    def _save(what: str, room: str, seconds: float, chosen: dict) -> None:
+    def _save(what: str, chosen: dict) -> None:
         prefs = storage.load_prefs()
         if {**prefs, **chosen} != prefs:
             storage.save_prefs({**prefs, **chosen})
-            log(f'{what}: câmera {room}, {seconds:g} s')
+            log(what)

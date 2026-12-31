@@ -405,19 +405,19 @@ class HomeAssistantApp:
 
     def swap_photo(self, ident: str) -> str:
         self.hub.photo_swap.set_duration(self.tasks.photo_seconds)
-        return self.hub.swap_photo(ident, room=self.tasks.photo_room)
+        return self.hub.swap_photo(ident, room=self.tasks.room)
 
     def start_guided(self, ident: str) -> str:
         self.hub.guided.set_duration(self.tasks.guided_seconds)
         before = self.hub.guided.capture
-        message = self.hub.start_guided(ident, room=self.tasks.guided_room)
+        message = self.hub.start_guided(ident, room=self.tasks.room)
         capture = self.hub.guided.capture
         if capture is not None and capture is not before and self.tasks.record_guided:
             self.guarded('gravar o vídeo do Juntar amostras', self._film, capture)
         return message
 
     def _film(self, capture) -> None:
-        room = next(r for r in self.rooms if r.camera.room == self.tasks.guided_room)
+        room = next(r for r in self.rooms if r.camera.room == self.tasks.room)
         if room.on:  # com o reconhecimento do ambiente desligado, a câmera dele não é aberta
             self.video.start(capture.identity.id, room.camera.source, room.camera.room, capture.duration)
             self.filmed = capture, room

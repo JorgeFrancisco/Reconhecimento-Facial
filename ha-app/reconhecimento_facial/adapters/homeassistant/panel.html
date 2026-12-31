@@ -52,6 +52,7 @@ h2{font-size:1.1rem;margin:0}
 .visor p{position:absolute;margin:0;padding:8px 14px;color:#fff;background:#000a;border-radius:8px}
 .visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778))}
 .topo{display:flex;align-items:center;gap:6px;min-height:40px}.topo h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.icones{display:flex;gap:6px}
 .icone{flex:none;width:44px;padding:0;display:grid;place-items:center;border-color:transparent;background:none}.icone:hover{background:var(--fundo)}
 .atalho{color:var(--fraco)}.atalho[aria-pressed=true]{background:var(--destaque);color:var(--sobre);box-shadow:none}
 .icone svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -92,6 +93,9 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 .dia{margin:18px 0 6px;font-size:1rem}.registro{display:grid;grid-template-columns:auto 72px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--linha)}
 .registro svg{width:20px;height:20px;margin-top:2px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.registro time{color:var(--fraco);font-variant-numeric:tabular-nums}
 .registro b{overflow-wrap:anywhere}.registro small{display:block;color:var(--fraco)}
+.partes{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--linha);margin:16px 0 12px}
+.partes button{border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:none;color:var(--fraco)}.partes button:hover{background:var(--cartao)}
+.partes button[aria-pressed=true]{color:var(--texto);border-color:var(--destaque);font-weight:600;box-shadow:none}
 .andamento{color:var(--texto);font-weight:600}
 .alerta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#b3261e;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px}
 #novidade{margin-bottom:12px}.cartao h2+p,.cartao h2+.grande,.cartao h2+details{margin-top:8px}
@@ -122,6 +126,7 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 <section id="pessoa" aria-label="Ficha da pessoa" hidden>
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
 <div class="par"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
+<div class="partes" id="partes" role="group" aria-label="Partes da ficha"></div>
 <div class="par" id="tarefas"></div>
 <div class="par" id="edicao"></div>
 <div class="par" id="origens"></div>
@@ -628,14 +633,27 @@ function mostrarPessoas(d) {
     lista('Pares parecidos', parecidos, i => botao(i.button, '', () => pedir({action: i.action, choice: i.choice}))),
   ]);
 }
+const PARTES = {guided: 'Juntar amostras', photo: 'Trocar foto', nome: 'Renomear', amostras: 'Amostras', apagar: 'Apagar'};
+let parte = '';
+function mostrarParte(qual) {
+  if (qual) parte = qual;
+  for (const b of $('partes').children) b.setAttribute('aria-pressed', b.dataset.parte === parte);
+  for (const e of [...$('tarefas').children, ...$('edicao').children]) e.hidden = e.dataset.parte !== parte;
+  $('origens').hidden = $('amostras').hidden = parte !== 'amostras';
+}
+$('partes').append(...Object.entries(PARTES).map(([qual, nome]) => { const b = criar('button', nome); b.onclick = () => mostrarParte(qual); b.dataset.parte = qual; return b; }));
 function limparFicha() {
+  parte = '';
   for (const id of ['dados', 'tarefas', 'edicao', 'origens', 'amostras']) { $(id).replaceChildren(); delete $(id).dataset.quais; }
   $('quem').textContent = '';
 }
 function verCamera(slug) {
   if (!camera) {
     camera = {visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), numero: 0, valido: () => aba === 'pessoa'};
-    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); camera.topo = criar('div', '', 'topo'); $('visao').append(camera.topo, camera.visor);
+    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); camera.topo = criar('div', '', 'topo');
+    camera.escolha = criar('select'); camera.escolha.setAttribute('aria-label', 'Câmera'); camera.icones = criar('div', '', 'icones');
+    camera.escolha.onchange = async () => { const e = camera.escolha; verCamera(e.value); delete e.dataset.quais; await pedir({action: 'room', room: e.value}); };
+    camera.topo.append(criar('h2', 'Câmera'), camera.escolha, camera.icones); $('visao').append(camera.topo, camera.visor);
   }
   if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = 'Carregando a imagem...'; if (situacaoGeral) mostrar(situacaoGeral); }
   aoVivo(camera);
@@ -643,16 +661,23 @@ function verCamera(slug) {
 function arrumarFicha(ambientes) {  // os ícones da câmera à mostra na ficha
   const r = camera && ambientes.find(a => a.slug === camera.slug);
   if (!r) return;
-  if (camera.topo.dataset.de !== r.slug) { camera.topo.dataset.de = r.slug; camera.topo.replaceChildren(criar('h2', 'Câmera'), ...atalhos(camera, r)); }
+  if (camera.topo.dataset.de !== r.slug) { camera.topo.dataset.de = r.slug; camera.icones.replaceChildren(...atalhos(camera, r)); }
   camera.visor.style.setProperty('--forma', r.aspect); camera.visor.style.aspectRatio = r.aspect; mostrarZona(camera, r);
 }
+function mostrarEscolha(c) {  // uma câmera para todas as funcionalidades da ficha
+  const quais = JSON.stringify(c);
+  if (camera?.escolha.dataset.quais === quais) return;
+  verCamera(c.room);
+  camera.escolha.dataset.quais = quais; camera.escolha.disabled = c.locked;
+  camera.escolha.replaceChildren(...c.rooms.map(r => new Option(r.name, r.slug))); camera.escolha.value = c.room;
+}
 function tarefa(d, t) {
-  const c = cartao(t.title, criar('p', t.text)), sala = criar('select'), tempo = criar('input', '', 'segundos'), r1 = criar('label', '', 'escolha'), r2 = criar('label', '', 'escolha');
-  sala.append(...t.rooms.map(r => new Option(r.name, r.slug))); sala.value = t.room; sala.onchange = () => verCamera(sala.value);
-  tempo.type = 'number'; tempo.min = t.min; tempo.max = t.max; tempo.value = t.seconds; sala.disabled = tempo.disabled = t.running;
-  r1.append('Câmera', sala); r2.append('Segundos', tempo);
+  const c = cartao(t.title, criar('p', t.text)); c.dataset.parte = t.key;
+  const tempo = criar('input', '', 'segundos'), r2 = criar('label', '', 'escolha');
+  tempo.type = 'number'; tempo.min = t.min; tempo.max = t.max; tempo.value = t.seconds; tempo.disabled = t.running;
+  r2.append('Segundos', tempo);
   let gravar = null;
-  c.append(barra(r1, r2));
+  c.append(barra(r2));
   if (t.record) {
     const l = criar('div', '', 'linha'), x = criar('span', t.record.label); gravar = criar('button', '', 'chave'); x.append(criar('small', t.record.note));
     gravar.setAttribute('role', 'switch'); gravar.setAttribute('aria-label', t.record.label); gravar.setAttribute('aria-checked', t.record.on); gravar.disabled = t.running;
@@ -661,32 +686,34 @@ function tarefa(d, t) {
   }
   const s = criar('p', '', 'andamento'); s.dataset.andamento = t.key; s.setAttribute('role', 'status');
   c.append(s, barra(...t.buttons.map(b => botao(b.label, b.main ? 'principal' : '', () => pedir(
-    {action: b.action, id: d.id, room: sala.value, seconds: Number(tempo.value), record: gravar?.getAttribute('aria-checked') === 'true'})))));
+    {action: b.action, id: d.id, room: camera.slug, seconds: Number(tempo.value), record: gravar?.getAttribute('aria-checked') === 'true'})))));
   return c;
 }
 function mostrarFicha(d) {
-  $('quem').textContent = d.name;
+  $('quem').textContent = d.name; mostrarEscolha(d.camera);
   renovar('dados', [d.photo, d.facts, d.id, d.name], () => {
     const l = criar('dl'); l.append(criar('dt', 'ID'), criar('dd', d.id), ...d.facts.flatMap(f => [criar('dt', f.label), criar('dd', f.value)]));
     return [rosto(d.id, d.photo, d.name), l];
   });
-  renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.rooms, t.room, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
+  renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
   for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');
-  if (!camera || camera.dona !== d.id) { verCamera((d.tasks.find(t => t.running) || d.tasks[0]).room); camera.dona = d.id; } else aoVivo(camera);
   renovar('edicao', [d.id, d.rename, d.delete, d.was_person], () => {
     const [r1, nome] = campo('Nome', d.rename), [r2, certeza] = campo('Nome', '');
     const apagar = criar('details'); apagar.append(criar('summary', 'Apagar cadastro'), criar('p', d.delete.text),
       barra(...(d.delete.typed ? [r2] : []), botao('Apagar definitivamente', 'perigo', () => pedir({action: 'delete', id: d.id, name: certeza.value}))));
+    const de = (qual, c) => { c.dataset.parte = qual; return c; };
     const partes = [cartao('Renomear', barra(r1, botao('Salvar nome', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))];
     if (d.was_person.length) {
       const quem = criar('select'); quem.setAttribute('aria-label', 'Pessoa certa'); quem.append(new Option('Escolha a pessoa', ''), ...d.was_person.map(p => new Option(p.name, p.id)));
       const b = botao('É esta pessoa', '', () => pedir({action: 'was_person', id: d.id, person: quem.value})); b.disabled = true; quem.onchange = () => { b.disabled = !quem.value; };
       partes.push(cartao('Já é cadastrada', criar('p', 'Se este visitante é alguém da galeria, ele é apagado sem passar amostras nem foto.'), barra(quem, b)));
     }
-    return [...partes, cartao('Apagar', apagar)];
+    return [...partes.map(c => de('nome', c)), de('apagar', cartao('Apagar', apagar))];
   });
   renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
   renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
+  mostrarParte(parte ? '' : (d.tasks.find(t => t.running) || d.tasks[0]).key);  // ao abrir: a tarefa em andamento
+  aoVivo(camera);
 }
 const filtros = {room: '', kind: '', limit: 100};
 function mostrarHistorico(d) {

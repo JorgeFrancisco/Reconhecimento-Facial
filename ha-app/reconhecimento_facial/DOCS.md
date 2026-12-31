@@ -216,7 +216,7 @@ que é a mesma pessoa.
 ### Cadastro guiado (juntar amostras de um ID)
 
 Quando a pessoa só passa de lado e a oferta não chega a aparecer, dá para juntar amostras
-dela a pedido: na aba **Pessoas**, abra a ficha dela, escolha a câmera e o tempo e aperte **Juntar amostras**. Durante
+dela a pedido: na aba **Pessoas**, abra a ficha dela, escolha a câmera, acima do vídeo, e o tempo e aperte **Juntar amostras**. Durante
 esse tempo (padrão de 30 segundos), o App guarda nesse ID os rostos bons (nítidos, de frente ou virados até uns 60 graus) que
 aparecerem; peça para a pessoa ficar **sozinha** na frente da câmera, começar olhando para ela e depois
 virar o rosto devagar para os dois lados. O andamento e o resultado
@@ -325,10 +325,11 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
 
 ## Gerenciar os cadastrados
 
-Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abrir a ficha:
+Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abrir a ficha. Ela tem as abas
+**Juntar amostras**, **Trocar foto**, **Renomear**, **Amostras** e **Apagar**; os dados da pessoa e a câmera ficam sempre à vista:
 
 - **Renomear:** não dá para usar o nome de outra pessoa.
-- **Trocar foto** (ex.: mão na frente do rosto): escolha a câmera (só ela troca a foto) e o tempo (padrão de 120 s, de 10 a 600).
+- **Trocar foto** (ex.: mão na frente do rosto): escolha a câmera acima do vídeo (só ela troca a foto) e o tempo (padrão de 120 s, de 10 a 600).
   Nesse tempo, a primeira foto aceitável da pessoa (de frente, nítida e com luz) troca a atual, e uma melhor ainda a troca até o
   fim. Sem nenhuma aceitável, fica a foto anterior. **Parar** encerra antes do tempo. **Cancelar e voltar foto** volta a foto de
   antes, mesmo se veio uma nova. A foto com o rosto coberto (mão, máscara) já vale um décimo da nota, mas o App nem sempre percebe

@@ -51,6 +51,7 @@ class PeoplePage:
             'different': lambda r: self.hub.set_different(self._text(r, 'choice'), True),
             'undo_different': lambda r: self.hub.set_different(self._text(r, 'choice'), False),
             'enroll': self._enroll,
+            'room': self._choose_room,
             'guided_start': self._guided_start,
             'guided_stop': lambda r: self._told('guided', self.hub.stop_guided()),
             'guided_cancel': lambda r: self._told('guided', self.app.cancel_guided()),
@@ -103,14 +104,27 @@ class PeoplePage:
                 return camera.room
         raise Refused('Ambiente não encontrado')
 
+    def _busy(self) -> bool:
+        return self.hub.guided.capture is not None or self.hub.photo_swap.swap is not None
+
+    def _choose_room(self, request: dict) -> str:
+        room = self._room(request)
+        if room != self.tasks.room:
+            if self._busy():
+                raise Refused('A câmera não pode ser trocada com uma tarefa em andamento')
+            self.tasks.choose_room(room)
+        return ''
+
     def _guided_start(self, request: dict) -> str:
         ident = self._id(request)
-        self.tasks.choose_guided(self._room(request), request.get('seconds'), request.get('record') is True)
+        self._choose_room(request)
+        self.tasks.choose_guided(request.get('seconds'), request.get('record') is True)
         return self._told('guided', self.app.start_guided(ident))
 
     def _photo_start(self, request: dict) -> str:
         ident = self._id(request)
-        self.tasks.choose_photo(self._room(request), request.get('seconds'))
+        self._choose_room(request)
+        self.tasks.choose_photo(request.get('seconds'))
         return self._told('photo', self.app.swap_photo(ident))
 
     def photo(self, ident: str) -> bytes:
@@ -196,6 +210,8 @@ class PeoplePage:
                        + (f' Para confirmar, digite {name}.' if named else '')},
             'was_person': [] if named else [{'id': i.id, 'name': f'{self.gallery.display_name(i)} ({i.id})'}
                                             for i in self.gallery.identities if self.gallery.has_name(i)],
+            'camera': {'room': next(c.slug for c in self.app.settings.cameras if c.room == self.tasks.room), 'locked': self._busy(),
+                       'rooms': [{'slug': c.slug, 'name': c.room} for c in self.app.settings.cameras]},
             'tasks': [self._guided_task(identity), self._photo_task(identity)],
         }
 
@@ -203,11 +219,7 @@ class PeoplePage:
         mine = owner is identity
         buttons = running if mine else [] if owner else [{'action': f'{key}_start', 'label': start, 'main': True}]
         busy = f'Em andamento para {self.gallery.display_name(owner)}' if owner and not mine else ''
-        return {'key': key, 'title': title, 'text': text, 'running': mine, 'busy': busy, 'buttons': buttons,
-                'rooms': [{'slug': c.slug, 'name': c.room} for c in self.app.settings.cameras]}
-
-    def _slug(self, room: str | None) -> str:
-        return next(c.slug for c in self.app.settings.cameras if c.room == room)
+        return {'key': key, 'title': title, 'text': text, 'running': mine, 'busy': busy, 'buttons': buttons}
 
     def _guided_task(self, identity: Identity) -> dict:
         capture = self.hub.guided.capture
@@ -217,7 +229,7 @@ class PeoplePage:
         kept = any(ident == identity.id for ident, _ in self.app.video.kept())
         if kept and not capture:
             task['buttons'].append({'action': 'video_delete', 'label': 'Apagar vídeo'})
-        return {**task, 'room': self._slug(self.tasks.guided_room), 'seconds': self.tasks.guided_seconds,
+        return {**task, 'seconds': self.tasks.guided_seconds,
                 'min': guided.MIN_DURATION, 'max': guided.MAX_DURATION, 'left': self.hub.guided.remaining(time.time()) if capture else '',
                 'status': self.tasks.guided_text if self.app.task_of['guided'] == identity.id else '',
                 'record': {'label': 'Gravar vídeo', 'note': 'Fica guardado por 1 hora na pasta Mídia do Home Assistant', 'on': self.tasks.record_guided}}
@@ -227,7 +239,7 @@ class PeoplePage:
         task = self._task('photo', 'Trocar foto', 'Durante o tempo escolhido, a primeira foto aceitável substitui a atual.',
                           swap.identity if swap else None, identity, 'Trocar foto',
                           [{'action': 'photo_stop', 'label': 'Parar', 'main': True}, {'action': 'photo_cancel', 'label': 'Cancelar e voltar foto'}])
-        return {**task, 'room': self._slug(self.tasks.photo_room), 'seconds': self.tasks.photo_seconds,
+        return {**task, 'seconds': self.tasks.photo_seconds,
                 'min': photo_swap.MIN_DURATION, 'max': photo_swap.MAX_DURATION,
                 'left': self.hub.photo_swap.remaining(time.time()) if swap else '',
                 'status': self.tasks.photo_text if self.app.task_of['photo'] == identity.id else '', 'record': None}

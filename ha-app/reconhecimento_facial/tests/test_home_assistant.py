@@ -46,14 +46,15 @@ class CommandsTest(base.AppTest):
 
     def test_camera_and_time_of_each_task_are_kept(self):
         tasks = self.app.tasks
-        tasks.choose_guided('Quarto', 45, True)
-        tasks.choose_photo('Quarto', 'abc')  # tempo inválido: fica o anterior
+        tasks.choose_room('Quarto')
+        tasks.choose_guided(45, True)
+        tasks.choose_photo('abc')  # tempo inválido: fica o anterior
         self.assertEqual(storage.load_prefs(), {'guided_room': 'Quarto', 'guided_seconds': 45, 'record_guided': True,
-                                               'photo_swap_room': 'Quarto', 'photo_swap_seconds': 120})
+                                               'photo_swap_seconds': 120})
         again = Tasks(['Sala', 'Quarto'])  # App reiniciado
-        self.assertEqual((again.guided_room, again.photo_room, again.guided_seconds, again.photo_seconds, again.record_guided),
-                         ('Quarto', 'Quarto', 45, 120, True))
-        self.assertEqual(Tasks(['Sala']).guided_room, 'Sala')  # a câmera escolhida foi removida
+        self.assertEqual((again.room, again.guided_seconds, again.photo_seconds, again.record_guided),
+                         ('Quarto', 45, 120, True))
+        self.assertEqual(Tasks(['Sala']).room, 'Sala')  # a câmera escolhida foi removida
 
     def test_general_switch_closes_every_camera_and_survives_a_restart(self):
         self.app.sync_video(self.app.rooms[0])

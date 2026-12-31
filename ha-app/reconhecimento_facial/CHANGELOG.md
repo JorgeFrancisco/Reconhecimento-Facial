@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.93
+
+- **Ficha da pessoa em abas:** Juntar amostras, Trocar foto, Renomear, Amostras e Apagar. Os dados da pessoa e a câmera
+  ficam sempre à vista, acima das abas.
+- **Uma escolha de câmera só na ficha**, ao lado do vídeo, para Juntar amostras e Trocar foto. Ela fica salva e não muda com uma tarefa em andamento.
+
 ## 1.3.92
 
 - **Região de exclusão inválida em outra cor:** os quadradinhos ficam em vermelho com a região válida e em âmbar com ela inválida.

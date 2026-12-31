@@ -58,13 +58,19 @@ class PeoplePageTest(AppTest):
         film.assert_called_once()
         self.app.tick_commands()
         capture = self.app.hub.guided.capture
-        self.assertEqual((capture.identity.id, self.app.tasks.guided_room, self.app.tasks.guided_seconds), (self.who, 'Quarto', 45))
+        self.assertEqual((capture.identity.id, self.app.tasks.room, self.app.tasks.guided_seconds), (self.who, 'Quarto', 45))
         mine, other = (self.page.person(i)['tasks'][0] for i in (self.who, self.visitor.id))
-        self.assertEqual(([b['action'] for b in mine['buttons']], mine['running'], mine['room']), (['guided_stop', 'guided_cancel'], True, 'quarto'))
+        self.assertEqual(([b['action'] for b in mine['buttons']], mine['running']), (['guided_stop', 'guided_cancel'], True))
+        camera = self.page.person(self.visitor.id)['camera']  # a mesma câmera em todas as fichas, presa enquanto houver tarefa
+        self.assertEqual((camera['room'], camera['locked'], [r['slug'] for r in camera['rooms']]), ('quarto', True, ['sala', 'quarto']))
+        with self.assertRaisesRegex(Refused, 'em andamento'):
+            self.do('room', room='sala')
         self.assertTrue(mine['left'] and mine['status'])
         self.assertEqual((other['buttons'], other['busy'], other['status']), ([], 'Em andamento para Ana', ''))
         self.do('guided_cancel', id=self.who)
         self.assertIsNone(self.app.hub.guided.capture)
+        self.do('room', room='sala')
+        self.assertEqual((self.app.tasks.room, self.page.person(self.who)['camera']['locked']), ('Sala', False))
         self.assertEqual([b['action'] for b in self.page.person(self.who)['tasks'][0]['buttons']], ['guided_start'])
         with mock.patch.object(self.app.video, 'kept', return_value=[(self.who, time.time())]):
             self.assertIn('video_delete', [b['action'] for b in self.page.person(self.who)['tasks'][0]['buttons']])
@@ -78,7 +84,7 @@ class PeoplePageTest(AppTest):
         self.do('photo_start', id=self.who, room='sala', seconds=20)
         self.app.tick_commands()
         task = self.page.person(self.who)['tasks'][1]
-        self.assertEqual((task['running'], task['room'], task['seconds']), (True, 'sala', 20))
+        self.assertEqual((task['running'], task['seconds'], self.app.tasks.room), (True, 20, 'Sala'))
         self.do('photo_cancel', id=self.who)
         self.assertFalse(self.app.hub.photo_swap.active)
         self.do('photo_start', id=self.who, room='sala', seconds=20)
