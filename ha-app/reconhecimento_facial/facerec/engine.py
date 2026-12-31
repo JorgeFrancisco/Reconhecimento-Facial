@@ -53,6 +53,7 @@ LOOKALIKE_SLACK = 0.10  # semelhança >= limiar - folga a alguém conhecido não
 NAME_INHERITANCE = 10.0
 NO_LIVENESS = 'sem_prova_de_vida (o modelo não carregou ou falhou)'
 LEARN_INTERVAL = 15.0  # s entre amostras novas guardadas da mesma trilha
+LIGHT_EVERY = 0.95  # s entre medidas da luz do ambiente com a imagem parada (1 por segundo, com folga para o ritmo do vídeo)
 MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
 MIN_ENROLL_CONFIDENCE = 0.8
@@ -140,6 +141,7 @@ class Engine:
         self.settings, self.camera = settings, camera
         self.refiner = refiner  # detector pequeno para achar o rosto no recorte do stream principal
         self.room_light = RoomLight(camera, light_reference)
+        self._light_at = float('-inf')  # última medida da luz
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
         self.detector, self.recognizer, self.quality = detector, recognizer, quality
         self.confirmer = Confirmer(settings, gallery, quality, camera.room)  # pessoa confirmada (desligado por padrão)
@@ -199,8 +201,8 @@ class Engine:
             f"brilho_rosto={face_light} "
             f"referencia={f'{ref:.0f}' if ref else '-'} "
             f"pouca_luz={s['night_frames']}/{s['frames']}"
-            + (f" movimento_camera={s['camera_motion']} economia={s['quiet_frames']}/{s['frames']}"
-               if self.camera.motion_entity else '')
+            + (f" movimento_camera={s['camera_motion']}" if self.camera.motion_entity else '')
+            + f" economia={s['quiet_frames']}/{s['frames']}"
             + (f" sem_sincronia={s['unsynced']} recorte_sem_rosto={s['refine_miss']}"
                f" sem_principal={s['no_detail']}"
                if self.camera.detect_source else '')
@@ -260,7 +262,7 @@ class Engine:
         if detail is not None:
             detail_size = detail.shape[:2]
         moved, exposure_stable = self.motion.update(frame, now)
-        self._measure_light(frame, now)
+        self._measure_light(frame, now, moved or not exposure_stable)
         self._pace_by_image(moved, now)
 
         occupied = bool(self.presence) or self.enrollment.awaited_in(self.presence, now)
@@ -366,10 +368,13 @@ class Engine:
             return
         self.second.reading(track.doubt, m, norm, lambda: face_crop(frame, face.landmarks))
 
-    def _measure_light(self, frame: np.ndarray, now: float) -> None:
-        """Luz do ambiente neste quadro, somada no resumo do minuto."""
+    def _measure_light(self, frame: np.ndarray, now: float, changing: bool) -> None:
+        """Luz do ambiente neste quadro, somada no resumo do minuto. Medida uma vez por segundo, ou em todo quadro
+        enquanto a imagem muda: a troca para o infravermelho vale na hora para as amostras."""
         light = self.room_light
-        light.measure(frame, now)
+        if changing or now - self._light_at >= LIGHT_EVERY:
+            light.measure(frame, now)
+            self._light_at = now
         self.stats['color'] += light.color
         self.stats['brightness'] += light.brightness
         self.stats['bright_part'] += light.bright
@@ -454,6 +459,7 @@ class Engine:
         self.pause()
         self.pace.restart()
         self.room_light.restart(now)
+        self._light_at = float('-inf')
         self._ignored_spots = []
         self.photo_places = PhotoPlaces()
         self.exclusion.restart()

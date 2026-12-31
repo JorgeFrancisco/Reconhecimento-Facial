@@ -65,6 +65,7 @@ IN_FULL = {'Desligado': CAMERA_OFF, 'Sem câmera': CAMERA_LOST}
 # situação: desenho que a página mostra ao lado do texto
 ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-off', NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared'}
 MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
+WATCHED = 3.0  # s depois do último pedido da página até a malha parar de ser desenhada
 NEW_BOXES = 5.0  # s de espera por quadrados novos
 NEW_FRAME = 1.0  # s de espera por uma imagem nova, para a página ao vivo
 GREEN = (80, 175, 76)  # quadrados dos rostos
@@ -94,6 +95,7 @@ class Panel:
         self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
+        self.asked_at: dict[str, float] = {}  # último pedido da malha ao vivo em cada ambiente
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], Any]]] = queue.SimpleQueue()
         self.views: dict[str, tuple[str, View]] = {}  # imagem mostrada -> (ambiente, pontos dela)
         self.saved = storage.load_regions()
@@ -159,6 +161,10 @@ class Panel:
     def _nobody(text: str) -> list[dict]:
         return [{'name': in_full(text) or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': []}]
 
+    def watching(self, slug: str) -> bool:
+        """Há alguma página aberta mostrando a malha deste ambiente?"""
+        return time.monotonic() - self.asked_at.get(slug, float('-inf')) < WATCHED
+
     def faces(self, slug, last: str) -> dict:
         """A lista com o rosto e a malha ao vivo, assim que houver outra: `last` é a versão que a página já tem.
 
@@ -167,7 +173,9 @@ class Panel:
         self._room(slug)
         entities, until = self.entities[slug], time.monotonic() + NEW_BOXES
         while (listed := entities.listed) is not None and listed.version == last and time.monotonic() < until:
+            self.asked_at[slug] = time.monotonic()
             time.sleep(0.05)
+        self.asked_at[slug] = time.monotonic()
         if listed is None or not entities.mesh_on:
             return {'people': [], 'version': ''}
         people = [{**card, **({'face': _inline(live[0]), 'mesh': _inline(live[1])} if live else {})} for card, live in zip(listed.cards, listed.live)]

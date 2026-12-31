@@ -208,6 +208,7 @@ class FacesOnThePageTest(AppTest):
             self.assertRegex(person['photo'], r'^api/photo\?id=FACE-\w+&v=\d+$')
             self.assertEqual(panel.faces('sala', '')['people'], [])  # malha desligada: não há nada ao vivo
             room.entities.mesh_on = True
+            self.assertTrue(panel.watching('sala'))  # o pedido da página, acima, liga o desenho
             self.turns(2)
         found = panel.faces('sala', '')
         self.assertTrue(found['people'][0]['face'].startswith('data:image/jpeg;base64,'))

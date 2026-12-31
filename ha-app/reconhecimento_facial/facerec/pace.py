@@ -14,6 +14,7 @@ QUIET_AFTER = 5.0  # s com o sensor de movimento da câmera desligado (e nada me
 # log (29/12/2026), a busca de um ambiente vazio ficou rápida sem nada se mexer, e o App quase dobrava a CPU.
 STIR = 0.002  # fração da imagem que mudou: menos que isto é imagem parada (vazia, fica em 0,0003 a 0,0008)
 CALM_AFTER = 10.0  # s de imagem parada, com o sensor da câmera desligado, para nada ter chegado ao ambiente
+STILL_FACTOR = 2.0  # com a imagem parada, o ritmo econômico espera este tanto a mais; qualquer mudança procura na hora
 PLACE_MEMORY = 120.0  # s que o lugar de um rosto que já acelerou a busca é lembrado
 SAME_PLACE_IOU = 0.3
 
@@ -29,6 +30,7 @@ class DetectionPace:
         # sensor de movimento da câmera (None: a câmera não tem, ou ele está indisponível)
         self.camera_motion: bool | None = None
         self.camera_quiet_since = 0.0
+        self.woke = False  # a imagem parada mudou: procurar já, sem esperar o intervalo
         self.saving = False  # no último quadro valeu o ritmo econômico (log de minuto)
 
     def restart(self) -> None:
@@ -53,6 +55,7 @@ class DetectionPace:
     def image_change(self, motion: float, now: float) -> None:
         """Quanto a imagem mudou neste quadro, mesmo pouco demais para contar como movimento."""
         if motion >= STIR:
+            self.woke = self.woke or self.calm(now)
             self.stirred_at = now
 
     def calm(self, now: float) -> bool:
@@ -86,7 +89,7 @@ class DetectionPace:
         """Está na hora de procurar rostos? Se estiver, conta a partir de agora."""
         detect = now - self.last_detection >= self._interval(now, occupied, everyone_known)
         if detect:
-            self.last_detection = now
+            self.last_detection, self.woke = now, False
         return detect
 
     def _interval(self, now: float, occupied: bool, everyone_known: bool) -> float:
@@ -96,15 +99,20 @@ class DetectionPace:
         if self.active(now) or occupied:
             slow = everyone_known and self._still(now) or now >= self.hurry_until and self.calm(now)
             return self.settings.steady_interval if slow else 0.0
-        if self.quiet(now):  # a câmera também não vê movimento: procura menos
+        if self.woke:
+            return 0.0
+        if self.quiet(now):  # nada se mexe no ambiente: procura menos
             self.saving = True
-            return self.settings.quiet_interval
+            return self.settings.quiet_interval * (STILL_FACTOR if self.calm(now) else 1.0)
         return self.settings.idle_interval
 
     def _still(self, now: float) -> bool:
         return self.settings.steady_interval > 0 and now - self.moved_at >= STEADY_AFTER_MOTION
 
     def quiet(self, now: float) -> bool:
-        """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto."""
+        """Câmera sem movimento há QUIET_AFTER s e o detector do App também quieto. Sem o sensor da câmera, o App
+        decide sozinho, e exige mais: a imagem inteira parada há CALM_AFTER s."""
+        if self.camera_motion is None:
+            return self.calm(now)
         return (self.camera_motion is False and now - self.camera_quiet_since >= QUIET_AFTER
                 and now - self.moved_at >= QUIET_AFTER)

@@ -99,6 +99,7 @@ class ListTest(SilentTest):
         self.detector.faces = []
         self.play(8)
         self.sala.entities.mesh_on = True
+        mock.patch.object(self.app.panel, 'watching', return_value=True).start()
         self.detector.faces = [FakeFace(100, 100)]
         self.play(10)
         self.assertEqual(self.last('estado'), 'Ana')

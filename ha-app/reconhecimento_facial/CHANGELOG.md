@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.89
+
+Menos uso do processador:
+
+- **Malha facial:** só é desenhada com a página do App aberta na aba Agora.
+- **Ambiente vazio e parado:** depois de 10 s sem nada mudar na imagem, o App espera o dobro do "Intervalo com a câmera parada" (5 s, no
+  padrão) entre uma procura e outra. Se algo mudar, ele procura na hora.
+- **Sem depender do sensor de movimento:** o próprio App percebe que o ambiente está parado, também em câmeras sem sensor no Home
+  Assistant ou com ele indisponível. O sensor continua valendo como ajuda, quando existe.
+- **Luminosidade:** medida uma vez por segundo com a imagem parada, no lugar de em todo quadro.
+
 ## 1.3.88
 
 - **Sem artigo nos nomes:** os textos usam sempre "ambiente" e o nome dele, como "Reconhecimento no ambiente Sala". O campo Artigo saiu do

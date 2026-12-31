@@ -228,6 +228,10 @@ class ListTest(base.AppTest):
         self.assertEqual([(c['name'], c['id'], c['notes']) for c in listed.cards], [('Ana', ana.id, [])])
         self.assertEqual(listed.live, [None])
         self.room.entities.mesh_on = True
+        with mock.patch.object(app_module, 'load_mesher') as load:  # nenhuma página aberta: nada é desenhado
+            self.assertEqual(self.publish(self.view(), known=['Ana']).live, [None])
+        load.assert_not_called()
+        self.app.panel.asked_at[self.room.camera.slug] = time.monotonic()
         mesher = mock.Mock(**{'predict.return_value': [types.SimpleNamespace(landmarks=np.zeros((478, 3)))]})
         with mock.patch.object(app_module, 'load_mesher', return_value=(mesher, mock.Mock())) as load:
             listed = self.publish(self.view(), self.stranger(), known=['Ana'])

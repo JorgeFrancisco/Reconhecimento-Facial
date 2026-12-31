@@ -507,7 +507,8 @@ class HomeAssistantApp:
             entities.listed = room.list_key = None
             return
         rows = self._list_rows(room, presence, now, tick)
-        live = mesh_on and any(view is not None for _, view in rows)
+        # a malha gasta muito: só é desenhada com alguma página aberta mostrando
+        live = mesh_on and self.panel.watching(room.camera.slug) and any(view is not None for _, view in rows)
         key = (
             tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,

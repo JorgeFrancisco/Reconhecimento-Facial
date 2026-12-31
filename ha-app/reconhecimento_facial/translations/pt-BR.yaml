@@ -43,7 +43,7 @@ configuration:
     description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Com ninguém no ambiente, procura rostos uma vez a cada este intervalo.'
   quiet_interval:
     name: Intervalo com a câmera parada (segundos)
-    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar imediatamente.'
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Com a imagem parada há 10 s, mesmo sem sensor, espera o dobro. Basta o sensor ligar ou algo mudar na imagem para voltar a procurar imediatamente.'
   confirm_people:
     name: Pessoa confirmada
     description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Ativa em cada ambiente o sensor Pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um ambiente, use o interruptor Confirmar pessoas dele.'

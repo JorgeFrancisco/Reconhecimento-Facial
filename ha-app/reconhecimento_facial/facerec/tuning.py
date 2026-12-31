@@ -72,7 +72,7 @@ OPTIONS = (
     Option('motion_sensitivity', PRESENCE, 'Sensibilidade a movimento', 'Parte da imagem que precisa mudar para o App procurar rostos na hora. Menor: mais sensível.',
            NUMBER, 0.04, 0, 1, 0.01),
     Option('idle_interval', PRESENCE, 'Intervalo com o ambiente vazio (s)', 'Com ninguém no ambiente, o App procura rostos uma vez a cada intervalo.', NUMBER, 0.5, 0.2, 10, 0.1),
-    Option('quiet_interval', PRESENCE, 'Intervalo com a câmera parada (s)', 'O mesmo, com o sensor de movimento da câmera desligado. Só para câmeras com sensor.',
+    Option('quiet_interval', PRESENCE, 'Intervalo com a câmera parada (s)', 'O mesmo, com o sensor de movimento da câmera desligado. Com a imagem parada há 10 s, mesmo sem sensor, espera o dobro; se algo mudar, procura na hora.',
            NUMBER, 2.5, 0.2, 30, 0.1),
     Option('detector', WORK, 'Modelo que procura rostos', 'SCRFD acha mais rostos de perfil e usa menos processador.', CHOICE, 'scrfd',
            choices=(('scrfd', 'SCRFD'), ('retinaface', 'RetinaFace'))),

@@ -1705,15 +1705,59 @@ class CameraMotionTest(unittest.TestCase):
             self.engine.process(FRAME, self.now)
         return self.engine.stats['detections'] - before
 
-    def test_without_the_sensor_the_empty_room_is_checked_every_half_second(self):
-        self.empty_frames(10)
-        self.assertEqual(self.empty_frames(10), 20)
+    def test_without_the_sensor_the_app_saves_by_itself_in_a_still_image(self):
+        self.empty_frames(7)  # 6 s no modo rápido depois do primeiro quadro
+        self.assertEqual(self.empty_frames(2), 4)  # ainda não está parada há 10 s: a cada 0,5 s
+        self.empty_frames(6)
+        self.assertEqual(self.empty_frames(20), 4)
+        self.assertIn('economia=', self.engine.stats_report(self.engine._stats_since + 61))
+
+    def test_without_the_sensor_a_small_change_searches_at_once(self):
+        self.empty_frames(15)
+        while not self.empty_frames(0.25):
+            pass
+        self.empty_frames(1)
+        changed = FRAME.copy()
+        changed[200:240, 300:340] = 255 - changed[200:240, 300:340]
+        before = self.engine.stats['detections']
+        self.now += 0.25
+        self.engine.process(changed, self.now)
+        self.assertEqual(self.engine.stats['detections'], before + 1)
+        self.assertGreaterEqual(self.empty_frames(5), 9)  # e segue a cada 0,5 s até a imagem parar de novo
 
     def test_quiet_camera_saves_detections(self):
         self.engine.set_camera_motion(False, self.now)
-        self.empty_frames(10)  # 5 s até começar a economizar
-        self.assertEqual(self.empty_frames(10), 4)  # uma a cada 2,5 s
+        self.empty_frames(15)  # 5 s até começar a economizar, 10 s até a imagem contar como parada
+        self.assertEqual(self.empty_frames(20), 4)  # uma a cada 5 s
         self.assertIn('economia=', self.engine.stats_report(self.engine._stats_since + 61))
+
+    def test_small_change_in_a_still_image_searches_at_once(self):
+        self.engine.set_camera_motion(False, self.now)
+        self.empty_frames(15)
+        while not self.empty_frames(0.25):  # até logo depois de uma procura
+            pass
+        self.empty_frames(1)
+        changed = FRAME.copy()
+        changed[200:240, 300:340] = 255 - changed[200:240, 300:340]  # menos de 1%: não conta como movimento
+        before = self.engine.stats['detections']
+        self.now += 0.25
+        self.engine.process(changed, self.now)
+        self.assertEqual(self.engine.stats['detections'], before + 1)
+        for _ in range(20):  # 5 s mudando sem parar: volta ao intervalo de 2,5 s, não a todo quadro
+            self.now += 0.25
+            self.engine.process(FRAME if _ % 2 else changed, self.now)
+        self.assertEqual(self.engine.stats['detections'], before + 3)
+
+    def test_light_is_measured_once_a_second_while_nothing_changes(self):
+        self.empty_frames(10)
+        with mock.patch.object(self.engine.room_light, 'measure', wraps=self.engine.room_light.measure) as measure:
+            self.empty_frames(10)
+            self.assertEqual(measure.call_count, 10)
+            measure.reset_mock()
+            self.now += 0.25
+            self.engine.process(DARK, self.now)  # a câmera passou para o infravermelho: vale neste quadro
+            measure.assert_called_once()
+        self.assertTrue(self.engine.night)
 
     def test_camera_motion_speeds_up_at_once(self):
         self.engine.set_camera_motion(False, self.now)
@@ -1788,8 +1832,8 @@ class CameraMotionTest(unittest.TestCase):
         self.engine.set_camera_motion(True, self.now + 20)
         self.assertFalse(self.engine.pace.calm(self.now + 60))
 
-    def test_sensor_unavailable_goes_back_to_normal(self):
+    def test_sensor_unavailable_leaves_the_app_deciding_by_itself(self):
         self.engine.set_camera_motion(False, self.now)
-        self.empty_frames(10)
+        self.empty_frames(15)
         self.engine.set_camera_motion(None, self.now)
-        self.assertEqual(self.empty_frames(10), 20)
+        self.assertEqual(self.empty_frames(20), 4)  # a imagem continua parada: segue economizando
