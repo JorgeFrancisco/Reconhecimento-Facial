@@ -1,58 +1,58 @@
 configuration:
   cameras:
     name: Cameras
-    description: 'One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.living_room_motion_alarm), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the dashboard box stays in step with the video) and source is used only to recognize, on the face crop.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream); article (optional): "a" or "o", the Portuguese article used in entity names ("na Sala", "no Escritório"). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.living_room_motion_alarm), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the dashboard box stays in step with the video) and source is used only to recognize, on the face crop.'
   names:
     name: Rename IDs (optional)
     description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed from HA. The easiest way is the "Renomear ID" button in the Gerenciamento tab.
   threshold:
     name: Recognition threshold
-    description: Minimum similarity (0.2 to 0.9) to consider it the same person. Higher = stricter.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Minimum similarity (0.2 to 0.9) to consider it the same person. Higher = stricter.'
   margin:
     name: Margin between people
-    description: How much the similarity to the best match must exceed the second best to assign the name. When in doubt, shows "Incerto".
+    description: 'Used only the first time the app starts. After that, change it on the app page. How much the similarity to the best match must exceed the second best to assign the name. When in doubt, shows "Incerto".'
   learn_threshold:
     name: Learning threshold
-    description: Only stores a new sample of the person when the similarity is above this value (avoids mixing people up).
+    description: 'Used only the first time the app starts. After that, change it on the app page. Only stores a new sample of the person when the similarity is above this value (avoids mixing people up).'
   learn_min_quality:
     name: Minimum quality to learn
-    description: Minimum face quality (0 to 1, eDifFIQA model) to store a new sample. Small faces, far from the camera, score low; 0.35 accepts them without accepting bad frames.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Minimum face quality (0 to 1, eDifFIQA model) to store a new sample. Small faces, far from the camera, score low; 0.35 accepts them without accepting bad frames.'
   presence_timeout:
     name: Presence time (seconds)
-    description: How long the person is still considered "in the room" after the face was last seen.
+    description: 'Used only the first time the app starts. After that, change it on the app page. How long the person is still considered "in the room" after the face was last seen.'
   fps:
     name: Frames per second
-    description: How many frames to analyze per second when someone is in the room.
+    description: 'Used only the first time the app starts. After that, change it on the app page. How many frames to analyze per second when someone is in the room.'
   detector:
     name: Face detection model
-    description: scrfd (default) finds more faces in profile and uses slightly less CPU. retinaface is the model used up to version 1.3.38. The gallery works with both.
+    description: 'Used only the first time the app starts. After that, change it on the app page. scrfd (default) finds more faces in profile and uses slightly less CPU. retinaface is the model used up to version 1.3.38. The gallery works with both.'
   threads:
     name: CPU cores
-    description: How many cores each model may use.
+    description: 'Used only the first time the app starts. After that, change it on the app page. How many cores each model may use.'
   parallel_cameras:
     name: Analyze cameras at the same time
-    description: 'On (default), the App analyzes several cameras together, one per processor core, and keeps the pace better when more than one has movement. The cores are shared among the cameras, up to the "CPU cores" value for each model. Off, it analyzes one camera at a time. With a single camera, nothing changes.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. On (default), the App analyzes several cameras together, one per processor core, and keeps the pace better when more than one has movement. The cores are shared among the cameras, up to the "CPU cores" value for each model. Off, it analyzes one camera at a time. With a single camera, nothing changes.'
   min_enroll_face_size:
     name: Minimum new-person face size (px)
-    description: Minimum face size, in pixels, to count as a sample of the new person. Smaller faces are still recognized.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Minimum face size, in pixels, to count as a sample of the new person. Smaller faces are still recognized.'
   motion_sensitivity:
     name: Motion sensitivity
-    description: Fraction of the image that must change to analyze immediately while the room is empty. Higher ignores blinking lights.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Fraction of the image that must change to analyze immediately while the room is empty. Higher ignores blinking lights.'
   idle_interval:
     name: Empty-room interval (seconds)
-    description: With nobody in the room, looks for faces once every this many seconds.
+    description: 'Used only the first time the app starts. After that, change it on the app page. With nobody in the room, looks for faces once every this many seconds.'
   quiet_interval:
     name: Still-camera interval (seconds)
-    description: Only for cameras with motion_entity. With nobody in the room and the camera's motion sensor off (and nothing changing in the image), looks for faces once every this many seconds, saving CPU. The sensor turning on brings the search back at once.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Only for cameras with motion_entity. With nobody in the room and the camera''s motion sensor off (and nothing changing in the image), looks for faces once every this many seconds, saving CPU. The sensor turning on brings the search back at once.'
   confirm_people:
     name: Confirmed person
-    description: Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.
+    description: 'Used only the first time the app starts. After that, change it on the app page. Adds the Confirmed person and Confidence sensors to each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.'
   suspend_samples:
     name: Suspend samples of someone else
-    description: 'When on, a sample that strong evidence shows belongs to another enrolled person stops being used for recognition and learning. It is not deleted and can be restored. When off, the App only warns.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. When on, a sample that strong evidence shows belongs to another enrolled person stops being used for recognition and learning. It is not deleted and can be restored. When off, the App only warns.'
   second_model:
     name: Second model when in doubt
-    description: When recognition finds someone similar but is not sure (dark, blurred or turned face), a larger model checks the best faces and may confirm the name about 1 second later. It uses more CPU at those moments and more memory, and downloads 174 MB the first time. It only helps people with at least 10 new samples. After turning it on, use Juntar amostras with each person.
+    description: 'Used only the first time the app starts. After that, change it on the app page. When recognition finds someone similar but is not sure (dark, blurred or turned face), a larger model checks the best faces and may confirm the name about 1 second later. It uses more CPU at those moments and more memory, and downloads 174 MB the first time. It only helps people with at least 10 new samples. After turning it on, use Juntar amostras with each person.'
   export_gallery:
     name: Export gallery to /share
     description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. The copy is made once, when the App starts with this option on, and is deleted automatically after 24 hours. Keep it off in normal use.

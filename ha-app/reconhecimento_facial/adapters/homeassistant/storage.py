@@ -30,6 +30,7 @@ SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecim
 LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
 REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
 HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
+SETTINGS = DATA / 'settings.json'  # câmeras e ajustes feitos na página do App
 PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'
@@ -66,6 +67,29 @@ def load_switches() -> tuple[bool, dict[str, set[str]]]:
 
 def save_switches(all_on: bool, kept: dict[str, set[str]]) -> bool:
     return _write_json(SWITCHES, {'all_on': all_on, **{key: sorted(slugs) for key, slugs in kept.items()}})
+
+
+def load_settings() -> dict | None:
+    """Câmeras e ajustes da página (None: ainda não copiados das opções do HA). Ilegível, vale a cópia anterior."""
+    for path in (SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak')):
+        try:
+            raw = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(raw, dict) and raw.get('cameras'):
+                return raw
+            log(f'{path.name} incompleto')
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as e:
+            log(f'{path.name} ilegível: {type(e).__name__}')
+    return None
+
+
+def save_settings(settings: dict) -> bool:
+    try:
+        shutil.copyfile(SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak'))
+    except OSError:
+        pass  # ainda não existe, ou sem espaço: a gravação abaixo diz
+    return _write_json(SETTINGS, settings)
 
 
 def load_prefs() -> dict:

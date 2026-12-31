@@ -37,7 +37,8 @@ confirmação no celular. Use à vontade para presença e conforto: luz, avisos,
 
 ## Várias câmeras
 
-Na opção **Câmeras**, coloque uma linha por ambiente:
+Na primeira vez, as câmeras e os ajustes vêm das opções do App. Depois disso, vale o que estiver nas abas **Câmeras** e **Ajustes** da
+página do App, e mudar essas opções não tem mais efeito. Na opção **Câmeras**, coloque uma linha por ambiente:
 
 ```yaml
 - room: Sala
@@ -149,7 +150,8 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra. São os mesmos comandos do painel do Home Assistant.
 - **Histórico:** quem esteve em cada ambiente, as passagens e as mudanças de luz dos últimos 30 dias, só com texto e números.
-- **Câmeras:** o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
+- **Ajustes:** os limites do reconhecimento, do aprendizado, do ritmo e do processamento, com o valor padrão de cada um.
+- **Câmeras:** acrescentar, testar, editar e remover câmeras, o interruptor geral, os botões de cada câmera e a região de exclusão. São os mesmos interruptores do Home Assistant: mudar em um
   lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
 
 ## Região de exclusão

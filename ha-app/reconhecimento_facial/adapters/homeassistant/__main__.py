@@ -22,6 +22,7 @@ import os
 import signal
 import sys
 import time
+import zlib
 from typing import Any
 
 from . import storage
@@ -33,7 +34,7 @@ from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
-from facerec.history import DAYS, LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
+from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.gallery.sample import info_of, rooms_text, sample_rows, sides_count  # noqa: E402
@@ -48,17 +49,19 @@ from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels, photo_label  # noqa: E402
 
+from .config_page import ConfigPage, load  # noqa: E402
 from .export import ExportedCopy  # noqa: E402
 from .guided_video import GuidedVideo  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
-from .mqtt import Publisher, accepted_cameras  # noqa: E402
+from .mqtt import Listed, Publisher, accepted_cameras  # noqa: E402
 from .panel import Panel  # noqa: E402
 from .people import PeoplePage  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 
 GALLERY_RESEND = 600.0  # s entre reenvios da imagem da galeria (não é retida)
 CHOSEN_ROWS = 85  # amostras na tabela do painel, as mais novas: acima de 16384 bytes o HA não grava no histórico
+NEW_PERSON_TITLE = 'Pessoa nova'
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
 # A lista é reenviada de tempos em tempos, mesmo vazia: o cartão "ao vivo" do HA só desenha uma imagem
 # quando chega a seguinte. Um cartão aberto depois do último envio ficaria em branco, e um celular que
@@ -77,7 +80,7 @@ def cpu_part(what: str) -> str:
 def load_settings() -> Settings:
     raw = json.loads((storage.DATA / 'options.json').read_text(encoding='utf-8'))
     migrated = migrate_options(OPTION_KEYS)
-    return Settings.from_options({**raw, **migrated} if migrated else raw)
+    return load({**raw, **migrated} if migrated else raw)
 
 
 def open_gallery(settings: Settings) -> Gallery:
@@ -114,6 +117,8 @@ def camera_text(c) -> str:
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
 
 
+RESTART_DELAY = 1.0  # s até reiniciar depois de um ajuste na página
+CLOSING = 1.5  # s para os leitores de vídeo e o MQTT terminarem
 OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
 VIDEO_NOTE = 8.0  # s que o resultado do botão Apagar vídeo aparece no sensor
 REGION_WARN_AFTER = 120.0  # s sem ser válida até a região virar aviso no HA (à noite, 80 s já ocorreram e passaram)
@@ -153,7 +158,7 @@ class HomeAssistantApp:
     def __init__(self) -> None:
         self.cpu_parts = cpu = CpuParts()  # CPU de cada parte, no resumo de minuto
         self.settings = s = load_settings()
-        s.cameras = accepted_cameras(s.cameras)  # sem ambientes com entidades de mesmo identificador no HA
+        s.cameras = accepted_cameras(s.cameras, s.shared)  # sem ambientes com entidades de mesmo identificador no HA
         if not s.cameras:
             log('App parado: nenhum ambiente válido na opção "cameras"')
             raise SystemExit(1)
@@ -187,7 +192,8 @@ class HomeAssistantApp:
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
                        open_second(s, self.gallery))
-        self.pub = Publisher(s.cameras)
+        s.shared = s.shared or s.cameras[0].slug
+        self.pub = Publisher(s.cameras, s.shared)
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
         for camera in s.cameras:
@@ -195,7 +201,9 @@ class HomeAssistantApp:
             motor.start()
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
-        self.history = self.panel.history = History(storage.HISTORY, storage.load_prefs().get('history_days', DAYS))
+        self.history = self.panel.history = History(storage.HISTORY, s.history_days)
+        self.panel.config = ConfigPage(self)
+        self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
         self.report = MinuteReport(cpu)
         self.motion = CameraMotion([c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
@@ -221,9 +229,21 @@ class HomeAssistantApp:
             self.guarded('vídeo do Juntar amostras', self.video.stop)
             self.guarded('fechar o histórico', self.history.close)
 
+    def restart(self) -> None:
+        """Reinicia só o programa, daqui a pouco: antes, a página recebe a resposta."""
+        self.restart_at = time.monotonic() + RESTART_DELAY
+
+    def close(self) -> None:
+        """Fecha as câmeras e o MQTT, para o programa recomeçar. Saindo assim, o HA mantém os últimos estados."""
+        for room in self.rooms:
+            if room.on:
+                self.guarded(f'fechar {room.camera.of_room}', room.close)
+        self.guarded('fechar o MQTT', self.pub.cli.disconnect)
+        time.sleep(CLOSING)
+
     def loop(self) -> None:
         interval = 1.0 / self.settings.fps
-        while True:
+        while self.restart_at is None or time.monotonic() < self.restart_at:
             start = time.monotonic()  # com o relógio do sistema, ele voltar 1 h faria o laço dormir 1 h
             self.guarded('comandos', self.handle_commands)
             self.guarded('página do App', self.panel.tick)
@@ -315,7 +335,7 @@ class HomeAssistantApp:
         if not room.on or not confirmer.enabled:
             text = 'Desligado'
         elif not self.settings.confirm_people:  # o interruptor do ambiente, sozinho, não liga
-            text = 'Desligado nas opções do App'
+            text = 'Desligado na aba Ajustes'
         elif room.error:
             text = ANALYSIS_ERROR
         elif not room.connected:
@@ -552,8 +572,17 @@ class HomeAssistantApp:
     def people_in(self, slug: str) -> list[dict]:
         """Quem está no ambiente, para a página do App: nome, ID e a cor da pessoa, a mesma da galeria."""
         names = next(room.names for room in self.rooms if room.camera.slug == slug)
-        rows = [self.person_row(name, '') for name in names if name != NEW_PERSON or self.hub.enrollment.active]
-        return [{'name': row.name, 'id': row.ident, 'color': '#{2:02x}{1:02x}{0:02x}'.format(*row_color(row))} for row in rows]
+        listed = next(room.entities.listed for room in self.rooms if room.camera.slug == slug)
+        if listed is not None:
+            return listed.cards
+        return [self._card(self.person_row(name, ''), False) for name in names if name != NEW_PERSON or self.hub.enrollment.active]
+
+    def _card(self, row: Row, photo_on: bool) -> dict:
+        """Uma linha da lista, pronta para a página do App."""
+        new = row.name == NEW_PERSON_TITLE
+        photo = f'api/photo?id={"nova" if new else row.ident}&v={zlib.crc32(row.photo)}' if photo_on and row.photo else ''
+        return {'name': row.name, 'id': 'Cadastre na aba Pessoas' if new else row.ident, 'color': '#{2:02x}{1:02x}{0:02x}'.format(*row_color(row)),
+                'photo': photo, 'notes': [text[:1].upper() + text[1:] for text in (row.status, row.extra.replace('.', ',')) if text]}
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
@@ -564,8 +593,10 @@ class HomeAssistantApp:
         engine, entities = room.engine, room.entities
         now, tick, mesh_on = time.time(), time.monotonic(), entities.mesh_on
         if tick < self.pub.images_after:
+            entities.listed = None
             return
         if not (mesh_on or entities.photo_on):
+            entities.listed = None
             if entities.photos_pending:
                 entities.photos(room_panel([], False, LIST_OFF, False))
                 room.list_key, room.list_sent_at, entities.photos_pending = None, tick, False
@@ -584,6 +615,7 @@ class HomeAssistantApp:
             self.mesh_retry_at = tick + MESH_RETRY
             self.guarded(f'malha {room.camera.of_room}', self._draw_live, room, rows)
         entities.photos(room_panel([r for r, _ in rows], mesh_on, empty, entities.photo_on))
+        entities.listed = Listed(str(tick), [self._card(r, entities.photo_on) for r, _ in rows], [r.live for r, _ in rows])
         room.list_key, room.list_sent_at, entities.photos_pending = key, tick, False
 
     def _faces_by_person(self, faces: list) -> tuple[dict[str, FaceView], list[FaceView]]:
@@ -624,7 +656,7 @@ class HomeAssistantApp:
     def person_row(self, name: str, status: str) -> Row:
         if name == NEW_PERSON:
             candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está no painel
-            return Row('Pessoa nova', 'digite o nome abaixo para cadastrar',
+            return Row(NEW_PERSON_TITLE, 'digite o nome abaixo para cadastrar',
                        candidate.photo if candidate else None, status, known=False)
         identity = self.gallery.by_name(name)
         visitor = name.startswith('Desconhecido (')
@@ -639,7 +671,7 @@ class HomeAssistantApp:
             if view is not None and room.frame is not None:
                 row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
                 x1, y1, x2, y2 = view.face.bbox[:4]
-                row.extra = f'semelhanca {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
+                row.extra = f'semelhança {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
         self.mesh_retry_at = 0.0  # funcionou
 
     @staticmethod
@@ -738,6 +770,9 @@ def main() -> None:
     app = HomeAssistantApp()
     app.guarded('abrir a página do App', app.panel.start)
     app.run()
+    log('Reiniciando para aplicar as alterações')
+    app.close()
+    os.execv(sys.executable, sys.orig_argv)  # o mesmo processo recomeça do zero, sem depender do HA
 
 
 if __name__ == '__main__':

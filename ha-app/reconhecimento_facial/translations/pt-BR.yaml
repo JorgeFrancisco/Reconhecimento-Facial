@@ -1,58 +1,58 @@
 configuration:
   cameras:
     name: Câmeras
-    description: 'Uma por ambiente. room: nome do ambiente ("Sala", "Recepção"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada ambiente vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera imediatamente, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Uma por ambiente. room: nome do ambiente ("Sala", "Recepção"); source: endereço RTSP da câmera (ex.: stream do go2rtc); article (opcional): "a" ou "o", para os nomes das entidades ("na Sala", "no Escritório"). Cada ambiente vira um dispositivo no HA, que pode ser posto na área dele. A galeria e o cadastro são comuns a todos. motion_entity (opcional): sensor de movimento da própria câmera no HA (ex.: binary_sensor.sala_motion_alarm), se ela tiver; quando ele liga, a busca por rostos acelera imediatamente, e com ele desligado e nada se mexendo ela fica mais espaçada (ver "Intervalo com a câmera parada"). detect_source (opcional): stream secundário da mesma câmera (ex.: o mesmo endereço com subtype=1, 640x480); nele o App acha e acompanha os rostos (o quadrado do painel fica junto com o vídeo), e o source fica só para reconhecer, no recorte do rosto.'
   names:
     name: Renomear IDs (opcional)
     description: Uma linha por ID, no formato FACE-XXXXXXXX=Nome. O nome fica gravado na galeria; enquanto o ID estiver aqui, ele não pode ser renomeado pelo HA. Recomenda-se renomear na aba Gerenciamento (botão "Renomear ID").
   threshold:
     name: Limiar de reconhecimento
-    description: Similaridade mínima (0,2 a 0,9) para considerar que é a mesma pessoa. Maior = mais rigoroso.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Similaridade mínima (0,2 a 0,9) para considerar que é a mesma pessoa. Maior = mais rigoroso.'
   margin:
     name: Margem entre pessoas
-    description: Quanto a semelhança com a melhor pessoa precisa superar a segunda para dar o nome. Na dúvida, mostra "Incerto".
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Quanto a semelhança com a melhor pessoa precisa superar a segunda para dar o nome. Na dúvida, mostra "Incerto".'
   learn_threshold:
     name: Limiar para aprender
-    description: Só guarda uma amostra nova da pessoa quando a semelhança passa deste valor (evita misturar pessoas).
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Só guarda uma amostra nova da pessoa quando a semelhança passa deste valor (evita misturar pessoas).'
   learn_min_quality:
     name: Qualidade mínima para aprender
-    description: Nota mínima do rosto (0 a 1, modelo eDifFIQA) para guardar amostra nova. Rosto pequeno, longe da câmera, tem nota baixa; 0,35 aceita esses rostos sem aceitar quadros ruins.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Nota mínima do rosto (0 a 1, modelo eDifFIQA) para guardar amostra nova. Rosto pequeno, longe da câmera, tem nota baixa; 0,35 aceita esses rostos sem aceitar quadros ruins.'
   presence_timeout:
     name: Tempo de presença (segundos)
-    description: Por quanto tempo a pessoa continua "no ambiente" depois da última vez que o rosto foi visto.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Por quanto tempo a pessoa continua "no ambiente" depois da última vez que o rosto foi visto.'
   fps:
     name: Quadros por segundo
-    description: Quantos quadros analisar por segundo quando há alguém no ambiente.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Quantos quadros analisar por segundo quando há alguém no ambiente.'
   detector:
     name: Modelo que procura rostos
-    description: scrfd (padrão) acha mais rostos de perfil e gasta um pouco menos de CPU. retinaface é o modelo usado até a versão 1.3.38. A galeria serve para os dois.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. scrfd (padrão) acha mais rostos de perfil e gasta um pouco menos de CPU. retinaface é o modelo usado até a versão 1.3.38. A galeria serve para os dois.'
   threads:
     name: Núcleos de CPU
-    description: Quantos núcleos cada modelo pode usar.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Quantos núcleos cada modelo pode usar.'
   parallel_cameras:
     name: Analisar câmeras ao mesmo tempo
-    description: 'Ligado (padrão), o App analisa várias câmeras juntas, uma por núcleo do processador, e mantém melhor o ritmo quando há movimento em mais de uma. Os núcleos são divididos entre as câmeras, até o valor de "Núcleos de CPU" para cada modelo. Desligado, analisa uma câmera de cada vez. Com uma câmera só, não muda nada.'
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Ligado (padrão), o App analisa várias câmeras juntas, uma por núcleo do processador, e mantém melhor o ritmo quando há movimento em mais de uma. Os núcleos são divididos entre as câmeras, até o valor de "Núcleos de CPU" para cada modelo. Desligado, analisa uma câmera de cada vez. Com uma câmera só, não muda nada.'
   min_enroll_face_size:
     name: Tamanho mínimo da pessoa nova (px)
-    description: Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Tamanho mínimo do rosto, em pixels, para contar como amostra da pessoa nova. Rostos menores ainda são reconhecidos.'
   motion_sensitivity:
     name: Sensibilidade a movimento
-    description: Fração da imagem que precisa mudar para analisar imediatamente com o ambiente vazio. Alto ignora luzes piscando.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Fração da imagem que precisa mudar para analisar imediatamente com o ambiente vazio. Alto ignora luzes piscando.'
   idle_interval:
     name: Intervalo com o ambiente vazio (segundos)
-    description: Com ninguém no ambiente, procura rostos uma vez a cada este intervalo.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Com ninguém no ambiente, procura rostos uma vez a cada este intervalo.'
   quiet_interval:
     name: Intervalo com a câmera parada (segundos)
-    description: Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar imediatamente.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Só para câmeras com motion_entity. Com ninguém no ambiente e o sensor de movimento da câmera desligado (e nada mudando na imagem), procura rostos uma vez a cada este intervalo, economizando processamento. Basta o sensor ligar para voltar a procurar imediatamente.'
   confirm_people:
     name: Pessoa confirmada
-    description: Cria em cada ambiente os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um ambiente, use o interruptor Confirmar pessoas dele.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Cria em cada ambiente os sensores Pessoa confirmada e Confiança da pessoa confirmada, com regras mais rigorosas que o Quem está. Precisa do rosto de frente, em vários quadros seguidos, com semelhança de 0,60 ou mais e prova de vida. Não funciona no infravermelho. Usa mais processamento enquanto confirma. Vale para todas as câmeras; para desligar só um ambiente, use o interruptor Confirmar pessoas dele.'
   suspend_samples:
     name: Suspender amostras de outra pessoa
-    description: 'Ligado, a amostra de um cadastro que, com evidências fortes, é de outra pessoa cadastrada sai do reconhecimento e do aprendizado. Ela não é apagada e pode ser restaurada na lista "Amostra suspensa para restaurar". Desligado, o App só avisa no sensor "Amostras suspeitas".'
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Ligado, a amostra de um cadastro que, com evidências fortes, é de outra pessoa cadastrada sai do reconhecimento e do aprendizado. Ela não é apagada e pode ser restaurada na lista "Amostra suspensa para restaurar". Desligado, o App só avisa no sensor "Amostras suspeitas".'
   second_model:
     name: Segundo modelo na dúvida
-    description: Quando o reconhecimento acha alguém parecido, mas sem certeza (rosto escuro, borrado ou de lado), um modelo maior confere os melhores rostos e pode confirmar o nome, cerca de 1 segundo depois. Usa mais processador nesses momentos e mais memória, e baixa 174 MB na primeira vez. Ele só ajuda quem tiver pelo menos 10 amostras novas. Depois de ligar, use Juntar amostras com cada pessoa.
+    description: 'Usada só na primeira vez que o App inicia. Depois, altere na página do App. Quando o reconhecimento acha alguém parecido, mas sem certeza (rosto escuro, borrado ou de lado), um modelo maior confere os melhores rostos e pode confirmar o nome, cerca de 1 segundo depois. Usa mais processador nesses momentos e mais memória, e baixa 174 MB na primeira vez. Ele só ajuda quem tiver pelo menos 10 amostras novas. Depois de ligar, use Juntar amostras com cada pessoa.'
   export_gallery:
     name: Exportar galeria para o /share
     description: Copia a galeria e as fotos para /share/reconhecimento_facial, para outra instalação do App importar. A cópia é feita uma vez, ao iniciar o App com a opção ligada, e apagada automaticamente depois de 24 horas. Deixe desligado no uso normal.

@@ -69,16 +69,17 @@ SHARED_SUFFIXES = (
 )
 
 
-def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
+def accepted_cameras(cameras: list[CameraConfig], shared: str = '') -> list[CameraConfig]:
     """Ambientes cujas entidades não colidem com as de um ambiente anterior (na ordem das opções).
 
     Recusa, com o motivo no log, o ambiente de nome sem letras ou números latinos (slug vazio) e o
     que geraria um unique_id já usado: mesmo slug ("Sala 1" e "Sala-1", "Escritório" e
     "Escritorio") ou slug igual ao de outro ambiente com um sufixo ("Sala Luz" e a "Luz na Sala").
-    O primeiro ambiente aceito é o dono das entidades comuns.
+    `shared`: identificador das entidades comuns, mesmo que a câmera dele não exista mais ('': o do primeiro aceito).
     """
     accepted: list[CameraConfig] = []
-    owner: dict[str, str] = {}  # unique_id -> quem já usa
+    # unique_id -> quem já usa
+    owner = {f'{shared}{suffix}': 'as entidades comuns' for suffix in SHARED_SUFFIXES} if shared else {}
     for camera in cameras:
         slug = camera.slug
         if not slug.strip('_'):
@@ -86,7 +87,7 @@ def accepted_cameras(cameras: list[CameraConfig]) -> list[CameraConfig]:
                 '(eles formam o identificador das entidades no HA)')
             continue
         uids = {f'{slug}{suffix}': f'"{camera.room}"' for suffix in ROOM_SUFFIXES}
-        if not accepted:
+        if not accepted and not shared:
             uids |= {f'{slug}{suffix}': 'as entidades comuns' for suffix in SHARED_SUFFIXES}
         clash = next((uid for uid in uids if uid in owner), None)
         if clash is not None:
@@ -126,6 +127,13 @@ def photo_seconds(value, fallback: float = photo_swap.DURATION) -> float:
         return min(max(float(value), photo_swap.MIN_DURATION), photo_swap.MAX_DURATION)
     except (TypeError, ValueError):
         return fallback
+
+
+class Listed(NamedTuple):
+    """A lista de quem está no ambiente, como a página a mostra. Trocada inteira: a página lê fora do laço principal."""
+    version: str
+    cards: list[dict]
+    live: list[tuple | None]  # (rosto, malha) ao vivo de cada linha, se houver
 
 
 class Switch(NamedTuple):
@@ -181,11 +189,13 @@ class Room:
         self.mesh_on = self.angle_on = self.marks_on = False
         self.photos_pending = True  # republica a lista de quem está no ambiente
         self.boxes: list[list[float]] = []  # os quadrados de agora (em %)
+        self.listed: Listed | None = None  # a lista de quem está no ambiente, para a página (None: só os nomes)
         self._last_marks: str | None = None
         self._last_countdown = '—'
         self._last_state: tuple | None = None
         self._last_light: str | None = None
         self._last_confirmed: str | None = None
+        self.confirmed_names: list[str] = []  # quem está confirmado agora, para a página do App
         self._last_angle: str | None = None
         self._last_region: bool | None = None
         self._angle_sent_at = 0.0
@@ -294,6 +304,12 @@ class Room:
         return state[0] if state else '', self._last_light or ''
 
     @property
+    def in_view(self) -> str:
+        """Se alguém está à vista agora ou em quanto tempo o ambiente fica vazio, por extenso ('': ninguém)."""
+        left = self._last_countdown
+        return 'Visto agora' if left == 'agora' else f'Fora de vista, sai em {left}' if ':' in left else ''
+
+    @property
     def region_warning(self) -> bool:
         return self._last_region is True
 
@@ -337,6 +353,7 @@ class Room:
 
     def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
         """Pessoa confirmada no ambiente e a confiança (a menor, se houver mais de uma); só publica quando muda."""
+        self.confirmed_names = [p['nome'] for p in people]
         payload = json.dumps({
             'texto': text, 'confianca': min((p['confianca'] for p in people), default=None), 'pessoas': people,
             'ultima': last,
@@ -361,7 +378,7 @@ class Room:
 
 
 class Publisher:
-    def __init__(self, cameras: list[CameraConfig]) -> None:
+    def __init__(self, cameras: list[CameraConfig], shared: str = '') -> None:
         service = mqtt_service()
         self.rooms = [Room(self, c) for c in cameras]
         # interruptor geral (desligado, nenhuma câmera é processada) e os de cada ambiente, salvos em /data
@@ -370,7 +387,8 @@ class Publisher:
             for switch in SWITCHES:
                 if room.slug in kept.get(switch.kept, ()):  # fora do padrão do interruptor
                     setattr(room, switch.attr, not getattr(room, switch.attr))
-        self.shared_slug = self.rooms[0].slug  # entidades comuns: IDs do primeiro ambiente (compatibilidade)
+        self.shared_slug = shared or self.rooms[0].slug  # entidades comuns: IDs do primeiro ambiente (compatibilidade)
+        self._announced: dict[str, set[str]] = {}  # ambiente -> tópicos em que as entidades dele foram anunciadas
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
         self.gallery_pending = True  # republica a lista e a imagem da galeria
@@ -441,7 +459,15 @@ class Publisher:
         config = {'unique_id': uid, **availability, 'device': device, **config}
         if entity_id:
             config['default_entity_id'] = entity_id  # só vale para entidade nova (as que já existem não mudam)
-        cli.publish(f'homeassistant/{kind}/{uid}/config', json.dumps(config), retain=True)
+        topic = f'homeassistant/{kind}/{uid}/config'
+        if device is not SHARED_DEVICE:
+            self._announced.setdefault(slug, set()).add(topic)
+        cli.publish(topic, json.dumps(config), retain=True)
+
+    def forget_room(self, slug: str) -> None:
+        """A câmera foi removida: o HA apaga as entidades dela. As comuns ficam."""
+        for topic in sorted(self._announced.pop(slug, ())):
+            self.cli.publish(topic, '', retain=True)
 
     def _shared(self, cli, kind: str, suffix: str, config: dict, entity_id: str | None = None) -> None:
         self.announce(cli, kind, self.shared_slug, suffix, SHARED_DEVICE, entity_id, config)

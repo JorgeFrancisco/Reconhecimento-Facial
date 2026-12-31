@@ -143,7 +143,7 @@ def room_panel(rows: list[Row], mesh_on: bool, empty_msg: str, photo_on: bool = 
         if row.status:
             put_text(info, row.status, (12, 160), 0.55)
         if row.extra:
-            put_text(info, _fit(row.extra, info_width - 24, 0.5, 1), (12, 188), 0.5, (170, 170, 170))
+            put_text(info, _fit(row.extra.replace('ç', 'c'), info_width - 24, 0.5, 1), (12, 188), 0.5, (170, 170, 170))
         parts = [photo, info] if first_column else [info]
         if mesh_on:
             if row.live:

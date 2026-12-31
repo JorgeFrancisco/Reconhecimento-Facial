@@ -46,7 +46,7 @@ class TempDataTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(mock.patch.stopall)
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY'):
+        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY', 'SETTINGS'):
             mock.patch.object(storage, name, self.dir / getattr(storage, name).name).start()
         mock.patch.object(storage, 'SHARE', self.dir / 'share').start()
         mock.patch.object(storage, 'RESTORE', self.dir / 'share' / 'juntar_amostras.json').start()
@@ -187,7 +187,7 @@ class LoopTest(AppTest):
     def test_stop_signal_ends_the_app(self):
         # como processo 1 do contêiner, sem tratar o SIGTERM ele é ignorado e o Docker mata o App após 10 s
         self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
-        with mock.patch.object(app_module, 'HomeAssistantApp'):
+        with mock.patch.object(app_module, 'HomeAssistantApp'), mock.patch.object(app_module.os, 'execv'):
             app_module.main()
         with self.assertRaises(SystemExit):
             signal.raise_signal(signal.SIGTERM)

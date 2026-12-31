@@ -422,12 +422,17 @@ class PanelTest(base.AppTest):
         status = json.loads(json.dumps(self.panel.status()))  # como chega à página
         sala, quarto = status['rooms']
         self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
-        self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'}])
+        self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'},
+                                           {'text': 'Visto agora', 'icon': 'eye'}])
+        self.room.entities.countdown('00:12')
+        self.room.entities.confirmed('Ana', [{'nome': 'Ana', 'confianca': 90}], None)
+        self.assertEqual(self.panel.status()['rooms'][0]['details'][2:],
+                         [{'text': 'Fora de vista, sai em 00:12', 'icon': 'eye'}, {'text': 'Confirmado: Ana', 'icon': 'check'}])
         ana = self.app.gallery.by_name('Ana')
         blue, green, red = name_color('Ana')  # a mesma cor da galeria
-        self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}'}])
+        self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '', 'notes': []}])
         self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])
-        self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado nas opções do App')
+        self.assertEqual({s['command']: s['note'] for s in sala['switches']}['confirmar'], 'Desligado na aba Ajustes')
         self.room.entities.region_invalid(True)
         self.app.rooms[1].camera.motion_entity = 'binary_sensor.x'  # só a câmera com sensor ganha o botão dele
         status = self.panel.status()
@@ -438,15 +443,15 @@ class PanelTest(base.AppTest):
         self.turns(1)
         visitor = self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)], None)
         names = [self.app.gallery.display_name(visitor), NEW_PERSON]  # pessoa nova: só com a oferta de cadastro aberta
-        self.room.names = names
-        self.assertEqual(self.app.people_in('sala'), [{'name': 'Visitante', 'id': visitor.id, 'color': '#969696'}])
+        self.room.names, self.room.entities.listed = names, None
+        self.assertEqual(self.app.people_in('sala'), [{'name': 'Visitante', 'id': visitor.id, 'color': '#969696', 'photo': '', 'notes': []}])
         with mock.patch.object(self.app.hub.enrollment, 'active', True):
             self.assertEqual([p['name'] for p in self.app.people_in('sala')], ['Visitante', 'Pessoa nova'])
         self.app.pub.turn_all(False)
         self.turns(1)
         self.assertEqual(self.app.people_in('sala'), [])
         self.assertEqual(self.panel.status()['rooms'][0]['people'],  # o aviso vai no mesmo formato, em cinza
-                         [{'name': self.room.entities.shown[0] or 'Aguardando', 'id': '', 'color': '#969696'}])
+                         [{'name': self.room.entities.shown[0] or 'Aguardando', 'id': '', 'color': '#969696', 'photo': '', 'notes': []}])
 
     def test_the_live_image_shows_the_faces_only_when_asked(self):
         self.turns(2)

@@ -27,6 +27,7 @@ from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, va
 from facerec.history import History
 from facerec.log import error_text, log
 from facerec.ptz import DEFAULT_STEP, DIRECTIONS, STEPS, Motor, NoAnswer
+from facerec.render import to_jpeg
 from facerec.room import RoomVideo
 from facerec.vision.compact import whole
 from facerec.vision.dual import stretch
@@ -35,6 +36,7 @@ from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import storage
+from .config_page import ConfigPage
 from .history_page import history_rows
 from .mqtt import Publisher, Room
 from .people import PeoplePage, Refused
@@ -69,6 +71,11 @@ NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App r
 Answer = TypeVar('Answer')
 
 
+def _inline(image) -> str:
+    """A imagem dentro do próprio texto da resposta: chega sempre junto do nome certo."""
+    return 'data:image/jpeg;base64,' + base64.b64encode(to_jpeg(image)).decode()
+
+
 class Panel:
     def __init__(self, rooms: Sequence[RoomVideo], pub: Publisher, people: Callable[[str], list[dict]],
                  confirm_people: bool = True) -> None:
@@ -77,6 +84,8 @@ class Panel:
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
         self.gallery: PeoplePage | None = None  # aba Pessoas
         self.history: History | None = None  # aba Histórico
+        self.config: ConfigPage | None = None  # câmeras e ajustes
+        self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
         self.jobs: queue.SimpleQueue[tuple[Future, Callable[[], Any]]] = queue.SimpleQueue()
@@ -107,7 +116,7 @@ class Panel:
     def status(self) -> dict:
         """Tudo que as abas mostram, menos a imagem. Os textos vão prontos: a página só exibe."""
         return {
-            'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
+            'started': self.started, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
             'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
                        for slug, entities in self.entities.items() if entities.region_warning],
             'rooms': [self._status(slug, room) for slug, room in self.rooms.items()],
@@ -119,14 +128,42 @@ class Panel:
         camera = CAMERA_OFF if not room.on else CAMERA_ON if room.connected else CAMERA_LOST
         return {
             'slug': slug, 'name': room.camera.room, # sem ninguém na lista, o aviso (ex.: Ninguém) vai no mesmo formato, em cinza
-            'people': self.people(slug) or [{'name': who or 'Aguardando', 'id': '', 'color': NOBODY_COLOR}],
-            'camera': camera, 'details': [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])],
+            'people': self.people(slug) or self._nobody(who),
+            'pictures': entities.photo_on or entities.mesh_on, 'mesh': entities.mesh_on and room.on,
+            'camera': camera, 'details': self._details(room, entities, camera, light),
             'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
             'region': REGION_TEXTS[room.engine.exclusion.state][0],
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s),
-                          'note': 'Desligado nas opções do App' if s.command == 'confirmar' and not self.confirm_people else ''}
+                          'note': 'Desligado na aba Ajustes' if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
         }
+
+    @staticmethod
+    def _details(room: RoomVideo, entities: Room, camera: str, light: str) -> list[dict]:
+        details = [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])]
+        if room.on and room.connected and entities.in_view:
+            details.append({'text': entities.in_view, 'icon': 'eye'})
+        if room.on and entities.confirmed_names:
+            details.append({'text': 'Confirmado: ' + ', '.join(entities.confirmed_names), 'icon': 'check'})
+        return details
+
+    @staticmethod
+    def _nobody(text: str) -> list[dict]:
+        return [{'name': text or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': []}]
+
+    def faces(self, slug, last: str) -> dict:
+        """A lista com o rosto e a malha ao vivo, assim que houver outra: `last` é a versão que a página já tem.
+
+        Fora do laço principal: só lê a última lista que ele montou, e as imagens só são preparadas com a página aberta.
+        """
+        self._room(slug)
+        entities, until = self.entities[slug], time.monotonic() + NEW_BOXES
+        while (listed := entities.listed) is not None and listed.version == last and time.monotonic() < until:
+            time.sleep(0.05)
+        if listed is None or not entities.mesh_on:
+            return {'people': [], 'version': ''}
+        people = [{**card, **({'face': _inline(live[0]), 'mesh': _inline(live[1])} if live else {})} for card, live in zip(listed.cards, listed.live)]
+        return {'people': people or self._nobody(entities.shown[0]), 'version': listed.version}
 
     def _asked(self, request, what: str) -> tuple[str, str]:
         """(ambiente, valor pedido), com o ambiente conferido."""
@@ -134,6 +171,13 @@ class Panel:
             raise Refused('Pedido inválido')
         self._room(request.get('room'))
         return request['room'], str(request.get(what))
+
+    def forget_camera(self, slug: str) -> None:
+        """A câmera foi removida: a região e o passo dela não valem para outra com o mesmo nome."""
+        self.saved = {k: v for k, v in self.saved.items() if k != slug}
+        storage.save_regions(self.saved)
+        self.steps = {k: v for k, v in self.steps.items() if k != slug}
+        storage.save_prefs({**storage.load_prefs(), 'ptz_steps': self.steps})
 
     def past(self, room: str, kind: str, limit: str) -> dict:
         if self.history is None:
@@ -367,6 +411,11 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refused('Galeria indisponível')
         return self.panel.gallery
 
+    def _config(self) -> ConfigPage:
+        if self.panel.config is None:
+            raise Refused('Ajustes indisponíveis')
+        return self.panel.config
+
     def _photo(self, ident: str) -> None:
         self._send(200, self.panel.ask(lambda: self._gallery().photo(ident)), 'image/jpeg')
 
@@ -411,6 +460,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(lambda: self._video(slug))
         elif path == 'api/boxes':
             self._reply(lambda: self._json(200, self.panel.boxes(slug, query.get('version', [''])[0])))
+        elif path == 'api/faces':
+            self._reply(lambda: self._json(200, self.panel.faces(slug, query.get('version', [''])[0])))
+        elif path == 'api/settings':
+            self._answer(lambda: self._config().tuning())
+        elif path == 'api/camera':
+            self._answer(lambda: self._config().camera(slug))
         elif path == 'api/history':
             kind, limit = query.get('kind', [''])[0], query.get('limit', [''])[0]
             self._answer(lambda: self.panel.past(slug, kind, limit))
@@ -449,6 +504,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(lambda: self.panel.save(request))
         elif path == 'api/person':
             self._answer(lambda: self._gallery().command(request))
+        elif path == 'api/settings':
+            self._answer(lambda: self._config().tune(request))
+        elif path == 'api/camera':
+            self._answer(lambda: self._config().save_camera(request))
+        elif path == 'api/camera/delete':
+            self._answer(lambda: self._config().delete_camera(request))
+        elif path == 'api/camera/test':
+            self._reply(lambda: self._json(200, self._config().test(request)))
         elif path == 'api/switch':
             self._answer(lambda: self.panel.switch(request))
         elif path == 'api/step':

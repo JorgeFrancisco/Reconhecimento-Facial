@@ -65,10 +65,14 @@ class CameraConfig:
     # stream secundário da mesma câmera (ex.: subtype=1, 640x480), se houver: nele o App acha e
     # acompanha os rostos (sem atraso, barato); o principal (`source`) fica só para reconhecer
     detect_source: str = ''
+    # identificador fixo: o nome do ambiente pode mudar sem trocar as entidades do HA ('': sai do nome)
+    key: str = ''
 
     @property
     def slug(self) -> str:
         """Nome do ambiente sem acentos, para tópicos MQTT e IDs de entidade."""
+        if self.key:
+            return self.key
         plain = unicodedata.normalize('NFKD', self.room).encode('ascii', 'ignore').decode()
         return ''.join(c if c.isalnum() else '_' for c in plain.lower())
 
@@ -140,6 +144,8 @@ class Settings:
     suspend_samples: bool = True
     # segundo modelo, maior e lento, só para os rostos em dúvida (ver second_opinion.py)
     second_model: bool = False
+    history_days: float = 30  # dias que o histórico do App guarda
+    shared: str = ''  # identificador das entidades comuns do HA ('': o da primeira câmera)
     export_gallery: bool = False
     delete_ids: list[str] = field(default_factory=list)
     detector: str = 'scrfd'  # modelo que procura rostos (models.DETECTORS): 'scrfd' ou 'retinaface'
@@ -155,7 +161,8 @@ class Settings:
         settings.fixed_names = parse_fixed_names(options.get('names', []))
         cameras = [
             CameraConfig(str(c['room']).strip(), str(c['source']).strip(), 'o' if c.get('article') == 'o' else 'a',
-                         str(c.get('motion_entity') or '').strip(), str(c.get('detect_source') or '').strip())
+                         str(c.get('motion_entity') or '').strip(), str(c.get('detect_source') or '').strip(),
+                         str(c.get('key') or ''))
             for c in options.get('cameras') or []
             if str(c.get('room', '')).strip() and str(c.get('source', '')).strip()
         ]

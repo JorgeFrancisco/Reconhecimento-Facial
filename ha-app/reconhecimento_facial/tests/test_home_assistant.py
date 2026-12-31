@@ -352,7 +352,7 @@ class ConfirmedTest(base.AppTest):
         with mock.patch.object(type(self.room), 'error', 'falhou'):
             self.assertEqual(self.sent()['texto'], 'Erro na análise')
         self.app.settings.confirm_people = False
-        self.assertEqual(self.sent()['texto'], 'Desligado nas opções do App')
+        self.assertEqual(self.sent()['texto'], 'Desligado na aba Ajustes')
         self.app.settings.confirm_people = True
         self.room.close()
         self.assertEqual(self.sent()['texto'], 'Desligado')
@@ -420,7 +420,7 @@ class ListTest(base.AppTest):
             (row, face), *_ = self.publish(self.view(), self.stranger(), known=['Ana'])
             self.publish(self.view(), known=['Ana'])
         load.assert_called_once()
-        self.assertEqual((row.status, row.extra), ('na imagem agora', 'semelhanca 0.80, rosto 120 px'))
+        self.assertEqual((row.status, row.extra), ('na imagem agora', 'semelhança 0.80, rosto 120 px'))
         self.assertIsNotNone(row.live)
         self.assertEqual((face.name, face.ident, face.known), ('Desconhecido', '4 amostras', False))
         (row,), *_ = self.publish(known=['Ana'])
@@ -517,6 +517,7 @@ class StartTest(base.TempDataTest):
         with mock.patch.object(app_module, 'migrate_options', return_value=None):
             self.assertEqual(app_module.load_settings().threshold, 0.5)
         with mock.patch.object(app_module, 'migrate_options', return_value={'threshold': 0.42}):
+            storage.SETTINGS.unlink()  # a página ainda não tem ajustes próprios
             self.assertEqual(app_module.load_settings().threshold, 0.42)
 
     def test_opening_deletes_the_ids_of_the_option(self):

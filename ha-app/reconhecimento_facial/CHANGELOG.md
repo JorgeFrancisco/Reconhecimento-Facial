@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.83
+
+- **Câmeras pela página do App:** acrescentar, editar, testar e remover câmeras. O teste mostra uma imagem antes de salvar. A senha salva nunca
+  aparece. Mudar o nome do ambiente não troca mais as entidades do Home Assistant, porque cada câmera passou a ter um identificador fixo.
+- **Aba Ajustes:** limites do reconhecimento, aprendizado, ritmo, processamento e dias do histórico, com o valor padrão ao lado. Parte deles vale
+  na hora; os outros reiniciam o App.
+- **As opções do App no Home Assistant foram copiadas** para a página, uma única vez. Daqui em diante vale o que estiver na página: mudar
+  câmeras e ajustes nas opções do App não tem mais efeito. Renomear IDs, apagar IDs e exportar a galeria continuam nas opções.
+- **Foto e malha facial na aba Agora:** os botões "Foto do cadastro na lista" e "Malha facial na lista" passam a valer também na página.
+- **Situação na aba Agora:** mostra se a pessoa está à vista, em quanto tempo o ambiente fica vazio e quem está confirmado.
+
 ## 1.3.82
 
 - **Aba Histórico na página do App:** quem esteve em cada ambiente, cada passagem com o motivo e as mudanças de luz, com filtro por ambiente e

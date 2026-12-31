@@ -37,7 +37,14 @@ h2{font-size:1.1rem;margin:0}
 .cartao p:last-child{margin:0}
 .pessoa{width:100%;min-height:72px;display:flex;flex-direction:column;justify-content:center;border-left:8px solid var(--cor);border-radius:12px;background:var(--fundo);padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
 .pessoa b{display:block;font-size:1.25rem;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--cor) 55%,#000)}
-.pessoa small{color:var(--fraco)}
+.pessoa small{color:var(--fraco);display:block}
+.pessoa.imagens{flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;min-height:110px}.pessoa.imagens div{flex:1;min-width:0}
+.pessoa img{flex:none;width:84px;height:84px;border-radius:10px;object-fit:cover;background:#000}
+.ajuste{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;border-top:1px solid var(--linha);padding:12px 0}.ajuste small{display:block;color:var(--fraco)}
+.ajuste .valor{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.ajuste input{width:110px}.ajuste button.fabrica{min-height:28px;border:0;background:none;padding:0 2px;color:var(--fraco);font-size:.85rem;text-decoration:underline}
+.formulario{display:grid;gap:14px}.formulario label{display:grid;gap:4px;color:var(--fraco)}.formulario label small{color:var(--fraco)}.formulario :is(input,select){width:100%}
+#prova img{display:block;width:100%;border-radius:10px}
+@media (max-width:520px){.ajuste{grid-template-columns:1fr}.ajuste .valor{align-items:flex-start}}
 .visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
 .visor img,.visor video{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:fill;display:block}
 .visor i{position:absolute;inset:0;margin:auto}.visor s{position:absolute;border:2px solid #4caf50;border-radius:3px}
@@ -120,7 +127,14 @@ summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:st
 <h1>Câmeras</h1>
 <div class="cartao geral" id="geral"></div>
 <div class="grade" id="cartoes"></div>
+<div class="barra"><button id="acrescentar">Acrescentar câmera</button></div>
 </section>
+<section id="camera" aria-label="Dados da câmera" hidden>
+<div class="titulo"><button id="fechar">Voltar</button><h1 id="qual"></h1></div>
+<div class="par"><div class="cartao" id="formulario"></div><div class="cartao" id="prova"></div></div>
+<div class="par" id="remocao"></div>
+</section>
+<section id="ajustes" aria-label="Ajustes" hidden><h1>Ajustes</h1><div id="opcoes"></div></section>
 <section id="regiao" aria-label="Região de exclusão" hidden>
 <div class="titulo"><button id="voltar">Voltar</button><h1>Região de exclusão</h1></div>
 <div class="cartao">
@@ -261,9 +275,9 @@ $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
-const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', cameras: 'Câmeras'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', cameras: 'Câmeras', ajustes: 'Ajustes'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
 const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
-const DENTRO = {regiao: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
+const DENTRO = {regiao: 'cameras', camera: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
 
 function criar(tipo, texto, classe) {  // os nomes vêm das opções: sempre como texto, nunca como HTML
@@ -280,7 +294,9 @@ function abrir(nome, alvo) {
     b.dataset.aba === (DENTRO[aba] || aba) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   }
   if (aba === 'pessoa') { ficha = alvo; limparFicha(); }
-  history.replaceState(null, '', '#' + aba + (aba === 'pessoa' ? '/' + ficha : ''));
+  if (aba === 'camera') { editada = alvo || ''; limparCamera(); }
+  if (aba === 'ajustes') limparAjustes();
+  history.replaceState(null, '', '#' + aba + (aba === 'pessoa' ? '/' + ficha : aba === 'camera' ? '/' + editada : ''));
   scrollTo(0, 0);
   recado('');
   if (aba === 'regiao') {
@@ -314,7 +330,9 @@ function montar(dados) {
     const texto = criar('span', 'Região de exclusão'), nota = criar('small'); nota.dataset.regiao = r.slug; texto.append(nota);
     b.setAttribute('aria-label', 'Abrir a região de exclusão: ' + r.name); b.onclick = () => abrir('regiao', r.slug);
     regiao.append(texto, b);
-    c.append(criar('h2', r.name), estado, ...r.switches.map(s => chave(r.slug, s.command, s.label, s.note)), regiao);
+    const dados = criar('div', '', 'linha'), editar = criar('button', 'Editar');
+    editar.setAttribute('aria-label', 'Editar a câmera: ' + r.name); editar.onclick = () => abrir('camera', r.slug); dados.append(criar('span', 'Endereço e nome'), editar);
+    c.append(criar('h2', r.name), estado, ...r.switches.map(s => chave(r.slug, s.command, s.label, s.note)), regiao, dados);
     return c;
   }));
   $('ambiente').replaceChildren(...dados.rooms.map(r => new Option(r.name, r.slug)));
@@ -325,6 +343,7 @@ const DESENHOS = {  // o App diz qual usar
   camera: CAMERA, 'camera-off': CAMERA + 'M3 3l18 18', 'camera-lost': CAMERA + 'M6.5 10l4 4M10.5 10l-4 4',
   sun: 'M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+  check: 'M4.5 12.5l5 5L19.5 7',
   person: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5',
   home: 'M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-6h4v6',
   arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
@@ -474,14 +493,42 @@ function mostrarAmbientes(ambientes) {
   }
   for (const r of ambientes) {
     const v = vistos[r.slug];
-    v.pessoas.replaceChildren(...r.people.map(p => {
-      const e = criar('div', '', 'pessoa');
-      e.style.setProperty('--cor', p.color); e.append(criar('b', p.name)); if (p.id) e.append(criar('small', p.id)); return e;
-    }));
+    v.imagens = r.pictures; v.malha = r.mesh;
+    if (r.mesh) malha(v, r.slug); else pessoasDoAmbiente(v, r.people);
     v.detalhes.replaceChildren(...r.details.map(d => { const e = criar('span', d.text, d.icon); e.prepend(desenho(d.icon)); return e; }));
     if (r.move) marcarPasso(v, r.move.step);
     v.video = r.video; v.visor.style.setProperty('--forma', r.aspect); v.visor.style.aspectRatio = r.aspect; arrumar(v);
   }
+}
+function pessoasDoAmbiente(v, pessoas) {
+  // só as imagens ao vivo mudam a toda hora: trocar só o endereço delas não pisca o cartão
+  const forma = JSON.stringify([v.imagens, pessoas.map(p => [p.name, p.id, p.color, p.photo, Boolean(p.face), Boolean(p.mesh), p.notes.length])]);
+  if (v.forma !== forma) {
+    v.forma = forma;
+    v.pessoas.replaceChildren(...pessoas.map(p => {
+      const e = criar('div', '', 'pessoa' + (v.imagens ? ' imagens' : '')), t = criar('div'); e.style.setProperty('--cor', p.color);
+      t.append(criar('b', p.name)); if (p.id) t.append(criar('small', p.id)); t.append(...p.notes.map(n => criar('small', n, 'nota')));
+      if (p.face || p.photo) { const i = criar('img', '', 'rosto-vivo'); i.alt = (p.face ? 'Rosto ao vivo: ' : 'Foto: ') + p.name; if (!p.face) i.src = p.photo; e.append(i); }
+      e.append(t); if (p.mesh) { const i = criar('img', '', 'malha-viva'); i.alt = 'Malha facial: ' + p.name; e.append(i); }
+      return e;
+    }));
+  }
+  pessoas.forEach((p, n) => {
+    const e = v.pessoas.children[n]; if (p.face) e.querySelector('.rosto-vivo').src = p.face; if (p.mesh) e.querySelector('.malha-viva').src = p.mesh;
+    e.querySelectorAll('.nota').forEach((x, i) => { if (x.textContent !== p.notes[i]) x.textContent = p.notes[i]; });
+  });
+}
+async function malha(v, slug) {
+  if (v.lendo) return;
+  v.lendo = true; let versao = '';
+  while (aba === 'agora' && !document.hidden && v.malha && vistos[slug] === v) {
+    try {
+      const d = await chamar('api/faces?' + new URLSearchParams({room: slug, version: versao})); versao = d.version;
+      if (v.malha && d.people.length) pessoasDoAmbiente(v, d.people);
+      await espera(d.people.length ? 100 : 1000);
+    } catch { await espera(2000); }
+  }
+  v.lendo = false;
 }
 // ----------------------------------------------------------- Pessoas ---
 let ficha = '', camera = null;
@@ -620,7 +667,67 @@ function mostrarHistorico(d) {
     return [criar('p', d.note), c];
   });
 }
+// ---------------------------------------------------- Câmera e ajustes ---
+let editada = '', reinicio = '';
+function limparCamera() { $('qual').textContent = ''; for (const id of ['formulario', 'prova', 'remocao']) $(id).replaceChildren(); $('prova').hidden = true; }
+function limparAjustes() { $('opcoes').replaceChildren(); }
+async function enviar(caminho, corpo, espere) {  // devolve a resposta, ou nada se o App recusou
+  recado(espere || 'Aguarde...'); leitura++;
+  try {
+    const r = await chamar(caminho, corpo); recado(r.message); delete $('recado').dataset.queda;
+    if (r.restarting) reinicio = situacaoGeral.started;
+    return r;
+  } catch (e) { recado(e.message, true); }
+}
+function entrada(nome, valor, ajuda, limite) {
+  const r = criar('label', nome), i = criar('input'); i.value = valor; i.maxLength = limite || 500; i.autocomplete = 'off'; i.spellcheck = false; r.append(i); if (ajuda) r.append(criar('small', ajuda));
+  return [r, i];
+}
+function mostrarCamera(d) {
+  $('qual').textContent = d.title;
+  const [r1, nome] = entrada('Nome do ambiente', d.name, '', 40), r2 = criar('label', 'Artigo'), artigo = criar('select');
+  artigo.append(...d.articles.map(a => new Option(a.name, a.value))); artigo.value = d.article; r2.append(artigo);
+  const [r3, principal] = entrada('Endereço principal', d.source, 'Vídeo de melhor qualidade, usado para reconhecer. Exemplo: rtsp://usuario:senha@endereco:554/caminho');
+  const [r4, leve] = entrada('Endereço do vídeo leve (opcional)', d.detect_source, 'Vídeo menor da mesma câmera, usado para procurar rostos e para a imagem ao vivo.');
+  const [r5, sensor] = entrada('Sensor de movimento no Home Assistant (opcional)', d.motion_entity, 'Exemplo: binary_sensor.sala_movimento', 200);
+  const corpo = () => ({key: d.key, name: nome.value, article: artigo.value, source: principal.value, detect_source: leve.value, motion_entity: sensor.value});
+  const f = criar('div', '', 'formulario'); f.append(r1, r2, r3, r4, r5);
+  $('formulario').append(f, barra(botao('Testar', '', async () => {
+    $('prova').hidden = true;
+    const r = await enviar('api/camera/test', corpo(), 'Testando a câmera. Pode levar alguns segundos...');
+    if (!r) return;
+    const i = criar('img'); i.alt = 'Imagem do teste'; i.src = 'data:image/jpeg;base64,' + r.jpeg; $('prova').replaceChildren(criar('h2', 'Imagem do teste'), i); $('prova').hidden = false;
+  }), botao('Salvar câmera', 'principal', async () => { const r = await enviar('api/camera', corpo()); if (r) { abrir('cameras'); recado(r.message); } })),
+  criar('p', 'A senha salva nunca aparece. Para trocá-la, escreva a nova no lugar dos asteriscos. Salvar reinicia o App.'));
+  if (d.can_delete) {
+    const x = criar('details'); x.append(criar('summary', 'Remover câmera'), criar('p', d.delete_text),
+      barra(botao('Remover definitivamente', 'perigo', async () => { const r = await enviar('api/camera/delete', {key: d.key}); if (r) { abrir('cameras'); recado(r.message); } })));
+    $('remocao').append(cartao('Remover', x));
+  }
+}
+function mostrarAjustes(d) {
+  const campos = {};
+  const opcao = o => {
+    const e = criar('div', '', 'ajuste'), t = criar('div'), v = criar('div', '', 'valor'); t.append(criar('span', o.label), criar('small', o.text)); let c, ler, por;
+    if (o.kind === 'switch') {
+      c = criar('button', '', 'chave'); c.setAttribute('role', 'switch'); c.onclick = () => por(!ler());
+      ler = () => c.getAttribute('aria-checked') === 'true'; por = x => c.setAttribute('aria-checked', x);
+    } else if (o.kind === 'choice') {
+      c = criar('select'); c.append(...o.choices.map(x => new Option(x.name, x.value))); ler = () => c.value; por = x => { c.value = x; };
+    } else {
+      c = criar('input'); c.type = 'number'; c.min = o.min; c.max = o.max; c.step = o.step; ler = () => c.valueAsNumber; por = x => { c.value = x; };
+    }
+    c.setAttribute('aria-label', o.label); por(o.value); campos[o.key] = ler;
+    const f = criar('button', o.factory_text, 'fabrica'); f.setAttribute('aria-label', o.label + ': usar o padrão. ' + o.factory_text); f.onclick = () => por(o.factory);
+    v.append(c, f); e.append(t, v); return e;
+  };
+  $('opcoes').append(criar('p', d.note), ...d.groups.map(g => cartao(g.title, ...g.items.map(opcao))), barra(botao('Salvar ajustes', 'principal', async () => {
+    await enviar('api/settings', {values: Object.fromEntries(Object.entries(campos).map(([k, ler]) => [k, ler()]))});
+  })));
+}
 async function lerPessoas() {
+  if (aba === 'camera' && !$('formulario').children.length) { const qual = editada, d = await chamar('api/camera?room=' + encodeURIComponent(qual)); if (aba === 'camera' && qual === editada && !$('formulario').children.length) mostrarCamera(d); }
+  if (aba === 'ajustes' && !$('opcoes').children.length) { const d = await chamar('api/settings'); if (aba === 'ajustes' && !$('opcoes').children.length) mostrarAjustes(d); }
   if (aba === 'historico') { const d = await chamar('api/history?' + new URLSearchParams(filtros)); if (aba === 'historico') mostrarHistorico(d); }
   if (aba === 'pessoas') { const d = await chamar('api/people'); if (aba === 'pessoas') mostrarPessoas(d); }
   if (aba !== 'pessoa') return;
@@ -656,12 +763,15 @@ async function atualizar() {
     const dados = await chamar('api/status');
     // uma leitura pedida antes de um botão ser apertado traria o estado antigo de volta
     if (esta !== leitura || mudando) return;
+    if (reinicio && dados.started !== reinicio) { reinicio = ''; recado('O App reiniciou. As alterações estão em uso'); if (aba === 'ajustes') limparAjustes(); }
     if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
     mostrar(dados);
     await lerPessoas();
-  } catch (e) { if (esta === leitura) { recado(e.message, true); $('recado').dataset.queda = '1'; } }
+  } catch (e) { if (esta === leitura && !reinicio) { recado(e.message, true); $('recado').dataset.queda = '1'; } }
 }
 $('voltar').onclick = () => abrir('cameras');
+$('fechar').onclick = () => abrir('cameras');
+$('acrescentar').onclick = () => abrir('camera', '');
 $('sair').onclick = () => abrir('pessoas');
 (async () => {
   modo(true); ampliar(1);

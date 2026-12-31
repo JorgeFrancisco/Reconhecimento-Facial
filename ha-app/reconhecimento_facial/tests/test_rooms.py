@@ -25,6 +25,7 @@ class FakeClient:
 def announced(rooms: list[str]) -> list[tuple[str, str]]:
     """(unique_id, dono) de tudo que o App anuncia ou apaga no HA para esses ambientes."""
     pub = object.__new__(m.Publisher)
+    pub._announced = {}
     pub.rooms = [m.Room(pub, CameraConfig(r, 'x')) for r in rooms]
     pub.shared_slug = pub.rooms[0].slug
     pub.base = f'{m.PREFIX}/{pub.shared_slug}'
@@ -134,6 +135,7 @@ class RestartedChoiceTest(unittest.TestCase):
 
     def publisher(self):
         pub = object.__new__(m.Publisher)
+        pub._announced = {}
         pub.rooms = [m.Room(pub, CameraConfig('Sala', 'x'))]
         pub.base = f'{m.PREFIX}/sala'
         pub.edit_id, pub.id_options = '', ['Ana (FACE-0000000A)', 'Bia (FACE-0000000B)']
@@ -186,6 +188,7 @@ class FaceMarksTest(unittest.TestCase):
 
     def room(self):
         pub = object.__new__(m.Publisher)
+        pub._announced = {}
         pub.cli = FakeClient()
         room = m.Room(pub, CameraConfig('Sala', 'x'))
         return room, pub.cli
