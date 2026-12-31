@@ -34,8 +34,12 @@ class RecognitionAverageTest(unittest.TestCase):
         return float(self.track.recognition_embedding() @ self.ana)
 
     def test_one_sharp_frame_outweighs_the_blurred_ones(self):
+        # o que não é da Ana em cada quadro aponta para um lado próprio: sorteado, às vezes coincidia e a média mudava
+        sides = np.linalg.qr(np.column_stack([self.ana, *(random_person() for _ in range(6))]))[0].T[1:]
         for i in range(6):
-            self.add(0.75 if i == 2 else 0.1, SHARP if i == 2 else BLURRED, i * STEP)
+            sim, norm = (0.75, SHARP) if i == 2 else (0.1, BLURRED)
+            frame = (sim * self.ana + np.sqrt(1 - sim * sim) * sides[i]).astype(np.float32)
+            self.track.add_embedding(frame, True, None, norm, i * STEP)
         self.assertGreater(self.similarity(), 0.7)
         self.assertLess(float(self.track.mean_embedding() @ self.ana), 0.5)  # a média simples não chegava
 
