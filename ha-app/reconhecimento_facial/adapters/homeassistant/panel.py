@@ -10,6 +10,7 @@ A imagem sai da memória direto para a página e nunca é gravada.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import queue
 import secrets
@@ -103,6 +104,7 @@ class Panel:
         self.config: ConfigPage | None = None  # câmeras e ajustes
         self.access: Access | None = None  # login próprio, no modo avulso (None: o do HA)
         self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
+        self.page = hashlib.sha256(PAGE.read_bytes()).hexdigest()[:12]  # muda com a versão: a página aberta se atualiza
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
         self.steps: dict = storage.load_prefs().get('ptz_steps') or {}  # passo escolhido em cada ambiente
         self.asked_at: dict[str, float] = {}  # último pedido da malha ao vivo em cada ambiente
@@ -135,7 +137,7 @@ class Panel:
     def status(self) -> dict:
         """Tudo que as abas mostram, menos a imagem. Os textos vão prontos: a página só exibe."""
         return {
-            'started': self.started, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
+            'started': self.started, 'page': self.page, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
             'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
                        for slug, entities in self.entities.items() if entities.region_warning],
             'waiting': self.gallery.waiting() if self.gallery is not None else None,

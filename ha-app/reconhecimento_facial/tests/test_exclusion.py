@@ -5,9 +5,11 @@ import http.client
 import json
 import sys
 import socket
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import cv2
@@ -368,6 +370,14 @@ class PanelTest(base.AppTest):
     def mark(self, cells=None) -> dict:
         shown = self.panel.image('sala')
         return self.panel.save({'room': 'sala', 'id': shown['id'], 'cells': cells or [[9, 8], [10, 8], [9, 9], [10, 9]]})
+
+    def test_an_open_page_can_tell_that_the_app_has_a_newer_page(self):
+        first = self.panel.status()['page']
+        self.assertEqual(Panel(self.app.rooms, self.app.pub, self.app.people_in).status()['page'], first)  # só reiniciou: a página é a mesma
+        other = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'panel.html'
+        other.write_text('página nova', encoding='utf-8')
+        with mock.patch.object(panel_module, 'PAGE', other):
+            self.assertNotEqual(Panel(self.app.rooms, self.app.pub, self.app.people_in).status()['page'], first)
 
     def test_a_marked_face_is_not_seen_by_the_app_until_the_camera_turns(self):
         self.recognizer.embeddings = {190: random_person()}

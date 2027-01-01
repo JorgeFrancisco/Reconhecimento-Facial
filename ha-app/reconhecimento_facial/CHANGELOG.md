@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.13
+
+- **Página sempre atualizada:** com o App demorando mais de 2 segundos para responder, a página aberta parava no estado antigo até
+  ser recarregada. Um pedido sem resposta também não a trava mais.
+- **Depois de atualizar o App:** a página aberta passa a se recarregar sozinha nas abas Agora, Histórico e Câmeras.
+
 ## 1.4.12
 
 - **Ligar o reconhecimento:** o stream principal não fecha e reabre mais logo depois de ligar. O tempo desligado contava como

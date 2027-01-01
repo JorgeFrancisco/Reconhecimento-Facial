@@ -197,12 +197,15 @@ function situacao(dados) { salvos = dados.cells.map(String); estado = dados; }
 function avisarEstado() { avisar(estado.text, estado.invalid); }
 const mesmos = celulas => marcados.size === celulas.length && celulas.every(c => marcados.has(c));
 const pares = celulas => [...celulas].map(c => c.split(',').map(Number));
-async function chamar(caminho, corpo) {
+const limite = s => AbortSignal.timeout?.(s * 1000);  // um pedido que ficou sem resposta não pode parar a página
+async function chamar(caminho, corpo, segundos = corpo ? 60 : 15) {
   const opcoes = corpo ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)} : {};
   let resposta, dados;
-  try { resposta = await fetch(caminho, opcoes); dados = await resposta.json(); }
-  catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
-  if (resposta.status === 401) location.reload();  // a sessão terminou: a tela de entrada aparece
+  try {
+    resposta = await fetch(caminho, {...opcoes, signal: limite(segundos)});
+    if (resposta.status === 401) location.reload();  // a sessão terminou: a tela de entrada aparece
+    dados = await resposta.json();
+  } catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
   if (!resposta.ok) throw new Error(dados.error || 'Ocorreu um erro');
   return dados;
 }
@@ -370,7 +373,7 @@ function ligarDesligar(b, estado, ambiente, comando) {  // `estado`: atributo qu
     const ligar = b.getAttribute(estado) !== 'true';
     b.disabled = true; mudando++; leitura++;
     try {
-      const dados = await chamar('api/switch', {room: ambiente, command: comando, on: ligar});
+      const dados = await chamar('api/switch', {room: ambiente, command: comando, on: ligar}, 15);
       recado(dados.warning, Boolean(dados.warning));
       mudando--; mostrar(dados);
     } catch (e) { mudando--; recado(e.message, true); }
@@ -552,7 +555,7 @@ async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos im
     if (v.tocando) { await espera(300); continue; }
     const slug = v.slug;
     try {
-      const r = await fetch('api/live?room=' + encodeURIComponent(slug) + '&after=' + v.numero);
+      const r = await fetch('api/live?room=' + encodeURIComponent(slug) + '&after=' + v.numero, {signal: limite(15)});
       if (!r.ok) throw new Error((await r.json()).error);
       v.numero = Number(r.headers.get('X-Image-Number'));
       const novo = URL.createObjectURL(await r.blob()), velho = v.img.src;
@@ -566,7 +569,7 @@ async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos im
   }
   v.rodando = false;
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const v of Object.values(vistos)) arrumar(v); if (camera) aoVivo(camera); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { for (const v of Object.values(vistos)) arrumar(v); if (camera) aoVivo(camera); if (!mudando) atualizar(); } });
 function mostrarAmbientes(ambientes) {
   const forma = JSON.stringify(ambientes.map(r => [r.slug, r.name, r.move && [r.move.steps, r.move.buttons]]));
   if (forma !== montados) {
@@ -923,12 +926,20 @@ function mostrar(dados) {
     }));
   }
 }
-async function atualizar() {
+let lendo = null, denovo = false, pagina = '';
+async function atualizar() {  // uma leitura por vez: pedir outra antes da resposta descartava todas quando o App demorava
+  if (lendo) { denovo = true; return lendo; }
+  lendo = (async () => { do { denovo = false; await ler(); } while (denovo); })();
+  try { await lendo; } finally { lendo = null; }
+}
+async function ler() {
   const esta = ++leitura;
   try {
     const dados = await chamar('api/status');
     // uma leitura pedida antes de um botão ser apertado traria o estado antigo de volta
     if (esta !== leitura || mudando) return;
+    pagina ||= dados.page;  // o App foi atualizado: abre a página nova, menos onde se escreve ou marca algo
+    if (dados.page !== pagina && ['agora', 'historico', 'cameras'].includes(aba) && !document.fullscreenElement) { location.reload(); return; }
     if (reinicio && dados.started !== reinicio) { reinicio = ''; recado('O App reiniciou. As alterações estão em uso'); if (aba === 'ajustes') limparAjustes(); }
     if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
     mostrar(dados);
@@ -947,7 +958,7 @@ $('sair').onclick = () => abrir('pessoas');
   await atualizar();
   const [nome, alvo] = location.hash.slice(1).split('/');
   abrir(nome === 'pessoa' && !alvo ? 'pessoas' : nome, alvo);
-  setInterval(() => { if (!document.hidden && !mudando) atualizar(); }, ESPERA);
+  setInterval(() => { if (!document.hidden && !mudando && !lendo) atualizar(); }, ESPERA);
 })();
 </script>
 </body>
