@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import queue
 import secrets
 import threading
@@ -37,7 +38,7 @@ from facerec.vision.live_video import LiveVideo, NoVideo
 from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
-from . import storage
+from . import byte_range, storage
 from .access import COOKIE, SESSION, Access
 from .config_page import ConfigPage
 from .history_page import history_rows
@@ -436,7 +437,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _common(self, kind: str) -> None:
         for name, value in (('Content-Type', kind), ('Cache-Control', 'no-store'),
                             ('X-Content-Type-Options', 'nosniff'),
-                            ('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'unsafe-inline'; "
+                            ('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'unsafe-inline'; "
                                                         "script-src 'unsafe-inline'" + ("; frame-ancestors 'none'" if self.panel.access else ''))):
             self.send_header(name, value)
 
@@ -521,6 +522,38 @@ class _Handler(BaseHTTPRequestHandler):
         except NoVideo as e:
             raise Refused(f'Vídeo indisponível: {e}') from None
 
+    def _guided_video(self, ident: str) -> None:
+        """O vídeo do Juntar amostras, inteiro ou o trecho pedido. Lido aos poucos: pode ter centenas de MB."""
+        path = self.panel.ask(lambda: self._gallery().video(ident))
+        try:
+            file = path.open('rb')
+        except FileNotFoundError:  # venceu agora
+            raise Refused('O vídeo não está mais disponível') from None
+        with file:
+            size = os.fstat(file.fileno()).st_size
+            try:
+                part = byte_range.asked(self.headers.get('Range'), size)
+            except ValueError:
+                self.send_response(416)
+                self._common('text/plain')
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            start, end = part or (0, size - 1)
+            self.send_response(206 if part else 200)
+            self._common('video/mp4')
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(end - start + 1))
+            if part:
+                self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+            self.end_headers()
+            file.seek(start)
+            left = end - start + 1
+            while left and (data := file.read(min(left, 256 * 1024))):
+                self.wfile.write(data)
+                left -= len(data)
+
     def _live(self, slug: str, after: int) -> None:
         jpeg, number = self.panel.live(slug, after)
         self._send(200, jpeg, 'image/jpeg', number)
@@ -564,6 +597,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(lambda: self._live(slug, int(after) if after.isdecimal() else 0))
         elif path == 'api/video':
             self._reply(lambda: self._video(slug))
+        elif path == 'api/guided-video':
+            self._reply(lambda: self._guided_video(ident))
         elif path == 'api/boxes':
             self._reply(lambda: self._json(200, self.panel.boxes(slug, query.get('version', [''])[0])))
         elif path == 'api/faces':

@@ -38,7 +38,7 @@ class ModeTest(unittest.TestCase):
     def test_a_real_start_uses_only_its_own_folder_and_nobody_is_known(self):
         code = ('from adapters.homeassistant import guided_video, storage\n'
                 'print(storage.INITIAL_GALLERIES, all(p.is_relative_to(storage.DATA) for p in '
-                '(storage.GALLERY, storage.SHARE, storage.ACCESS, storage.SETTINGS, guided_video.VIDEOS)))')
+                '(storage.GALLERY, storage.SHARE, storage.ACCESS, storage.SETTINGS, *(folder for folder, _ in guided_video.FOLDERS.values()))))')
         env = {**os.environ, 'FACEREC_STANDALONE': '1', 'FACEREC_DATA': 'dados'}
         done = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60, check=True)
         self.assertEqual(done.stdout.strip(), '() True')

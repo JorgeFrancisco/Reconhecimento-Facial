@@ -76,6 +76,8 @@ class ConfigPage:
     def tuning(self) -> dict:
         groups: dict[str, list[dict]] = {}
         for o in OPTIONS:
+            if mode.STANDALONE and o.key == 'video_folder':  # sem o HA, só há a pasta do App
+                continue
             groups.setdefault(o.group, []).append({
                 'key': o.key, 'label': o.label, 'text': o.text, 'kind': o.kind, 'value': getattr(self.settings, o.key),
                 'factory': o.factory, 'factory_text': f'Padrão: {o.factory_text}', 'min': o.low, 'max': o.high, 'step': o.step,
@@ -107,6 +109,7 @@ class ConfigPage:
         self.app.gallery.protect = self.settings.suspend_samples
         self.app.panel.confirm_people = self.settings.confirm_people
         self.app.history.keep(self.settings.history_days)
+        self.app.video.folder = self.settings.video_folder
 
     def _restart(self) -> dict:
         self.app.restart()

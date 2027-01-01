@@ -74,6 +74,7 @@ h2{font-size:1.1rem;margin:0}
 .detalhes .sun svg{stroke:var(--sol)}.detalhes .moon svg{stroke:var(--lua)}.detalhes .infrared svg{stroke:var(--infra)}
 .detalhes .camera-lost,.detalhes .camera-off{color:var(--erro)}.detalhes .camera-lost svg,.detalhes .camera-off svg{stroke:currentColor}
 @media (prefers-color-scheme:dark){.pessoa b{color:var(--cor)}}
+.guardado video{display:block;width:100%;max-height:70vh;background:#000;border-radius:10px;margin:8px 0}.guardado a{color:var(--destaque)}
 .linha{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--linha)}
 .linha small{display:block;color:var(--fraco)}
 .geral{margin-bottom:12px}.geral .linha{border:0;min-height:44px}
@@ -794,6 +795,22 @@ function mostrarEscolha(c) {  // uma câmera para todas as funcionalidades da fi
   camera.escolha.dataset.quais = quais; camera.escolha.disabled = c.locked;
   camera.escolha.replaceChildren(...c.rooms.map(r => new Option(r.name, r.slug))); camera.escolha.value = c.room;
 }
+function videoGuardado(d, v) {  // no player do próprio navegador
+  const e = criar('div', '', 'guardado'), l = criar('div', '', 'linha'), x = criar('span', v.label), onde = 'api/guided-video?id=' + encodeURIComponent(d.id) + '&v=' + v.version;
+  let p = null;
+  const fechar = () => { p?.removeAttribute('src'); p?.load(); p?.remove(); p = null; b.textContent = v.label; b.setAttribute('aria-expanded', false); };
+  const b = botao(v.label, '', () => {
+    if (p) { fechar(); return; }
+    e.querySelector('.erro')?.remove();
+    p = criar('video'); p.controls = p.autoplay = p.playsInline = true; p.src = onde; p.setAttribute('aria-label', 'Vídeo do Juntar amostras: ' + d.name);
+    p.onerror = () => {  // formato que este navegador não toca, ou vídeo já apagado
+      if (!p?.hasAttribute('src')) return;
+      fechar(); const a = criar('a', 'Baixar o vídeo'), m = criar('p', 'O navegador não conseguiu abrir o vídeo. ', 'erro'); a.href = onde; a.download = v.name; m.append(a); e.append(m);
+    };
+    e.append(p); b.textContent = v.close; b.setAttribute('aria-expanded', true);
+  });
+  b.setAttribute('aria-expanded', false); x.textContent = 'Último vídeo'; x.append(criar('small', v.note)); l.append(x, b); e.append(l); return e;
+}
 function tarefa(d, t) {
   const c = cartao(t.title, criar('p', t.text)); c.dataset.parte = t.key;
   const tempo = criar('input', '', 'segundos'), r2 = criar('label', '', 'escolha');
@@ -807,6 +824,7 @@ function tarefa(d, t) {
     gravar.onclick = () => gravar.setAttribute('aria-checked', gravar.getAttribute('aria-checked') !== 'true');
     l.append(x, gravar); c.append(l);
   }
+  if (t.video) c.append(videoGuardado(d, t.video));
   const s = criar('p', '', 'andamento'); s.dataset.andamento = t.key; s.setAttribute('role', 'status');
   c.append(s, barra(...t.buttons.map(b => botao(b.label, b.main ? 'principal' : '', () => pedir(
     {action: b.action, id: d.id, room: camera.slug, seconds: Number(tempo.value), record: gravar?.getAttribute('aria-checked') === 'true'})))));
@@ -829,7 +847,7 @@ function mostrarFicha(d) {
     const [cadastro, ...outros] = d.facts;
     return [rosto(d.id, d.photo, d.name), lista([{label: 'ID', value: d.id}, cadastro]), lista(outros)];  // os dois primeiros ao lado da foto
   });
-  renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record]), () => d.tasks.map(t => tarefa(d, t)));
+  renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record, t.video]), () => d.tasks.map(t => tarefa(d, t)));
   for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');
   renovar('edicao', [d.id, d.rename, d.delete], () => {
     const [r1, nome] = campo('Nome', d.rename), [r2, certeza] = campo('Nome', '');

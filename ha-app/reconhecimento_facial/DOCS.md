@@ -254,11 +254,14 @@ stream principal da câmera escolhida, na qualidade original e sem áudio, enqua
 terminar antes do tempo, o vídeo termina junto. Serve para
 conferir o que a câmera viu quando as amostras saem ruins.
 
-- O vídeo fica em **Mídia > reconhecimento_facial**, com o ID no nome (`FACE-XXXXXXXX.mp4`): só o último de cada pessoa.
+- **Ver vídeo**, na ficha da pessoa, abre o vídeo no player do navegador. Se ele não aceitar o formato da câmera, a página oferece baixar o arquivo.
+- O vídeo fica **só no App**, com o ID no nome (`FACE-XXXXXXXX.mp4`): só o último de cada pessoa. Em **Ajustes > Pasta do vídeo**, dá para escolher
+  **Mídia** (`Mídia > reconhecimento_facial`) ou **Pasta share** (`/share/reconhecimento_facial/videos`). A mudança vale para os próximos vídeos.
 - É apagado 1 hora depois de terminar. Com o App parado ninguém apaga: o vencido sai quando ele abrir de novo.
 - **Apagar vídeo** apaga na hora o vídeo da pessoa. As amostras ficam.
 - **Parar e guardar** encerra o vídeo ali; **Cancelar e descartar** e apagar a pessoa o apagam na hora.
-- Quem entra no HA consegue ver a pasta de mídia, e um backup do HA com essa pasta, feito nessa hora, leva o vídeo junto.
+- Só no App, ele é visto apenas pela página, por administradores, e fica fora do backup. Em Mídia ou em share, quem tem acesso a essas pastas do HA
+  também o vê, e um backup do HA com elas, feito nessa hora, leva o vídeo junto.
 
 Se alguém já cadastrado aparece no mesmo ambiente e a "pessoa nova" se parece com ele, era
 essa pessoa num quadro ruim (por exemplo, no escuro): a oferta é cancelada.

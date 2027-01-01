@@ -2,7 +2,7 @@
 
 Só grava com o interruptor "Gravar vídeo do Juntar amostras" ligado (vem desligado) e só enquanto o Juntar amostras
 está ativo: quem para a gravação é o App, quando ele termina. Outro ffmpeg copia o stream principal como a câmera manda, sem recodificar: a qualidade é a original e quase
-não gasta processador. Sem áudio. Fica na pasta de mídia do HA, um arquivo por ID, e é apagado KEEP depois do fim. O
+não gasta processador. Sem áudio. Fica na pasta escolhida na aba Ajustes, um arquivo por ID, e é apagado KEEP depois do fim. O
 prazo é contado pela data do arquivo: vale também para o que ficou de antes de o App reiniciar.
 """
 
@@ -22,8 +22,12 @@ from facerec.vision.camera import READ_TIMEOUT_MS, hide_password
 
 from . import mode, storage
 
-VIDEOS = storage.DATA / 'videos' if mode.STANDALONE else Path('/media/reconhecimento_facial')
-PLACE = 'videos' if mode.STANDALONE else 'Mídia > reconhecimento_facial'  # como a pasta aparece para quem a procura
+# opção video_folder -> (pasta, como ela aparece para quem a procura). A primeira é a de fábrica
+FOLDERS = {'app': (storage.DATA / 'videos', 'na pasta videos, junto dos dados do App')} if mode.STANDALONE else {
+    'app': (storage.DATA / 'videos', 'só no App'),
+    'media': (Path('/media/reconhecimento_facial'), 'na pasta Mídia do Home Assistant'),
+    'share': (storage.SHARE / 'videos', 'na pasta share do Home Assistant'),
+}
 KEEP = 3600.0  # s que o vídeo fica guardado
 CHECK_INTERVAL = 20.0  # s entre conferências do prazo
 OVERTIME = 20.0  # s além do tempo máximo do Juntar amostras: trava de segurança, se ninguém parar a gravação
@@ -43,7 +47,9 @@ def record_command(source: str, target: Path, seconds: float) -> list[str]:
 
 
 class GuidedVideo:
-    def __init__(self) -> None:
+    def __init__(self, folder: str = '') -> None:
+        self.folder = folder  # opção video_folder: vale para os próximos vídeos
+        self._part = Path()  # arquivo sendo gravado
         self.identity_id = ''  # de quem é o vídeo sendo gravado ('' = nenhum)
         self._proc: subprocess.Popen | None = None
         self._errors: IO[bytes] | None = None
@@ -55,26 +61,31 @@ class GuidedVideo:
     def recording(self) -> bool:
         return self._proc is not None
 
+    def _chosen(self) -> tuple[Path, str]:
+        return FOLDERS.get(self.folder) or next(iter(FOLDERS.values()))
+
+    @property
+    def place(self) -> str:
+        return self._chosen()[1]
+
     def start(self, identity_id: str, source: str, room: str, seconds: float) -> None:
         """Começa a gravar, até `stop` (`seconds` é o máximo que o Juntar amostras pode durar). O vídeo anterior da pessoa só sai quando o novo termina."""
         self.stop()
-        VIDEOS.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(VIDEOS).free < MIN_FREE:
+        folder = self._chosen()[0]
+        folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(folder).free < MIN_FREE:
             log('Vídeo do Juntar amostras não gravado: menos de 2 GB livres no disco')
             return
+        self._part = folder / f'{identity_id}.part'
         errors = tempfile.TemporaryFile()
         try:
-            self._proc = subprocess.Popen(record_command(source, self._part(identity_id), seconds + OVERTIME),
+            self._proc = subprocess.Popen(record_command(source, self._part, seconds + OVERTIME),
                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors)
         except OSError:
             errors.close()
             raise
         self._errors, self.identity_id, self._until = errors, identity_id, time.monotonic() + seconds + OVERTIME
         log(f'Vídeo do Juntar amostras: gravando {room} para {identity_id}')
-
-    @staticmethod
-    def _part(identity_id: str) -> Path:
-        return VIDEOS / f'{identity_id}.part'
 
     def stop(self, discard: bool = False) -> None:
         """Para de gravar e guarda o vídeo no lugar do anterior, ou joga fora (`discard`)."""
@@ -92,7 +103,7 @@ class GuidedVideo:
                     proc.wait()
             errors.seek(0)
             said = errors.read()[-2000:].decode(errors='replace').strip().splitlines()
-        part = self._part(identity_id)
+        part = self._part
         if discard:
             part.unlink(missing_ok=True)
             log('Vídeo do Juntar amostras descartado')
@@ -101,20 +112,24 @@ class GuidedVideo:
             log(f'Vídeo do Juntar amostras não gravado: {hide_password(said[-1]) if said else "a câmera não mandou vídeo"}')
         else:
             size = part.stat().st_size / 1024**2
-            os.replace(part, part.with_suffix('.mp4'))
-            log(f'Vídeo do Juntar amostras gravado: {PLACE} > {identity_id}.mp4 ({size:.0f} MB), apagado em 1 hora')
+            ready = part.with_suffix('.mp4')
+            os.replace(part, ready)
+            for old in self._of(identity_id):
+                if old != ready:  # o anterior, gravado com outra pasta escolhida
+                    old.unlink(missing_ok=True)
+            log(f'Vídeo do Juntar amostras gravado {next((place for folder, place in FOLDERS.values() if folder == part.parent), "")}: '
+                f'{ready.name} ({size:.0f} MB), apagado em 1 hora')
 
     def forget(self, identity_id: str) -> bool:
         """Apaga o vídeo do ID, pronto ou ainda gravando (o botão, ou o ID foi apagado). Diz se havia algum."""
         recording = self.recording and self.identity_id == identity_id
         if recording:
             self.stop(discard=True)
-        kept = VIDEOS / f'{identity_id}.mp4'
-        found = kept.exists()
-        kept.unlink(missing_ok=True)
-        if found:
+        found = self._of(identity_id)
+        for kept in found:
+            kept.unlink(missing_ok=True)
             log(f'{kept.name} apagado antes do prazo')
-        return found or recording
+        return bool(found) or recording
 
     def tick(self) -> None:
         now = time.monotonic()
@@ -125,14 +140,16 @@ class GuidedVideo:
             self.clean()
 
     def _files(self) -> list[Path]:
-        if not VIDEOS.is_dir():
-            return []
-        return sorted(p for p in VIDEOS.iterdir() if OURS.fullmatch(p.name) and p.is_file())
+        """De todas as pastas: trocar a escolha não deixa vídeo para trás."""
+        return sorted(p for folder, _ in FOLDERS.values() if folder.is_dir() for p in folder.iterdir() if OURS.fullmatch(p.name) and p.is_file())
+
+    def _of(self, identity_id: str) -> list[Path]:
+        return [p for p in self._files() if p.name == f'{identity_id}.mp4']
 
     def clean(self) -> None:
         """Apaga os vencidos. O que não der para apagar agora é tentado de novo na próxima conferência."""
         for path in self._files():
-            if self.recording and path == self._part(self.identity_id):
+            if self.recording and path == self._part:
                 continue
             try:
                 age = time.time() - path.stat().st_mtime
@@ -145,6 +162,6 @@ class GuidedVideo:
                 if (text := error_text(f'apagar o vídeo {path.name}', e)) is not None:
                     log(text)
 
-    def kept(self) -> list[tuple[str, float]]:
-        """Vídeos guardados: (ID, quando será apagado)."""
-        return [(p.stem, p.stat().st_mtime + KEEP) for p in self._files() if p.suffix == '.mp4']
+    def kept(self, identity_id: str) -> tuple[Path, float] | None:
+        """O vídeo guardado da pessoa e quando será apagado."""
+        return next(((p, p.stat().st_mtime + KEEP) for p in self._of(identity_id)), None)

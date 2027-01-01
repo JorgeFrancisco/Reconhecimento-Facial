@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.15
+
+- **Ver vídeo:** o vídeo do Juntar amostras pode ser visto na ficha da pessoa, no player do navegador, até ser apagado.
+- **Pasta do vídeo:** o vídeo passa a ficar só no App: não aparece nas pastas do Home Assistant e não entra no backup. Para guardar em Mídia, como
+  antes, ou em share, use o ajuste novo **Pasta do vídeo**.
+
 ## 1.4.14
 
 - **Zoom na tela cheia:** aproxime com dois dedos e arraste com um. Dois toques ampliam ou voltam ao normal. Os quadrados dos rostos e a

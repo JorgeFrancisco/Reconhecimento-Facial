@@ -19,9 +19,10 @@ devices:
   - /dev/dri/renderD128  # placa de vídeo: decodifica as câmeras RTSP e, com a opção video_card, roda os modelos de rosto
 map:
   - share:rw
-  - media:rw  # vídeo do Juntar amostras, se o interruptor dele for ligado (vem desligado)
+  - media:rw  # vídeo do Juntar amostras, se for ligado (vem desligado); a pasta é escolhida na aba Ajustes
 backup_exclude:
   - modelos/*  # modelos baixados: numa restauração, o App os baixa de novo
+  - videos/*  # vídeo do Juntar amostras: é apagado em 1 hora e não vai para o backup
 options:
   cameras: []  # a primeira é acrescentada na página do App
   names: []

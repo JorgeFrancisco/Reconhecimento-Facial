@@ -191,7 +191,7 @@ class HomeAssistantApp:
         self.gallery = open_gallery(s)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
-        self.video = GuidedVideo()  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
+        self.video = GuidedVideo(s.video_folder)  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
                        open_second(s, self.gallery, devices))

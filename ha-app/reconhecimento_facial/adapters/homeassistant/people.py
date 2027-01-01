@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from facerec import guided, photo_swap
@@ -18,7 +19,7 @@ from facerec.render import hex_color, row_color
 from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
-from . import mode, who
+from . import who
 
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
@@ -51,7 +52,6 @@ def _amount(n: int, one: str, many: str) -> str:
     return f'{n} {one if n == 1 else many}'
 
 
-RECORD_NOTE = f'Fica guardado por 1 hora na pasta {"videos, junto dos dados do App" if mode.STANDALONE else "Mídia do Home Assistant"}'
 PHOTO_TIP = (f'A nota vai de 0 a 1000. Boa: {GOOD_PHOTO_SCORE:.0f} ou mais. Aceitável: de {MIN_PHOTO_SCORE:.0f} a {GOOD_PHOTO_SCORE - 1:.0f}. '
              f'Ruim: menos de {MIN_PHOTO_SCORE:.0f}. Contam a nitidez, a luz, o tamanho do rosto, estar de frente e com os olhos abertos.')
 
@@ -295,13 +295,22 @@ class PeoplePage:
         task = self._task('guided', 'Juntar amostras', 'Só esta pessoa deve estar diante da câmera. Mova a cabeça devagar para os lados.',
                           capture.identity if capture else None, identity, 'Juntar amostras',
                           [{'action': 'guided_stop', 'label': 'Parar e guardar', 'main': True}, {'action': 'guided_cancel', 'label': 'Cancelar e descartar'}])
-        kept = any(ident == identity.id for ident, _ in self.app.video.kept())
-        if kept and not capture:
+        kept = self.app.video.kept(identity.id) if not capture else None
+        if kept:
             task['buttons'].append({'action': 'video_delete', 'label': 'Apagar vídeo'})
         return {**task, 'seconds': self.tasks.guided_seconds,
                 'min': guided.MIN_DURATION, 'max': guided.MAX_DURATION, 'left': self.hub.guided.remaining(time.time()) if capture else '',
                 'status': self.tasks.guided_text if self.app.task_of['guided'] == identity.id else '',
-                'record': {'label': 'Gravar vídeo', 'note': RECORD_NOTE, 'on': self.tasks.record_guided}}
+                'record': {'label': 'Gravar vídeo', 'note': f'Fica guardado por 1 hora {self.app.video.place}', 'on': self.tasks.record_guided},
+                'video': {'label': 'Ver vídeo', 'close': 'Fechar vídeo', 'note': f'Disponível até {time.strftime("%H:%M", time.localtime(kept[1]))}', 'name': kept[0].name,
+                          'version': int(kept[1])} if kept else None}
+
+    def video(self, ident: str) -> Path:
+        """O arquivo do último Juntar amostras da pessoa."""
+        kept = self.app.video.kept(ident) if self.gallery.get(ident) is not None else None
+        if kept is None:
+            raise Refused('O vídeo não está mais disponível')
+        return kept[0]
 
     def _photo_task(self, identity: Identity) -> dict:
         swap = self.hub.photo_swap.swap
@@ -311,4 +320,4 @@ class PeoplePage:
         return {**task, 'seconds': self.tasks.photo_seconds,
                 'min': photo_swap.MIN_DURATION, 'max': photo_swap.MAX_DURATION,
                 'left': self.hub.photo_swap.remaining(time.time()) if swap else '',
-                'status': self.tasks.photo_text if self.app.task_of['photo'] == identity.id else '', 'record': None}
+                'status': self.tasks.photo_text if self.app.task_of['photo'] == identity.id else '', 'record': None, 'video': None}

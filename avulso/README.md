@@ -52,5 +52,5 @@ A galeria anterior fica na pasta de dados, com `.antes` no nome. Apague-a depois
 | Login | O do HA | O do App |
 | Quem está em cada ambiente | Página e entidades | Página, e MQTT se configurado |
 | Sensor de movimento da câmera | Usado, se informado | Não usado: o App percebe o movimento pela imagem |
-| Vídeo do Juntar amostras | Mídia do HA | Pasta `videos` dos dados |
+| Vídeo do Juntar amostras | Página do App e a pasta escolhida | Página do App e a pasta `videos` dos dados |
 | Cópia de segurança | Backup do HA | Pasta `backup` |

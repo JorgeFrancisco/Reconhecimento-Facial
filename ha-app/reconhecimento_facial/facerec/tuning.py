@@ -51,7 +51,8 @@ def written(value: float) -> str:
     return f'{value:g}'.replace('.', ',')
 
 
-NAMING, LEARNING, PRESENCE, WORK, KEEPING = 'Reconhecimento', 'Aprendizado', 'Presença e ritmo', 'Processamento', 'Histórico'
+NAMING, LEARNING, PRESENCE, WORK, KEEPING, FILMING = (
+    'Reconhecimento', 'Aprendizado', 'Presença e ritmo', 'Processamento', 'Histórico', 'Vídeo do Juntar amostras')
 OPTIONS = (
     Option('threshold', NAMING, 'Limiar de reconhecimento', 'Semelhança mínima para dar o nome. Maior: mais rigoroso.', NUMBER, 0.5, 0.2, 0.9, 0.01, live=True),
     Option('margin', NAMING, 'Margem entre pessoas', 'Quanto a pessoa mais parecida precisa superar a segunda. Na dúvida, o App mostra "Incerto".',
@@ -85,5 +86,7 @@ OPTIONS = (
     Option('threads', WORK, 'Núcleos de CPU', 'Quantos núcleos cada modelo pode usar.', WHOLE, 2, 1, 4, 1),
     Option('parallel_cameras', WORK, 'Analisar câmeras ao mesmo tempo', 'Mantém melhor o ritmo quando há movimento em mais de uma câmera.', SWITCH, True),
     Option('history_days', KEEPING, 'Dias guardados', 'O que passa do prazo é apagado automaticamente.', WHOLE, 30, 1, 365, 1, live=True),
+    Option('video_folder', FILMING, 'Pasta do vídeo', 'Vale para os próximos vídeos. Todos são apagados depois de 1 hora. Em Mídia e em share, quem tem acesso a essas pastas no Home Assistant '
+           'também vê o vídeo.', CHOICE, 'app', choices=(('app', 'Só no App'), ('media', 'Mídia'), ('share', 'Pasta share')), live=True),
 )
 BY_KEY = {option.key: option for option in OPTIONS}

@@ -4,6 +4,7 @@ import http.client
 import json
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from adapters.homeassistant.people import NEW, Refused, short_count
@@ -83,7 +84,7 @@ class PeoplePageTest(AppTest):
         self.do('room', room='sala')
         self.assertEqual((self.app.tasks.room, self.page.person(self.who)['camera']['locked']), ('Sala', False))
         self.assertEqual([b['action'] for b in self.page.person(self.who)['tasks'][0]['buttons']], ['guided_start'])
-        with mock.patch.object(self.app.video, 'kept', return_value=[(self.who, time.time())]):
+        with mock.patch.object(self.app.video, 'kept', return_value=(Path(f'{self.who}.mp4'), time.time())):
             self.assertIn('video_delete', [b['action'] for b in self.page.person(self.who)['tasks'][0]['buttons']])
         with mock.patch.object(self.app.video, 'forget', return_value=True) as forget:
             self.assertIn('apagado', self.do('video_delete', id=self.who)['message'])
