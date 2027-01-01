@@ -14,7 +14,7 @@ from facerec import guided, photo_swap
 from facerec.config import clean_name
 from facerec.gallery import MIN_PHOTO_SCORE, Identity
 from facerec.gallery.sample import rooms_text, sample_rows, sides_count
-from facerec.render import row_color
+from facerec.render import hex_color, row_color
 from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
@@ -188,11 +188,14 @@ class PeoplePage:
         return {'people': [self._card(i) for i in people], 'empty': 'Nenhuma pessoa cadastrada', 'offer': self._new_person(),
                 'offer_status': self.hub.enrollment.status, 'suspects': self._suspects(), 'suspended': self._suspended(), 'pairs': self._pairs()}
 
+    def colors(self) -> dict[str, str]:
+        """Nome e cor de quem está cadastrado."""
+        return {self.gallery.display_name(i): hex_color(self.gallery.color(i)) for i in list(self.gallery.identities) if self.gallery.has_name(i)}
+
     def _card(self, identity: Identity) -> dict:
         row = self.app.person_row(self.gallery.display_name(identity), '')
-        blue, green, red = row_color(row)
         return {
-            'id': identity.id, 'name': row.name, 'color': f'#{red:02x}{green:02x}{blue:02x}',
+            'id': identity.id, 'name': row.name, 'color': hex_color(row_color(row)),
             # muda quando a foto muda: a página só a busca de novo nesse caso
             'photo': f'{identity.photo_score:.2f}' if self.gallery.has_photo(identity) else '',
             'lines': [_amount(len(identity.all_prototypes), 'amostra', 'amostras'), f'Último reconhecimento: {self._last(identity)}'],

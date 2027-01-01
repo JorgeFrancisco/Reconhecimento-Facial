@@ -11,6 +11,7 @@ import numpy as np
 
 from ..config import clean_name
 from ..log import error_text, log
+from ..render import hue_color, name_color, name_hue
 from .photos import PhotoStore
 from .sample import (
     ENROLLED,
@@ -110,6 +111,9 @@ FACE_REF_PERCENTILE = 75
 FACE_REF_MIN = 30  # quadros mínimos para ter referência (antes disso vale a luz do ambiente)
 FACE_REF_KEEP = 300  # quadros guardados por pessoa (os mais recentes)
 
+UNKNOWN_HUE = 14  # laranja: é a de quem não foi identificado, no Histórico
+MIN_HUE_DISTANCE = 15  # matizes mais próximas que isto parecem a mesma cor
+
 
 @dataclass
 class Identity:
@@ -129,6 +133,7 @@ class Identity:
     # (cada uma tem a sua exposição e o seu ângulo). Só decide a gaveta das amostras novas; as amostras
     # continuam valendo para reconhecer em todas as câmeras.
     face_light: dict[str, list[float]] = field(default_factory=dict)
+    hue: int | None = None  # cor da pessoa na página (matiz, 0 a 179); None: ainda sem nome
 
     def face_reference(self, room: str) -> float | None:
         """Brilho típico do rosto desta pessoa com boa luz nesta câmera (None com poucos quadros)."""
@@ -162,6 +167,7 @@ class Identity:
             # a de antes da 0.25.6 era uma lista só, misturando as câmeras: é descartada
             face_light={str(k): [float(v) for v in vals] for k, vals in d['face_light'].items()}
             if isinstance(d.get('face_light'), dict) else {},
+            hue=d['hue'] % 180 if isinstance(d.get('hue'), int) else None,
         )
 
     def to_dict(self) -> dict:
@@ -177,6 +183,7 @@ class Identity:
             'last_seen': self.last_seen,
             'last_room': self.last_room,
             'face_light': self.face_light,
+            'hue': self.hue,
         }
 
 
@@ -208,6 +215,7 @@ class Gallery:
         self.protect = False  # suspender sozinho as amostras de outra pessoa (o Hub liga, pela opção do App)
         self.quarantine = SuspendedStore(store.path.with_name('suspended.json'))
         self.blocked: list[SuspendedSample] = []  # as barradas na última entrada de amostras
+        self._dirty |= self._give_colors()
         self._finish_suspensions()
         names = ', '.join(sorted({self.display_name(i) for i in self.identities}))
         log(f'Galeria: {len(self.identities)} IDs ({names})')
@@ -232,9 +240,28 @@ class Gallery:
         found = [i for i in self.identities if i is not exclude and self.display_name(i) == name]
         return max(found, key=lambda i: (self.photos.exists(i.id), i.photo_score), default=None)
 
+    def _give_colors(self) -> bool:
+        """Cada pessoa com nome recebe uma cor, que não muda mais: a do nome, ou a mais distante das outras se for parecida com a de alguém."""
+        painted = False
+        for identity in self.identities:
+            if identity.hue is not None or not self.has_name(identity):
+                continue
+            taken = [UNKNOWN_HUE, *(i.hue for i in self.identities if i.hue is not None)]
+
+            def distance(hue: int, taken: list[int] = taken) -> int:
+                return min(min(abs(hue - t), 180 - abs(hue - t)) for t in taken)
+            wanted = name_hue(self.display_name(identity))
+            identity.hue = wanted if distance(wanted) >= MIN_HUE_DISTANCE else max(range(180), key=distance)
+            painted = True
+        return painted
+
+    def color(self, identity: Identity) -> tuple[int, int, int]:
+        return hue_color(identity.hue) if identity.hue is not None else name_color(self.display_name(identity))
+
     def save(self, force: bool = False) -> None:
         if not (self._dirty and (force or time.time() - self._saved_at > SAVE_INTERVAL)):
             return
+        self._give_colors()
         self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
         try:
             self.store.save([i.to_dict() for i in self.identities])

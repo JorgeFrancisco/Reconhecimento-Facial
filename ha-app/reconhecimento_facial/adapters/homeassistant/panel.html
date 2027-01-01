@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reconhecimento Facial</title>
 <style>
-:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sol:#b26a00;--lua:#5e4bb6;--infra:#d32f2f;--sobre:#fff}
-@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sol:#ffca28;--lua:#b39ddb;--infra:#ff5252;--sobre:#08202e}}
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sol:#b26a00;--lua:#5e4bb6;--infra:#d32f2f;--duvida:#b45309;--sobre:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sol:#ffca28;--lua:#b39ddb;--infra:#ff5252;--duvida:#ff9d4d;--sobre:#08202e}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
 main{max-width:1240px;min-height:100vh;margin:0 auto;display:grid;grid-template-columns:190px minmax(0,1fr)}
@@ -93,7 +93,9 @@ input:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}.segund
 summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}.par .cartao{margin:0}.par+.cartao,.cartao+.par,.par+.par{margin-top:12px}
 .dia{margin:18px 0 6px;font-size:1rem}.registro{display:grid;grid-template-columns:auto 72px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--linha)}
 .registro svg{width:20px;height:20px;margin-top:2px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.registro time{color:var(--fraco);font-variant-numeric:tabular-nums}
-.registro.sun svg{stroke:var(--sol)}.registro.moon svg{stroke:var(--lua)}.registro.infrared svg{stroke:var(--infra)}
+.marcas{display:flex;flex-direction:column;gap:4px}.marcas .person svg{stroke:color-mix(in srgb,var(--cor) 55%,#000)}.marcas .unknown svg{stroke:var(--duvida)}.marcas .home svg{stroke:var(--fraco)}
+.marcas .sun svg{stroke:var(--sol)}.marcas .moon svg{stroke:var(--lua)}.marcas .infrared svg{stroke:var(--infra)}.marcas .camera-lost svg,.marcas .camera-off svg{stroke:var(--erro)}
+@media (prefers-color-scheme:dark){.marcas .person svg{stroke:var(--cor)}}
 .registro b{overflow-wrap:anywhere}.registro small{display:block;color:var(--fraco)}
 .partes{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--linha);margin:16px 0 12px}
 .partes button{border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:none;color:var(--fraco)}.partes button:hover{background:var(--cartao)}
@@ -398,6 +400,7 @@ const DESENHOS = {  // o App diz qual usar
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
   check: 'M4.5 12.5l5 5L19.5 7',
   person: 'M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5',
+  unknown: 'M10 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM2.5 21c0-4 3.2-6.5 7.5-6.5 1.6 0 3 .3 4.2 1M17 14.6a2.3 2.3 0 1 1 3.2 2.1c-.6.3-.9.7-.9 1.5M19.3 21v.1',
   home: 'M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-6h4v6',
   arrow: 'M15 20H9v-8H4.2L12 4.2 19.8 12H15z',
   zone: 'M4 5h16v14H4zM4 12l7-7M4 19L18 5M11 19l9-9M18 19l2-2',
@@ -812,8 +815,9 @@ function mostrarHistorico(d) {
     const c = criar('div', '', 'cartao');
     for (const dia of d.days) {
       c.append(criar('h2', dia.day, 'dia'), ...dia.rows.map(r => {
-        const e = criar('div', '', 'registro ' + r.icon), t = criar('div'); t.append(criar('b', r.title), criar('small', r.room + ' · ' + r.kind), ...r.lines.map(l => criar('small', l)));
-        e.append(desenho(r.icon), criar('time', r.time), t); return e;
+        const e = criar('div', '', 'registro'), t = criar('div'), marcas = criar('div', '', 'marcas');
+        marcas.append(...r.marks.map(m => { const s = criar('span', '', m.icon); s.style.setProperty('--cor', m.color); s.append(desenho(m.icon)); return s; })); t.append(criar('b', r.title), criar('small', r.room + ' · ' + r.kind), ...r.lines.map(l => criar('small', l)));
+        e.append(marcas, criar('time', r.time), t); return e;
       }));
     }
     if (!d.days.length) c.append(criar('p', d.empty));

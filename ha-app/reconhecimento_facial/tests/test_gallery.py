@@ -32,6 +32,24 @@ class GalleryTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_each_person_keeps_the_own_color(self):
+        people = [self.gallery.enroll([sample_of(random_person())], f'Pessoa {n}') for n in range(8)]
+        hues = [p.hue for p in people]
+        apart = [min(abs(a - b), 180 - abs(a - b)) for i, a in enumerate(hues) for b in hues[:i]]
+        self.assertGreaterEqual(min(apart), 5)  # nem com oito pessoas duas ficam com a mesma cor
+        self.gallery.rename(people[0], 'Outro nome')
+        visitor = self.gallery.enroll([sample_of(random_person())])
+        self.assertEqual((people[0].hue, visitor.hue), (hues[0], None))
+        self.gallery.name_visitor(visitor, 'Visita', [])
+        self.assertIsNotNone(visitor.hue)
+        self.assertEqual([i.hue for i in make_gallery(self.dir).identities], [*hues, visitor.hue])  # vale depois de reiniciar
+
+    def test_a_gallery_without_colors_receives_them_when_opened(self):
+        ana = self.gallery.enroll([sample_of(self.ana)], 'Ana')
+        given, ana.hue = ana.hue, None
+        self.gallery.store.save([{k: v for k, v in ana.to_dict().items() if k != 'hue'}])
+        self.assertEqual(make_gallery(self.dir).identities[0].hue, given)
+
     def test_evaluate_gives_best_person_and_margin(self):
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')

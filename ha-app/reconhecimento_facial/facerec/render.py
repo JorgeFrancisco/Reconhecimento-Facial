@@ -12,11 +12,24 @@ TILE = 240  # lado do rosto ao vivo e da malha
 LIVE_CROP = 1.7  # recorte do rosto ao vivo e da malha, em relação ao tamanho do rosto
 
 
-def name_color(name: str) -> tuple[int, int, int]:
-    """Cor fixa para cada nome (a mesma pessoa tem sempre a mesma cor)."""
-    h = hashlib.sha1(name.encode()).digest()
-    b, g, r = cv2.cvtColor(np.array([[[h[0] % 180, 200, 255]]], np.uint8), cv2.COLOR_HSV2BGR)[0, 0]
+def name_hue(name: str) -> int:
+    """Matiz (0 a 179) que cada nome teria: é a preferida de quem ainda não tem cor no cadastro."""
+    return hashlib.sha1(name.encode()).digest()[0] % 180
+
+
+def hue_color(hue: int) -> tuple[int, int, int]:
+    b, g, r = cv2.cvtColor(np.array([[[hue, 200, 255]]], np.uint8), cv2.COLOR_HSV2BGR)[0, 0]
     return int(b), int(g), int(r)
+
+
+def name_color(name: str) -> tuple[int, int, int]:
+    """Cor de um nome sem cadastro (ex.: no histórico, alguém que já foi apagado)."""
+    return hue_color(name_hue(name))
+
+
+def hex_color(color: tuple[int, int, int]) -> str:
+    """Cor BGR no formato da página."""
+    return '#{2:02x}{1:02x}{0:02x}'.format(*color)
 
 
 def put_text(img, msg, org, scale=0.6, color=(230, 230, 230), thickness=1):
@@ -63,9 +76,10 @@ class Row:
     ident: str  # ID (FACE-XXXXXXXX) ou explicação curta
     photo: bytes | None = None  # foto do cadastro (JPEG); com a malha ligada e na imagem, dá lugar ao rosto ao vivo
     status: str = ''  # "Na imagem agora", "Fora de vista, sai em 00:12"
-    known: bool = True  # cor do nome (conhecido) ou cinza
+    known: bool = True  # cor da pessoa (conhecida) ou cinza
     live: tuple | None = None  # (recorte do rosto, malha), quando a malha está ligada e a pessoa está na imagem
     extra: str = ''  # semelhança e tamanho do rosto, quando está na imagem
+    color: tuple[int, int, int] | None = None  # a do cadastro (BGR)
 
 
 def face_live(frame: np.ndarray, face, mesher, draw_mesh) -> tuple[np.ndarray, np.ndarray]:
@@ -80,4 +94,4 @@ def face_live(frame: np.ndarray, face, mesher, draw_mesh) -> tuple[np.ndarray, n
 
 def row_color(row: Row) -> tuple[int, int, int]:
     """Cor da pessoa na lista (BGR); cinza para quem não tem nome."""
-    return name_color(row.name) if row.known else (150, 150, 150)
+    return (row.color or name_color(row.name)) if row.known else (150, 150, 150)

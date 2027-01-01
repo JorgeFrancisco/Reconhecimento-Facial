@@ -13,6 +13,7 @@ from adapters.homeassistant.people import Refused
 from facerec import history
 from facerec.config import CameraConfig
 from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines
+from facerec.render import hex_color, name_color
 from tests.helpers import FakeFace
 from tests.test_robustness import AppTest
 
@@ -85,10 +86,23 @@ class HistoryTest(unittest.TestCase):
     def test_the_page_groups_by_day_and_says_when_there_is_more(self):
         for n in range(3):
             self.history.add(Event(NOW - n * 86400, 'sala', LIGHT, 'Infravermelho ligado'))
-        shown = history_page.history_rows(self.history, [CameraConfig('Sala', 'x')], 'sala', LIGHT, '2')
+        shown = history_page.history_rows(self.history, [CameraConfig('Sala', 'x')], 'sala', LIGHT, '2', {})
         self.assertEqual([(d['day'], len(d['rows'])) for d in shown['days']], [('31/12/2026', 1), ('30/12/2026', 1)])
-        self.assertEqual((shown['more'], shown['days'][0]['rows'][0]['room'], shown['days'][0]['rows'][0]['icon']), (True, 'Sala', 'infrared'))
-        self.assertEqual(len(history_page.history_rows(self.history, [], "x' OR 1=1", 'x', '-1')['days']), 3)
+        self.assertEqual((shown['more'], shown['days'][0]['rows'][0]['room'], shown['days'][0]['rows'][0]['marks'][0]['icon']), (True, 'Sala', 'infrared'))
+        self.assertEqual(len(history_page.history_rows(self.history, [], "x' OR 1=1", 'x', '-1', {})['days']), 3)
+
+    def test_each_person_has_the_own_color_and_the_others_the_own_drawing(self):
+        def drawn(kind, title, colors=None):
+            return [(m['icon'], m['color']) for m in history_page.marks(kind, title, colors or {})]
+        ana, bia = (('person', hex_color(name_color(n))) for n in ('Ana', 'Bia'))
+        self.assertNotEqual(ana, bia)
+        self.assertEqual(drawn(PRESENCE, 'Ana, Bia e Desconhecido'), [ana, bia, ('unknown', '')])
+        self.assertEqual(drawn(PASSAGE, 'Ana e Visitante FACE-00000001'), [ana, ('unknown', '')])
+        # a cor é a do cadastro, e um nome pode ter " e " no meio
+        self.assertEqual(drawn(PRESENCE, 'Ana e Silva e Bia', {'Ana': '#1', 'Ana e Silva': '#2', 'Bia': '#3'}), [('person', '#2'), ('person', '#3')])
+        for title, icon in (('Ninguém', 'home'), ('Câmera desconectada', 'camera-lost'), ('Reconhecimento desligado', 'camera-off'),
+                            ('Alguém não identificado', 'unknown'), ('Pessoa nova', 'unknown')):
+            self.assertEqual(drawn(PRESENCE, title), [(icon, '')])
 
 
 class HistoryInTheAppTest(AppTest):

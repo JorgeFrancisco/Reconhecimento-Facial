@@ -35,7 +35,7 @@ from facerec.log import error_text, log  # noqa: E402
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
-from facerec.render import Row, face_boxes, face_live, row_color  # noqa: E402
+from facerec.render import Row, face_boxes, face_live, hex_color, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import MinuteReport, RoomVideo  # noqa: E402
 from facerec.ptz import Motor  # noqa: E402
@@ -518,7 +518,7 @@ class HomeAssistantApp:
         """Uma linha da lista, pronta para a página do App."""
         new = row.name == NEW_PERSON_TITLE
         photo = f'api/photo?id={"nova" if new else row.ident}&v={zlib.crc32(row.photo)}' if photo_on and row.photo else ''
-        return {'name': row.name, 'id': 'Cadastre na aba Pessoas' if new else row.ident, 'color': '#{2:02x}{1:02x}{0:02x}'.format(*row_color(row)),
+        return {'name': row.name, 'id': 'Cadastre na aba Pessoas' if new else row.ident, 'color': hex_color(row_color(row)),
                 'photo': photo, 'notes': [text[:1].upper() + text[1:] for text in (row.status, row.extra.replace('.', ',')) if text]}
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
@@ -587,7 +587,8 @@ class HomeAssistantApp:
         identity = self.gallery.by_name(name)
         visitor = name.startswith('Desconhecido (')
         return Row('Visitante' if visitor else name, identity.id if identity else '',
-                   self.gallery.best_photo(name), status, known=not visitor)
+                   self.gallery.best_photo(name), status, known=not visitor,
+                   color=self.gallery.color(identity) if identity else None)
 
     def _draw_live(self, room: RoomRuntime, rows: list[tuple[Row, FaceView | None]]) -> None:
         """Põe o rosto ao vivo, com a malha, nas linhas de quem está na imagem."""

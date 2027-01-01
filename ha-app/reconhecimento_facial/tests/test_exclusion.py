@@ -24,7 +24,6 @@ from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, N
 from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.presence import NEW_PERSON
 from facerec.ptz import NoAnswer
-from facerec.render import name_color
 from facerec.vision import live_video
 from facerec.vision.view import Shift, View, measure
 
@@ -500,7 +499,7 @@ class PanelTest(base.AppTest):
         self.room.entities.angle_now = 'de frente'
         self.assertEqual(self.panel.status()['rooms'][0]['details'][-1], {'text': 'Ângulo: de frente', 'icon': 'person'})
         ana = self.app.gallery.by_name('Ana')
-        blue, green, red = name_color('Ana')  # a mesma cor da galeria
+        blue, green, red = self.app.gallery.color(ana)  # a cor do cadastro
         self.assertEqual(sala['people'], [{'name': 'Ana', 'id': ana.id, 'color': f'#{red:02x}{green:02x}{blue:02x}', 'photo': '',
                                             'notes': ['Na imagem agora']}])
         self.assertEqual([s['command'] for s in sala['switches']], [s.command for s in SWITCHES if not s.needs_sensor])

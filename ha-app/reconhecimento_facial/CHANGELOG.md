@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.8
+
+- **Cor de cada pessoa:** fica guardada no cadastro. Não muda ao renomear, e quem for cadastrado recebe uma cor diferente das que já existem.
+- **Ícones do Histórico:** cada pessoa aparece com a mesma cor da aba Agora, com um ícone para cada uma quando há mais de uma. Quem não
+  foi identificado tem um ícone próprio, laranja, e **Ninguém** e **Câmera desconectada** também têm os seus.
+
 ## 1.4.7
 
 - **Padrões novos na aba Ajustes:** **Tempo de presença** passa de 20 para 40 segundos, e **Intervalo com o ambiente vazio**, de 0,5 para

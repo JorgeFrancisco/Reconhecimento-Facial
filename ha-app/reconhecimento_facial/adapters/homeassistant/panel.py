@@ -223,7 +223,8 @@ class Panel:
     def past(self, room: str, kind: str, limit: str) -> dict:
         if self.history is None:
             raise Refused('Histórico indisponível')
-        return history_rows(self.history, [r.camera for r in self.rooms.values()], room, kind, limit)
+        return history_rows(self.history, [r.camera for r in self.rooms.values()], room, kind, limit,
+                            self.gallery.colors() if self.gallery is not None else {})
 
     def _step(self, slug: str) -> str:
         step = self.steps.get(slug)
