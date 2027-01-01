@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import tempfile
 import types
 import unittest
@@ -14,8 +15,7 @@ import numpy as np
 from adapters.homeassistant import __main__ as app_module
 from adapters.homeassistant import storage
 from facerec.config import Settings
-from facerec.gallery import EmbeddingModel, Gallery, GalleryStore, OtherModelError, PhotoStore
-from facerec.gallery import store as store_module
+from facerec.gallery import EmbeddingModel, Gallery, OtherModelError, PeopleStore
 from facerec.gallery.clean import clean_sample
 from facerec.hub import Hub
 from facerec.models import recognizer_model
@@ -39,7 +39,8 @@ class IntegrityTest(unittest.TestCase):
         self.addCleanup(output.__exit__, None, None, None)
 
     def open(self, model=MODEL):
-        return Gallery(GalleryStore(self.path, model=model), PhotoStore(self.dir / 'photos'))
+        store = PeopleStore(self.path, model=model)
+        return Gallery(store, store.photos)
 
     def filled(self):
         gallery = self.open()
@@ -49,15 +50,21 @@ class IntegrityTest(unittest.TestCase):
         return gallery
 
     def content(self):
-        return json.loads(self.path.read_text(encoding='utf-8'))
+        return json.loads(PeopleStore(self.path, model=MODEL).bundle())
 
-    def damage(self, change):
+    def damage(self, change, backup=True):
+        """Volta o cadastro ao arquivo único das versões antigas, com um estrago (e a cópia .bak dele, boa)."""
         content = self.content()
+        shutil.rmtree(self.dir / 'people')
+        for path in self.dir.glob('app.db*'):
+            path.unlink()
+        if backup:
+            self.path.with_name('gallery.json.bak').write_text(json.dumps(content), encoding='utf-8')
         change(content['items'])
         self.path.write_text(json.dumps(content), encoding='utf-8')
         return self.path.read_bytes()
 
-    def aside(self, reason='invalida'):
+    def aside(self, reason='anterior'):
         return [p for p in self.dir.iterdir() if reason in p.name]
 
 
@@ -89,11 +96,9 @@ class DamagedGalleryTest(IntegrityTest):
             self.assertTrue(np.isfinite(match.sim))
         self.assertEqual(self.aside()[0].read_bytes(), damaged)  # o original fica guardado
         self.assertIn('amostra inválida', self.out.getvalue())
-        self.open()
-        self.assertEqual(len(self.aside()), 1)  # já gravada sem as partes ruins: não repete
 
     def test_person_without_any_sample_comes_back_from_the_backup(self):
-        self.filled().mark_dirty()  # a cópia .bak tem as duas pessoas
+        self.filled()
         self.damage(lambda items: items[1].update(prototypes=[[0.0] * 512], night_prototypes=None))
         gallery = self.open()
         self.assertEqual(gallery.evaluate(sample_of(self.bia)).name, 'Bia')
@@ -101,8 +106,7 @@ class DamagedGalleryTest(IntegrityTest):
 
     def test_person_without_any_sample_nor_backup_does_not_take_the_others(self):
         self.filled()
-        (self.dir / 'gallery.json.bak').unlink()
-        self.damage(lambda items: items[1].update(prototypes='x', night_prototypes=[]))
+        self.damage(lambda items: items[1].update(prototypes='x', night_prototypes=[]), backup=False)
         self.assertEqual([i.name for i in self.open().identities], ['Ana'])
         self.assertEqual(len(self.aside()), 1)
 
@@ -114,7 +118,6 @@ class DamagedGalleryTest(IntegrityTest):
         gallery = self.open()
         self.assertEqual(len(gallery.identities), 2)
         self.assertEqual((gallery.identities[0].name, gallery.identities[0].photo_score), (None, 0.0))
-        json.loads(self.path.read_text(encoding='utf-8'), parse_constant=self.fail)  # nenhum NaN gravado
 
     def test_id_that_is_not_a_file_name_or_is_repeated(self):
         self.filled()
@@ -129,40 +132,35 @@ class DamagedGalleryTest(IntegrityTest):
         self.assertIn('ID repetido', self.out.getvalue())
 
     def test_everything_bad_uses_the_backup(self):
-        self.filled().mark_dirty()
+        self.filled()
         self.damage(lambda items: [d.update(prototypes=[[1.0]], night_prototypes=[]) for d in items])
         self.assertEqual(len(self.open().identities), 2)
         self.assertEqual(len(self.aside('corrompida')), 1)
 
-    def test_original_is_kept_even_without_space_for_a_copy(self):
-        self.filled()
-        damaged = self.damage(lambda items: items[0]['prototypes'].append([0.0] * 512))
-        with mock.patch.object(store_module.shutil, 'copy2', side_effect=FULL):
-            self.assertEqual(len(self.open().identities), 2)
-        self.assertEqual(self.aside()[0].read_bytes(), damaged)
-
 
 class ModelTest(IntegrityTest):
     def test_gallery_from_before_gets_the_model_and_keeps_everything(self):
-        self.open(model=None).enroll([sample_of(self.ana)], 'Ana')
+        self.filled()
         before = self.content()
-        self.assertNotIn('model', before)
+        self.damage(lambda items: None)
+        self.path.write_text(json.dumps({'version': 4, 'items': before['items']}), encoding='utf-8')
         self.open()
-        after = self.content()
-        self.assertEqual(after.pop('model'), 'modelo:a')
-        self.assertEqual(after, before)
-        self.assertEqual(self.aside(), [])
+        self.assertEqual(self.content(), before)
 
     def test_other_model_is_never_compared_nor_changed(self):
         self.filled()
-        files = {p.name: p.read_bytes() for p in self.dir.iterdir() if p.is_file()}
-        with self.assertRaises(OtherModelError):
-            self.open(EmbeddingModel('modelo:b', 512))
-        self.assertEqual({p.name: p.read_bytes() for p in self.dir.iterdir() if p.is_file()}, files)
+        for old in (False, True):
+            if old:
+                self.damage(lambda items: None)
+            files = {p: p.read_bytes() for p in self.dir.rglob('*') if p.is_file()}
+            with self.assertRaises(OtherModelError):
+                self.open(EmbeddingModel('modelo:b', 512))
+            self.assertEqual({p: p.read_bytes() for p in self.dir.rglob('*') if p.is_file() and p.name != 'app.db'},
+                             {p: data for p, data in files.items() if p.name != 'app.db'})
 
     def test_app_stops_with_the_reason(self):
         self.filled()
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS'):
+        for name in ('APP_DB', 'GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS'):
             patched = mock.patch.object(storage, name, self.dir / getattr(storage, name).name)
             patched.start()
             self.addCleanup(patched.stop)
@@ -235,43 +233,12 @@ class FullDiskTest(IntegrityTest):
         self.assertIsNone(self.hub.enrollment.candidate)
         self.assertEqual([i.name for i in self.gallery.identities].count('Duda'), 1)
 
-    def test_failure_between_the_two_renames_loses_nothing(self):
-        real, calls = store_module.os.replace, []
-
-        def second_fails(source, target):
-            calls.append(target)
-            if len(calls) == 2:
-                raise FULL
-            real(source, target)
-
-        with mock.patch.object(store_module.os, 'replace', second_fails):
-            self.gallery.rename(self.gallery.by_name('Ana'), 'Nova')
-        self.assertFalse(self.path.exists())
-        self.assertEqual(len(self.open().identities), 2)  # queda agora: vale a cópia
-        self.gallery.save(force=True)
-        self.assertIn('Nova', [i.name for i in self.open().identities])
-
-    def test_app_opens_with_a_full_disk(self):
-        with mock.patch.object(GalleryStore, 'save', side_effect=FULL):
-            self.gallery.mark_dirty()
-            gallery = self.open(model=EmbeddingModel('modelo:a', 512))
-        self.assertEqual(len(gallery.identities), 2)
-
     def test_photo_that_cannot_be_written_keeps_the_old_score(self):
         ana, bia = self.gallery.identities
         with mock.patch.object(self.gallery.photos, 'write', side_effect=FULL):
             self.assertFalse(self.gallery.save_photo(ana, b'x', 500.0))
             self.gallery.restore_photo(bia, b'x', 400.0)
         self.assertEqual((ana.photo_score, bia.photo_score), (0.0, 0.0))
-
-    def test_old_gallery_waits_for_space_to_be_converted(self):
-        legacy = self.dir / 'galeria.json'
-        legacy.write_text(json.dumps({'versao': 2, 'itens': [
-            {'id': 'FACE-1', 'nome': 'Ana', 'prototipos': [self.ana.tolist(), [0.0] * 512]}]}), encoding='utf-8')
-        store = GalleryStore(self.dir / 'nova.json', legacy, model=MODEL)
-        with mock.patch.object(store, 'save', side_effect=FULL):
-            items, dirty = store.load()
-        self.assertEqual((len(items[0]['prototypes']), dirty, legacy.exists()), (1, True, True))
 
 
 if __name__ == '__main__':

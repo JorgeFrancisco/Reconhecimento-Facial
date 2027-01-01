@@ -8,18 +8,18 @@ from unittest import mock
 import numpy as np
 
 from facerec.config import Settings, migrate_option_keys
-from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES, Gallery
 from facerec.gallery.gallery import VARIED_PER_CAPTURE, fit_prototypes
 from facerec.gallery.sample import (
     FRONT, LEFT, RIGHT, SAMPLE_FORMAT, UNMEASURED, SampleInfo, info_of, side_of, sides_count, sides_text, with_info,
 )
 from facerec.gallery.suspects import Strong
 
-from tests.helpers import random_person, sample_of, with_similarity
+from tests.helpers import open_gallery, random_person, sample_of, with_similarity
 
 
 def make_gallery(directory: Path) -> Gallery:
-    return Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+    return open_gallery(directory)
 
 
 class GalleryTest(unittest.TestCase):

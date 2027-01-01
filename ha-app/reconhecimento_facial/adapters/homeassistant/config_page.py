@@ -1,7 +1,7 @@
 """Câmeras e ajustes pela página do App.
 
-Na primeira vez, as opções do App no HA são copiadas para um arquivo próprio (/data/settings.json); daí em diante vale o
-que está nele. Cada câmera tem um identificador fixo (`key`): trocar o nome do ambiente não troca as entidades do HA.
+Na primeira vez, as opções do App no HA são copiadas para o banco do App (app.db); daí em diante vale o que
+está nele. Cada câmera tem um identificador fixo (`key`): trocar o nome do ambiente não troca as entidades do HA.
 """
 
 from __future__ import annotations

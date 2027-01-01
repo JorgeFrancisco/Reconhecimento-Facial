@@ -7,11 +7,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from adapters.homeassistant import storage
 from adapters.homeassistant.people import NEW, Refused, short_count
 from facerec.enrollment import Candidate
-from facerec.gallery.suspects import Strong
+from facerec.gallery import Gallery
+from facerec.gallery.suspects import Strong, fingerprint
 from facerec.presence import Presence
-from tests.helpers import random_person, sample_of
+from tests.helpers import random_person, sample_of, with_similarity
 from tests.test_robustness import AppTest
 
 
@@ -151,6 +153,30 @@ class PeoplePageTest(AppTest):
     def test_a_visitor_out_of_sight_gets_a_name(self):
         self.assertIn('se chama Bia', self.do('name_visitor', id=self.visitor.id, name='Bia')['message'])
         self.assertIsNone(self.page.person(self.visitor.id)['who'])
+
+    def test_saying_who_the_visitor_is_moves_the_files_and_ends_the_folder(self):
+        face = random_person()
+        cleo = self.gallery.enroll([with_similarity(face, 0.72) for _ in range(6)], 'Cleo')
+        visitor = self.gallery.enroll([with_similarity(face, 0.72) for _ in range(4)])
+        self.gallery.save_photo(visitor, b'foto do visitante', 300.0)
+        self.gallery.save(force=True)
+        folder = self.gallery.store.folder
+        mine, arriving = ({p.name for p in (folder / i.id / 'samples').iterdir()} for i in (cleo, visitor))
+        for keep in (False, True):
+            with self.subTest(keep=keep):
+                if keep:
+                    visitor = self.gallery.enroll([with_similarity(face, 0.72) for _ in range(4)])
+                    self.gallery.save_photo(visitor, b'foto do visitante', 300.0)
+                    self.gallery.save(force=True)
+                    arriving = {p.name for p in (folder / visitor.id / 'samples').iterdir()}
+                answer = self.do('was_person', id=visitor.id, person=cleo.id, keep=keep)
+                self.assertIn('era Cleo', answer['message'])
+                self.assertFalse((folder / visitor.id).exists())
+                self.assertEqual({p.name for p in (folder / cleo.id / 'samples').iterdir()}, mine | arriving if keep else mine)
+                self.assertEqual((folder / cleo.id / 'photo.jpg').exists(), keep)
+                again = Gallery(storage.people(), storage.people().photos)  # o App reiniciando
+                self.assertEqual({fingerprint(e) for e in again.by_name('Cleo').all_prototypes}, mine | arriving if keep else mine)
+                self.assertIsNone(again.get(visitor.id))
 
     def test_the_most_alike_person_comes_first(self):
         face = random_person()

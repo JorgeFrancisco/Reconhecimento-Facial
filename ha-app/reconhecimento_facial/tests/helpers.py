@@ -114,8 +114,15 @@ class FakeQuality:
         return (True, '') if self.learn_ok else (False, 'qualidade 0.30')
 
 
+def open_gallery(directory):
+    """A galeria de uma pasta, como o App a abre."""
+    from facerec.gallery import Gallery, PeopleStore
+    store = PeopleStore(directory / 'gallery.json')
+    return Gallery(store, store.photos)
+
+
 def on_disk(path) -> list[dict]:
-    """As pessoas gravadas no disco, em pastas ao lado de `path` (onde ficava o arquivo único)."""
+    """As pessoas gravadas no disco, com o banco e as pastas ao lado de `path` (onde ficava o arquivo único)."""
     from facerec.gallery import PeopleStore
     return json.loads(PeopleStore(path).bundle())['items']
 

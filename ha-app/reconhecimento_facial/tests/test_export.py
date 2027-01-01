@@ -4,10 +4,12 @@ import json
 import types
 from unittest import mock
 
-from facerec.gallery import PeopleStore
 from adapters.homeassistant import export, storage
+from facerec.database import Database
+from facerec.gallery import Gallery, PeopleStore
 
 from tests import test_robustness as base
+from tests.helpers import random_person, sample_of
 
 HOUR = 3600
 
@@ -20,10 +22,12 @@ class ExportTest(base.TempDataTest):
         mock.patch.object(export, 'time', clock).start()
         mock.patch.object(export, 'log', self.logged.append).start()
         mock.patch.object(export, 'error_text', lambda what, e: f'{what}: {e}').start()
-        self.person = storage.people().folder / 'FACE-1'
-        self.person.mkdir(parents=True)
-        (self.person / 'person.json').write_text('{"version": 4, "model": "m", "items": [{"id": "FACE-1"}]}')
-        (self.person / 'photo.jpg').write_bytes(b'jpeg')
+        store = storage.people()
+        self.gallery = Gallery(store, store.photos)
+        self.ana = self.gallery.enroll([sample_of(random_person())], 'Ana')
+        self.gallery.save_photo(self.ana, b'jpeg', 300.0)
+        self.gallery.save(force=True)
+        self.person = store.folder / self.ana.id
 
     def start(self, wanted=True) -> export.ExportedCopy:
         """O App abrindo (o que foi anotado vem do disco)."""
@@ -39,14 +43,14 @@ class ExportTest(base.TempDataTest):
 
     def test_copy_is_deleted_after_a_day(self):
         copy = self.start()
-        self.assertEqual(self.shared(), {'gallery.json', 'photos/FACE-1.jpg'})
+        self.assertEqual(self.shared(), {'gallery.json', f'photos/{self.ana.id}.jpg'})
         self.now += 24 * HOUR - 60
         copy.tick()
         self.assertEqual(len(self.shared()), 2)
         self.now += 60
         copy.tick()
         self.assertFalse(storage.SHARE.exists())
-        self.assertEqual(len(list(self.person.iterdir())), 2)  # a de verdade fica
+        self.assertTrue((self.person / 'photo.jpg').exists())  # a de verdade fica
         self.assertTrue(self.said('Cópia da galeria apagada'))
 
     def test_daily_restart_with_the_option_on_neither_renews_nor_repeats_it(self):
@@ -66,10 +70,11 @@ class ExportTest(base.TempDataTest):
         self.now += HOUR
         self.start(wanted=False)
         self.assertEqual(len(self.shared()), 2)  # desligar não apaga antes do prazo
-        (self.person / 'person.json').write_text('{"version": 4, "model": "m", "items": [{"id": "FACE-1", "name": "Nova"}]}')
+        self.gallery.rename(self.ana, 'Nova')
         self.now += HOUR
         copy = self.start()
-        self.assertEqual(json.loads((storage.SHARE / 'gallery.json').read_text()), {'version': 4, 'model': 'm', 'items': [{'id': 'FACE-1', 'name': 'Nova'}]})
+        text = (storage.SHARE / 'gallery.json').read_text()
+        self.assertEqual([(d['id'], d['name']) for d in json.loads(text)['items']], [(self.ana.id, 'Nova')])
         self.now += 23 * HOUR
         copy.tick()
         self.assertEqual(len(self.shared()), 2)  # o prazo é o da cópia nova
@@ -98,7 +103,7 @@ class ExportTest(base.TempDataTest):
         self.assertFalse(storage.SHARE.exists())
 
     def test_failed_copy_leaves_nothing_and_the_next_start_tries_again(self):
-        with mock.patch.object(PeopleStore, 'bundle', side_effect=OSError('disco cheio')):
+        with mock.patch.object(PeopleStore, 'exchange', side_effect=OSError('disco cheio')):
             self.start()
         self.assertFalse(storage.SHARE.exists())
         self.start()
@@ -114,7 +119,7 @@ class ExportTest(base.TempDataTest):
         self.assertFalse(storage.SHARE.exists())
 
     def test_without_writing_the_date_nothing_is_exported(self):
-        with mock.patch.object(storage, '_write_json'):
+        with mock.patch.object(Database, 'set', side_effect=OSError('cheio')):
             self.start()
         self.assertFalse(storage.SHARE.exists())
 
@@ -139,3 +144,10 @@ class ExportTest(base.TempDataTest):
     def test_nothing_to_do_without_the_option(self):
         self.start(wanted=False).tick()
         self.assertEqual((storage.SHARE.exists(), self.logged), (False, []))
+
+    def test_no_password_goes_to_the_shared_folder(self):
+        storage.save_settings({'cameras': [{'room': 'Sala', 'source': 'rtsp://u:segredo@camera/1'}], 'shared': 'sala'})
+        storage.database().set(access={'salt': '00', 'hash': 'segredo'})
+        self.start()
+        self.assertTrue(self.shared())
+        self.assertFalse([p for p in storage.SHARE.rglob('*') if p.is_file() and b'segredo' in p.read_bytes()])

@@ -10,7 +10,7 @@ from facerec.gallery.sample import SampleInfo, quality_of, with_info
 from facerec.gallery.suspects import Strong
 
 from tests import test_engine
-from tests.helpers import random_person, sample_of
+from tests.helpers import on_disk, random_person, sample_of
 
 
 def samples(face, n, room='Sala', quality=0.5, yaw=0, noise=0.03):
@@ -32,10 +32,10 @@ class JoiningTest(unittest.TestCase):
 
     def check(self, ana, visitor):
         """A prévia não muda nada, e a junção faz o que ela disse."""
-        before, disk, held = list(ana.prototypes), self.gallery.store.path.read_bytes(), list(self.gallery.quarantine.samples)
+        before, disk, held = list(ana.prototypes), on_disk(self.gallery.store.path), list(self.gallery.quarantine.samples)
         told = self.hub.preview_join(visitor, ana)
         self.assertTrue(all(a is b for a, b in zip(before, ana.prototypes, strict=True)))
-        self.assertEqual((self.gallery.store.path.read_bytes(), self.gallery.quarantine.samples), (disk, held))
+        self.assertEqual((on_disk(self.gallery.store.path), self.gallery.quarantine.samples), (disk, held))
         self.assertIsNotNone(self.gallery.get(visitor.id))
         message = self.hub.was_person(visitor.id, ana.id, keep=True)
         now = {id(e) for e in ana.all_prototypes}

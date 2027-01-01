@@ -10,11 +10,10 @@ from unittest import mock
 import numpy as np
 
 from facerec.config import OPTION_KEYS, CameraConfig, Settings
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 from facerec.together import Together, cameras_at_once, cores_per_model
 
-from .helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from .helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
 ROOMS = ('Sala', 'Quarto', 'Cozinha', 'Varanda')
 
@@ -126,7 +125,7 @@ class SameResultTest(unittest.TestCase):
     def watch(self, limit: int, people: list, samples: dict) -> list:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        gallery = Gallery(GalleryStore(Path(folder.name) / 'gallery.json'), PhotoStore(Path(folder.name) / 'photos'))
+        gallery = open_gallery(Path(folder.name))
         for n, person in enumerate(people):
             gallery.enroll([person] * 3, f'Pessoa {n}')
         detector, recognizer, together = FakeDetector(), FakeRecognizer(), Together(limit)

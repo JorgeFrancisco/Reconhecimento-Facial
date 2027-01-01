@@ -14,12 +14,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from .log import log
+from .database import Database
+from .log import error_text, log
 
 CPU = 'cpu'
 RECHECK = 500  # respostas entre uma conferência e outra
@@ -174,22 +174,26 @@ def warm_up(models: Iterable[Any]) -> None:
             model.get_embedding(np.ascontiguousarray(noise[:112, :112]))
 
 
-def start_on_card(wanted: bool, models: Iterable[Any], trial: Path, check: bool = False, spare: bool = False) -> Devices | None:
+TRIAL = 'testing_card'  # no banco do App
+
+
+def start_on_card(wanted: bool, models: Iterable[Any], database: Database, check: bool = False, spare: bool = False) -> Devices | None:
     """Liga a placa de vídeo na partida do App. None: vale o processador.
 
-    `trial` é um arquivo que só existe durante o teste da placa. Se ele já está lá, o driver derrubou o App na partida
-    anterior: sem isso, o Home Assistant o reiniciaria para sempre. Desligar a opção apaga o arquivo.
+    O banco do App guarda uma marca só durante o teste da placa. Se ela já está lá, o driver derrubou o App na partida
+    anterior: sem isso, o Home Assistant o reiniciaria para sempre. Desligar a opção apaga a marca.
     """
     if not wanted:
-        trial.unlink(missing_ok=True)
+        if database.get(TRIAL):
+            database.set(**{TRIAL: None})
         return None
-    if trial.exists():
+    if database.get(TRIAL):
         log('Placa de vídeo não usada: o App parou enquanto a testava, na partida anterior. Para testar de novo, desligue e ligue a opção')
         return None
     models = list(models)
     devices = Devices(check=check, spare=spare)
     try:
-        trial.touch()
+        database.set(**{TRIAL: True})  # só segue depois de estar no disco
         text = devices.choose('gpu', models)
         warm_up(models)
         log(f'{text}. Conferência das respostas: {"ligada" if check else "desligada"}. '
@@ -197,5 +201,8 @@ def start_on_card(wanted: bool, models: Iterable[Any], trial: Path, check: bool 
     except Exception as e:  # noqa: BLE001 - sem a placa, o processador
         log(f'Placa de vídeo não usada: {type(e).__name__}: {str(e)[:150]}')
         devices.choose(CPU, models)
-    trial.unlink(missing_ok=True)
+    try:
+        database.set(**{TRIAL: None})
+    except OSError as e:
+        log(error_text('apagar a marca do teste da placa', e) or '')
     return devices if devices.choice != CPU else None

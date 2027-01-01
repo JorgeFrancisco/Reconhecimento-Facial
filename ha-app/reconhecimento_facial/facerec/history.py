@@ -214,13 +214,31 @@ class History:
         rows = self._run('ler', f'SELECT id, {", ".join(ACTIVITY)} FROM people WHERE recognitions IS NOT NULL', ())
         return {ident: {**dict(zip(ACTIVITY, values)), 'face_light': json.loads(values[-1] or '{}')} for ident, *values in rows}
 
-    def save_activity(self, activity: dict[str, dict]) -> None:
-        """Só de quem mudou desde a última vez."""
+    def save_activity(self, activity: dict[str, dict]) -> bool:
+        """Só de quem mudou desde a última vez. Falso: não há onde gravar."""
         rows = {ident: (*(d[name] for name in ACTIVITY[:-1]), json.dumps(d['face_light'])) for ident, d in activity.items()}
         changed = [(*values, ident) for ident, values in rows.items() if self._activity.get(ident) != values]
         if changed and self._write('a atividade das pessoas', lambda db: db.executemany(
                 f'UPDATE people SET {", ".join(f"{name} = ?" for name in ACTIVITY)} WHERE id = ?', changed)):
             self._activity = rows
+        return self._db is not None
+
+    def light_days(self) -> dict:
+        """A luz de dia aprendida em cada câmera (minutos dos últimos dias)."""
+        old = self.path.with_name('light_reference.json')  # até a 1.8.0
+        if old.exists():
+            try:
+                days = json.loads(old.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                days = {}
+            if self.save_light_days(days if isinstance(days, dict) else {}):
+                old.unlink()
+        found = self._run('ler', "SELECT value FROM meta WHERE name = 'light_days'", ())
+        return json.loads(found[0][0]) if found else {}
+
+    def save_light_days(self, days: dict) -> bool:
+        return self._write('gravar', lambda db: db.execute(
+            "INSERT INTO meta VALUES ('light_days', ?) ON CONFLICT DO UPDATE SET value = excluded.value", (json.dumps(days),)))
 
     def records_since(self) -> float | None:
         """Desde quando os registros vêm para cá em vez do log; None se o log de antes já foi trazido, ou se não há banco."""

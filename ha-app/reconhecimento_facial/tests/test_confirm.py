@@ -10,11 +10,11 @@ import numpy as np
 from facerec import confirm
 from facerec.config import OPTION_KEYS, Settings
 from facerec.engine import NAME_INHERITANCE
-from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES
 from facerec.hub import Hub
 from facerec.refusal_log import MAX_LINES, WINDOW, RefusalLog
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 
 STEP = 0.25
 
@@ -46,7 +46,7 @@ class ConfirmTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         directory = Path(tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana, self.bia, self.stranger = random_person(), random_person(), random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')

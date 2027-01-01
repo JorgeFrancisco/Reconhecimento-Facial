@@ -4,20 +4,18 @@
   antes do dono ficaria com o App.
 - A senha nunca é guardada, só o resultado do scrypt com um sal sorteado. Das sessões, só o hash.
 - Senha errada várias vezes no mesmo endereço: espera cada vez maior.
-- Senha esquecida: apagar o access.json da pasta de dados e reiniciar. A galeria não é afetada.
+- Senha esquecida:  python -m adapters.homeassistant.access  apaga a senha e as sessões; depois é só reiniciar o App. Nada mais é afetado.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
-import json
-import os
 import secrets
 import threading
 import time
-from pathlib import Path
 
+from facerec.database import Database
 from facerec.log import log
 
 from .people import Refused
@@ -41,8 +39,8 @@ def _mark(token: str) -> str:
 
 
 class Access:
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, database: Database) -> None:
+        self.database = database
         self._lock = threading.Lock()  # também limita a um cálculo de senha por vez
         self._errors: dict[str, tuple[int, float]] = {}  # endereço -> (erros seguidos, esperar até)
         self._salt, self._hash, self._sessions = b'', '', {}  # type: bytes, str, dict[str, float]
@@ -52,26 +50,35 @@ class Access:
             log(f'Página do App sem senha. Abra a página e crie uma com este código: {self.code}')
 
     def _load(self) -> None:
+        kept = self.database.get('access') or {}
         try:
-            raw = json.loads(self.path.read_text(encoding='utf-8'))
-            self._salt, self._hash = bytes.fromhex(raw['salt']), str(raw['hash'])
-            self._sessions = {str(k): float(v) for k, v in raw['sessions'].items()}
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            # sem senha para conferir, só entra quem lê o log
-            self._salt, self._hash, self._sessions = b'', '', {}
-            log(f'{self.path.name} ilegível ({type(e).__name__}): será preciso criar a senha de novo')
+            self._salt, self._hash = bytes.fromhex(kept.get('salt', '')), str(kept.get('hash', ''))
+        except (ValueError, TypeError):  # sem senha para conferir, só entra quem lê o log
+            log('Senha da página ilegível: será preciso criá-la de novo')
+        if self._hash:
+            self._sessions = dict(self.database.rows('SELECT mark, until FROM sessions'))
 
     def _save(self) -> None:
-        tmp = self.path.with_name(self.path.name + '.tmp')
+        """A senha nova, sem nenhuma sessão de antes."""
         try:
-            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as file:
-                json.dump({'salt': self._salt.hex(), 'hash': self._hash, 'sessions': self._sessions}, file)
-            os.replace(tmp, self.path)
+            with self.database.change() as db:
+                db.execute('DELETE FROM sessions')
+                self.database.set(access={'salt': self._salt.hex(), 'hash': self._hash})
         except OSError as e:
-            log(f'Não foi possível gravar {self.path.name}: {type(e).__name__}')
-            raise Refused('Não foi possível gravar. Verifique o espaço em disco') from None
+            self._refuse(e)
+
+    def _save_sessions(self) -> None:
+        try:
+            with self.database.change() as db:
+                db.execute('DELETE FROM sessions')
+                db.executemany('INSERT INTO sessions VALUES (?, ?)', list(self._sessions.items()))
+        except OSError as e:
+            self._refuse(e)
+
+    @staticmethod
+    def _refuse(e: OSError) -> None:
+        log(f'Não foi possível gravar a senha ou a sessão da página: {type(e).__name__}')
+        raise Refused('Não foi possível gravar. Verifique o espaço em disco') from None
 
     # ------------------------------------------------------------- página ---
     def form(self) -> dict:
@@ -116,7 +123,7 @@ class Access:
     def leave(self, token: str) -> None:
         with self._lock:
             if self._sessions.pop(_mark(token), None) is not None:
-                self._save()
+                self._save_sessions()
 
     # -------------------------------------------------------------- regras ---
     @staticmethod
@@ -145,7 +152,7 @@ class Access:
         token, now = secrets.token_urlsafe(32), time.time()
         kept = sorted(((k, v) for k, v in self._sessions.items() if v > now), key=lambda kv: kv[1])[-(MAX_SESSIONS - 1):]
         self._sessions = {**dict(kept), _mark(token): now + SESSION}
-        self._save()
+        self._save_sessions()
         return token
 
     def _check(self, password: str, address: str) -> None:
@@ -166,3 +173,16 @@ class Access:
         if wait:
             log(f'Página do App: {count} tentativas de entrar recusadas de {address}')
         raise Refused(text)
+
+
+def forget_password(database: Database) -> None:
+    with database.change() as db:
+        db.execute('DELETE FROM sessions')
+        database.set(access=None)
+    database.tick(now=True)
+
+
+if __name__ == '__main__':
+    from . import storage
+    forget_password(storage.database())
+    print('Senha apagada. Reinicie o App: o código para criar outra aparece no log')

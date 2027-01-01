@@ -22,6 +22,7 @@ from adapters.homeassistant.__main__ import REGION_WARN_AFTER
 from adapters.homeassistant.mqtt import SWITCHES
 from adapters.homeassistant.panel import INVALID_COLOR, KEPT_VIEWS, REGION_COLOR, SAVE_VIEWS_EVERY, Panel, Refused
 from facerec import exclusion as rules
+from facerec.database import Database
 from facerec.exclusion import CHECK_EVERY, KEPT, LEARN_EVERY, LOST, MAX_SHIFT, NONE, ON, TURNED, UNSURE_FOR, WAITING, Exclusion, valid_cells
 from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.presence import NEW_PERSON
@@ -454,7 +455,7 @@ class PanelTest(base.AppTest):
     def test_the_region_survives_a_restart_and_can_be_deleted(self):
         self.turns(2)
         self.mark()
-        text = storage.REGIONS.read_text(encoding='utf-8')
+        text = str(storage.load_regions())
         self.assertNotIn('jpeg', text)
         self.room.engine.exclusion = Exclusion()
         panel = Panel(self.app.rooms, self.app.pub, self.app.people_in)
@@ -485,12 +486,10 @@ class PanelTest(base.AppTest):
         save.assert_not_called()
 
     def test_a_damaged_file_does_not_stop_the_app(self):
-        for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}, {'outra': 1}):
-            storage.save_regions(content)
+        for content in ({'sala': {'cells': [[1, 1]]}}, {'sala': None}, {'sala': {'cells': 'x', 'view': {}}}):
+            self.assertTrue(storage.save_regions(content))
             Panel(self.app.rooms, self.app.pub, self.app.people_in)
             self.assertEqual(self.room.engine.exclusion.state, NONE)
-        storage.REGIONS.write_text('{', encoding='utf-8')
-        self.assertEqual(storage.load_regions(), {})
 
     def test_what_cannot_be_saved_changes_nothing(self):
         with self.assertRaisesRegex(Refused, 'Sem imagem'):
@@ -746,7 +745,7 @@ class PanelTest(base.AppTest):
         self.assertFalse(press(room=None, on=False)[1]['general']['on'])
         self.client.publish.assert_any_call(f'{self.app.pub.base}/geral/estado', 'OFF', retain=True)
         self.assertFalse(storage.load_switches()[0])
-        with mock.patch.object(storage.os, 'replace', side_effect=OSError(28, 'cheio')):
+        with mock.patch.object(Database, 'change', side_effect=OSError(28, 'cheio')):
             code, answer = press(room='sala', command='foto', on=False)
         self.assertEqual((code, answer['warning'], entities.photo_on), (200, panel_module.NOT_SAVED, False))  # vale até reiniciar, e a página avisa
         for wrong in ({'room': 'sala', 'command': 'movimento', 'on': True}, {'room': 'sala', 'command': 'x', 'on': True},

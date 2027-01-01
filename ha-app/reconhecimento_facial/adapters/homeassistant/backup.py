@@ -8,9 +8,9 @@ Para voltar uma cópia, com o App parado:  python -m adapters.homeassistant.back
 
 from __future__ import annotations
 
-import json
 import os
 import re
+import shutil
 import sys
 import time
 import zipfile
@@ -50,40 +50,48 @@ class GalleryBackup:
     @staticmethod
     def _anyone() -> bool:
         """Galeria vazia não vira cópia: ocuparia o lugar da do dia e, com o tempo, tiraria as que têm pessoas."""
-        return bool(json.loads(storage.people().bundle())['items'])
+        return bool(storage.people().read())
 
     def _write(self, target: Path) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(target.name + '.part')
-        with open(os.open(part, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600), 'w+b') as file, zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as pack:
-            pack.writestr(storage.GALLERY.name, storage.people().bundle())  # todas as pessoas num arquivo só
-            for name, path in _files().items():
-                if path.exists() and path != storage.GALLERY:
-                    pack.write(path, name)
-            for name, photo in storage.people().photo_files().items():
-                pack.write(photo, name)
-        os.replace(part, target)
+        pack_people(target)
         note(f'Cópia da galeria gravada: {target.name}')
 
 
+def pack_people(target: Path) -> None:
+    """Só o cadastro: o banco inteiro levaria as senhas das câmeras e a da página."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + '.part')
+    people = storage.people()
+    with open(os.open(part, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600), 'w+b') as file, zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as pack:
+        for name, text in people.exchange():
+            pack.writestr(name, text)
+        for name, photo in people.photo_files().items():
+            pack.write(photo, name)
+    os.replace(part, target)
+
+
 def restore(source: Path) -> int:
-    """Troca a galeria pela da cópia; a atual fica ao lado, com .antes no nome. Devolve quantos arquivos voltaram."""
+    """Troca o cadastro pelo da cópia. Devolve quantos arquivos voltaram.
+
+    O de agora vira antes uma cópia igual às diárias, na pasta de dados: voltar atrás é restaurar essa.
+    """
     with zipfile.ZipFile(source) as pack:
         names = pack.namelist()
         if 'gallery.json' not in names or pack.testzip():
             raise ValueError('cópia incompleta ou estragada')
         content = {name: pack.read(name) for name in names if name in _files() or PHOTO.fullmatch(name)}
-    folder = storage.people().folder
-    for path in (*_files().values(), folder, storage.PHOTOS):
-        before = path.with_name(path.name + '.antes')
-        if before.exists():
-            raise ValueError(f'{before.name} ainda existe: confira e apague antes de restaurar de novo')
-    for path in (*_files().values(), folder, storage.PHOTOS):
-        if path.exists():
-            os.replace(path, path.with_name(path.name + '.antes'))
+    people = storage.people()
+    if people.ready:
+        before = storage.GALLERY.with_name(time.strftime('antes-de-restaurar-%Y%m%d-%H%M%S.zip'))
+        pack_people(before)
+        print(f'O cadastro de agora ficou em {before}')
+    shutil.rmtree(storage.PHOTOS, ignore_errors=True)
     storage.PHOTOS.mkdir(parents=True)
-    for name, data in content.items():
-        (_files().get(name) or storage.PHOTOS / name.removeprefix('photos/')).write_bytes(data)
+    for path in _files().values():
+        path.unlink(missing_ok=True)
+    for name in sorted(content, key=lambda name: name == 'gallery.json'):  # a galeria por último: com ela, a cópia está completa
+        (_files().get(name) or storage.PHOTOS / name.removeprefix('photos/')).write_bytes(content[name])
+    people.reset()
     return len(content)
 
 

@@ -12,13 +12,14 @@ import numpy as np
 from facerec.config import CameraConfig, Settings
 from facerec.enrollment import Candidate
 from facerec.hub import Hub
-from facerec.gallery import Gallery, GalleryStore, PhotoStore, normalize
+from facerec.gallery import Gallery, normalize
 from facerec.gallery.sample import SampleInfo, info_of, side_of, with_info
 from facerec.guided import ENOUGH_SAMPLES
 from facerec.presence import Presence
 from facerec.tracking import Tracker
 
 from tests.helpers import (
+    open_gallery,
     FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity,
 )
 from tests.helpers import taken
@@ -73,7 +74,7 @@ class EngineTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         directory = Path(self.tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana, self.bia = random_person(), random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
@@ -172,7 +173,7 @@ class EngineTest(unittest.TestCase):
         ana = self.gallery.by_name('Ana')
         self.assertEqual((ana.last_seen, ana.last_room), (self.now, 'Sala'))
         self.assertIsNone(self.gallery.by_name('Bia').last_seen)
-        self.gallery.save(force=True)
+        self.gallery.store.save_activity(self.gallery.activity())
         again = Gallery(self.gallery.store, self.gallery.photos)
         self.assertEqual(again.by_name('Ana').last_room, 'Sala')
 
@@ -1558,7 +1559,7 @@ class TwoRoomsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         directory = Path(self.tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana = random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()

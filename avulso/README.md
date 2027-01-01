@@ -23,8 +23,8 @@ docker compose logs | grep código
 - Nunca exponha a porta direto na internet.
 - Com um proxy, repasse o cabeçalho `X-Forwarded-Proto`. A espera depois de várias senhas erradas passa a valer para todos
   que entram por ele.
-- **Senha esquecida:** apague o `access.json` da pasta de dados e reinicie. O App mostra um código novo no log, e a galeria
-  não é afetada.
+- **Senha esquecida:** pare o App, rode `docker compose run --rm reconhecimento python -m adapters.homeassistant.access` e ligue de
+  novo. O App mostra um código novo no log, e a galeria não é afetada.
 - O rosto usado para identificar alguém é dado pessoal sensível (LGPD). Fora de casa, é preciso uma base legal, como o
   consentimento, e avisar quem passa pelas câmeras.
 

@@ -7,12 +7,11 @@ from pathlib import Path
 import numpy as np
 
 from facerec.config import Settings
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 from facerec.models import face_embedding
 from facerec.tracking import SHARP_SECONDS, Track
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, with_similarity
 
 SHARP, BLURRED = 22.0, 12.0  # tamanho do vetor num rosto nítido e num borrado
 STEP = 0.2
@@ -75,7 +74,7 @@ class EngineSharpFramesTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         directory = Path(tmp.name)
-        gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        gallery = open_gallery(directory)
         self.ana = random_person()
         gallery.enroll([with_similarity(self.ana, 0.97) for _ in range(8)], 'Ana')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()

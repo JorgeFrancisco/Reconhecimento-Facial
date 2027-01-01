@@ -13,14 +13,11 @@ galeria e não conta para a pessoa confirmada.
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 
@@ -38,7 +35,6 @@ MIN_PAIRS = 10  # amostras do maior que a pessoa precisa ter para ele poder conf
 RENEW = 8.0  # s até perguntar de novo por quem ele já confirmou (o nome da trilha vale 10 s)
 LOAD_RETRY = 600.0  # s até tentar carregar o modelo de novo (ex.: sem internet para baixar)
 SAVE_INTERVAL = 30.0
-FILE_VERSION = 1
 
 
 @dataclass
@@ -119,52 +115,27 @@ class Worker:
 
 
 class SecondOpinion:
-    def __init__(self, gallery: Gallery, threshold: float, margin: float, model: EmbeddingModel, path: Path,
+    def __init__(self, gallery: Gallery, threshold: float, margin: float, model: EmbeddingModel,
                  worker: Worker) -> None:
         self.gallery, self.margin, self.worker = gallery, margin, worker
         self.doubt_from, self.threshold = threshold - DOUBT, threshold - EASIER
-        self.model, self.path = model, path
-        self.pairs = self._read()  # impressão digital da amostra -> números do maior
+        self.model = model
+        self.pairs = gallery.store.read_pairs(model)  # impressão digital da amostra -> números do maior
         self._by_id: dict[str, np.ndarray] = {}  # ID -> os pares das amostras dele
         self._learning: list[Job] = []
         self._signature: tuple | None = None
         self._dirty, self._saved_at = False, 0.0
 
     # -------------------------------------------------------------- pares ---
-    def _read(self) -> dict[str, np.ndarray]:
-        if not self.path.exists():
-            return {}
-        try:
-            content = json.loads(self.path.read_text(encoding='utf-8'))
-            if content['version'] == FILE_VERSION and content['model'] == self.model.name:
-                pairs = {str(code): np.asarray(v, np.float32) for code, v in content['pairs'].items()}
-                if all(v.shape == (self.model.size,) and np.isfinite(v).all() for v in pairs.values()):
-                    return pairs
-            reason = 'de outro modelo ou formato'
-        except (ValueError, KeyError, TypeError, AttributeError):
-            reason = 'ilegíveis'
-        aside = self.path.with_name(f'{self.path.name}.recusada-{time.strftime("%Y%m%d-%H%M%S")}')
-        os.replace(self.path, aside)
-        log(f'Amostras do segundo modelo {reason}: guardadas como {aside.name}. Ele será reiniciado sem amostras')
-        return {}
-
     def save(self, force: bool = False) -> None:
         if not self._dirty or not force and time.monotonic() - self._saved_at < SAVE_INTERVAL:
             return
         self._saved_at = time.monotonic()
-        tmp = self.path.with_name(self.path.name + '.tmp')
         try:
-            with open(tmp, 'w', encoding='utf-8') as f:
-                json.dump({'version': FILE_VERSION, 'model': self.model.name,
-                           'pairs': {code: v.round(5).tolist() for code, v in self.pairs.items()}}, f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.path)
+            self._dirty = not self.gallery.store.save_pairs(self.pairs, self.model)  # a amostra pode ainda não ter sido gravada
         except OSError as e:  # disco cheio: tenta de novo no próximo intervalo
             if (text := error_text('gravar as amostras do segundo modelo', e)) is not None:
                 log(text)
-            return
-        self._dirty = False
 
     def tick(self) -> None:
         """Uma vez por volta do laço: pede os pares das amostras novas, guarda os prontos e solta os sem dona."""
@@ -201,9 +172,6 @@ class SecondOpinion:
         for code in gone:
             del self.pairs[code]
         self._by_id = {identity_id: np.stack(v) for identity_id, v in found.items()}
-        if gone:  # também de quem foi apagado: sai do disco agora
-            self._dirty = True
-            self.save(force=True)
 
     def count(self, identity: Identity) -> int:
         return len(self._by_id.get(identity.id, ()))

@@ -68,16 +68,6 @@ class LoadTest(TempDataTest):
         again = load({'threshold': 0.8, 'cameras': [], 'names': ['FACE-1=Ana'], 'delete_ids': ['FACE-2']})
         self.assertEqual((again.threshold, len(again.cameras), again.fixed_names, again.delete_ids), (0.45, 2, {'FACE-1': 'Ana'}, ['FACE-2']))
 
-    def test_a_broken_file_uses_the_copy_from_before(self):
-        with mock.patch.object(config_page, 'log'):
-            load(OLD)
-        storage.save_settings({**storage.load_settings(), 'threshold': 0.7})
-        storage.SETTINGS.write_text('{', encoding='utf-8')
-        self.assertEqual(load({}).threshold, 0.45)
-        self.assertIn('settings.json ilegível: JSONDecodeError', self.logged)
-        storage.SETTINGS.write_text('{}', encoding='utf-8')
-        self.assertEqual(load({}).threshold, 0.45)
-
     def test_without_a_camera_it_starts_empty_until_one_comes(self):
         with mock.patch.object(config_page, 'log') as log:
             self.assertEqual(load({'cameras': [{'room': '!!!', 'source': 'x'}]}).cameras, [])
@@ -151,7 +141,7 @@ class ConfigPageTest(AppTest):
         self.assertEqual(self.app.settings.threshold, 0.5)
         with mock.patch.object(storage, 'save_settings', return_value=False):
             self.refused('Não foi possível gravar', self.page.tune, {'values': {'threshold': 0.6}})
-        self.assertEqual((self.app.settings.threshold, storage.SETTINGS.exists()), (0.5, False))
+        self.assertEqual((self.app.settings.threshold, storage.load_settings()), (0.5, None))
         self.assertEqual(BY_KEY['threads'].valid(3.0), 3)
 
     def test_renaming_keeps_the_identifier_and_the_password_is_hidden(self):

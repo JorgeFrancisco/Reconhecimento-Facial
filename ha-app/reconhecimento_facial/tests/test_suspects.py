@@ -15,15 +15,16 @@ import numpy as np
 
 from facerec import suspect_watch
 from facerec.config import CameraConfig, Settings
+from facerec.database import Database
 from facerec.enrollment import Candidate, Enrollment
-from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, Identity, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES, Gallery, Identity
 from facerec.gallery.suspects import ENTRY, MISFIT, OTHER_PERSON, Strong, entry_evidence, find_suspects, fingerprint
-from facerec.gallery.suspended import FROM_ENTRY, FROM_GALLERY, SuspendedStore
+from facerec.gallery.suspended import FROM_ENTRY, FROM_GALLERY, Held, file_text, read_file
 from facerec.hub import Hub
 from facerec.presence import Presence
 from facerec.suspect_watch import SuspectWatch
 
-from .helpers import FakeDetector, FakeQuality, FakeRecognizer, random_person, unit, with_similarity
+from .helpers import FakeDetector, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, unit, with_similarity
 
 
 def photos_of(person: np.ndarray, n: int, closeness: float = 0.72) -> list[np.ndarray]:
@@ -44,7 +45,7 @@ class SuspectsTest(unittest.TestCase):
         self.people = {}
 
     def open(self) -> Gallery:
-        return Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
+        return open_gallery(self.dir)
 
     def add(self, name: str, n: int, night: int = 0) -> Identity:
         person = self.people.setdefault(name, random_person())
@@ -55,7 +56,9 @@ class SuspectsTest(unittest.TestCase):
         return identity
 
     def files(self) -> dict[str, bytes]:
-        return {p.name: p.read_bytes() for p in self.dir.rglob('*') if p.is_file() and 'suspects' not in p.name}
+        """O cadastro e os arquivos das amostras no disco (os alertas ficam de fora)."""
+        return {'cadastro': json.dumps(on_disk(self.dir / 'gallery.json')).encode(),
+                **{str(p): p.read_bytes() for p in self.dir.rglob('*') if p.is_file() and not p.name.startswith('app.db')}}
 
 
 class RuleTest(SuspectsTest):
@@ -113,8 +116,9 @@ class RuleTest(SuspectsTest):
 
     def test_fingerprint_survives_saving(self):
         ana = self.add('Ana', 40)
-        self.assertEqual([fingerprint(e) for e in ana.prototypes],
-                         [fingerprint(e) for e in self.open().identities[0].prototypes])
+        again = self.open().identities[0].prototypes
+        self.assertEqual({fingerprint(e) for e in ana.prototypes}, {fingerprint(e) for e in again})
+        self.assertEqual(fingerprint(ana.prototypes[0]), fingerprint(again[0]))  # a do cadastro original continua a primeira
         self.assertEqual(len({fingerprint(e) for e in ana.prototypes}), 40)
 
     def test_entry_needs_a_base_and_three_evidences(self):
@@ -156,13 +160,13 @@ class WatchTest(SuspectsTest):
     def test_every_alert_is_justified_in_the_log_and_in_the_file(self):
         watch = self.contaminated()
         watch.check_now()
-        saved = json.loads((self.dir / 'suspects.json').read_text(encoding='utf-8'))['alertas']
+        saved = SuspectWatch(self.open()).alerts
         self.assertEqual(len(saved), 2)
         for alert in saved.values():
             self.assertGreaterEqual(len(alert['evidencias']), 3)
             self.assertTrue(alert['medidas'])
             sample = alert['amostras'][0]
-            self.assertEqual(sample['amostra'], fingerprint(self.ana.prototypes[sample['posicao'] - 1]))
+            self.assertIn(sample['amostra'], [fingerprint(e) for e in self.ana.prototypes])
             self.assertIn(f'amostra {sample["amostra"]}', self.logs.getvalue())
             self.assertIn(alert['evidencias'][0], self.logs.getvalue())
         self.assertIn('As suspeitas permanecem em uso', watch.text())
@@ -213,7 +217,7 @@ class WatchTest(SuspectsTest):
         watch = self.contaminated()
         with mock.patch.object(suspect_watch, 'inspect', side_effect=RuntimeError('x')):
             self.assertEqual(watch.tick(), '')
-        with mock.patch.object(suspect_watch.os, 'replace', side_effect=OSError('disco cheio')):
+        with mock.patch.object(Database, 'change', side_effect=OSError('disco cheio')):
             watch.check_now()
         self.assertEqual(watch.count, 2)
         (self.dir / 'suspects.json').write_text('{"alertas": [', encoding='utf-8')
@@ -284,9 +288,15 @@ class SuspensionTest(SuspectsTest):
         self.gallery.mark_dirty()
         self.gallery = self.open()  # as amostras como ficam no arquivo
         self.gallery.protect = True
-        self.ana, self.bia = self.gallery.identities
+        self.ana, self.bia = self.gallery.by_name('Ana'), self.gallery.by_name('Bia')
         self.watch = SuspectWatch(self.gallery)
-        return self.ana.prototypes[at:at + n]
+        codes = {fingerprint(e) for e in wrong}
+        return [e for e in self.ana.prototypes if fingerprint(e) in codes]
+
+    def kept(self) -> list:
+        """O cadastro no disco. A ordem das amostras só importa na primeira, a do cadastro original."""
+        return [{**d, **{k: [*d[k][:1], *sorted(d[k][1:], key=str)] if k == 'prototypes' else sorted(d[k], key=str)
+                         for k in ('prototypes', 'night_prototypes')}} for d in on_disk(self.dir / 'gallery.json')]
 
     def test_suspended_sample_leaves_recognition_and_is_kept_whole(self):
         wrong = self.contaminate()
@@ -295,9 +305,9 @@ class SuspensionTest(SuspectsTest):
         self.watch.check_now()
         self.assertEqual(self.gallery.evaluate(wrong[0]).name, 'Bia')
         self.assertEqual(len(self.ana.all_prototypes), total - 2)
-        held = SuspendedStore(self.dir / 'suspended.json').samples
-        self.assertEqual([s.index for s in held], [4, 5])
-        for record, sample in zip(held, wrong, strict=True):
+        held = self.open().quarantine.samples
+        self.assertEqual([s.original for s in held], [False, False])
+        for record, sample in zip(sorted(held, key=lambda s: s.code), sorted(wrong, key=fingerprint), strict=True):
             self.assertTrue(np.array_equal(record.vector, sample))
             self.assertEqual((record.code, record.identity_id, record.person, record.origin, record.night),
                              (fingerprint(sample), self.ana.id, 'Ana', FROM_GALLERY, False))
@@ -308,14 +318,14 @@ class SuspensionTest(SuspectsTest):
 
     def test_restore_brings_everything_back_byte_by_byte(self):
         self.contaminate(3)
-        original = (self.dir / 'gallery.json').read_bytes()
+        original = self.kept()
         self.watch.check_now()
         self.gallery = self.open()  # também depois de reiniciar
         self.gallery.protect = True
-        self.assertNotEqual((self.dir / 'gallery.json').read_bytes(), original)
+        self.assertNotEqual(self.kept(), original)
         done = self.gallery.restore_suspended(self.gallery.quarantine.samples)
         self.assertEqual(len(done), 3)
-        self.assertEqual((self.dir / 'gallery.json').read_bytes(), original)
+        self.assertEqual(self.kept(), original)
         watch = SuspectWatch(self.gallery)
         self.assertIn('3 amostras restauradas', watch.note_restored(done))
         watch.check_now()  # a decisão do usuário vale: nem suspende, nem avisa de novo
@@ -324,12 +334,12 @@ class SuspensionTest(SuspectsTest):
 
     def test_restore_undoes_separate_suspensions_in_order(self):
         self.contaminate(2, at=0)
-        original = (self.dir / 'gallery.json').read_bytes()
+        original = self.kept()
         verdict = Strong('', 'Bia', ('teste',))
         for _ in range(3):
             self.gallery.suspend([(self.ana.id, False, self.ana.prototypes[1], verdict)])
         self.assertEqual(len(self.gallery.restore_suspended(self.gallery.quarantine.samples)), 3)
-        self.assertEqual((self.dir / 'gallery.json').read_bytes(), original)
+        self.assertEqual(self.kept(), original)
 
     def test_restoring_the_only_sample_does_not_duplicate_it(self):
         self.ana.prototypes, self.ana.night_prototypes = self.ana.prototypes[:1], []
@@ -343,9 +353,10 @@ class SuspensionTest(SuspectsTest):
         self.ana.night_prototypes[1:1] = photos_of(self.people['Bia'], 1)
         self.gallery.mark_dirty()
         self.gallery.save(force=True)
-        original = (self.dir / 'gallery.json').read_bytes()
+        original = self.kept()
         for order in itertools.permutations(range(4)):
             self.gallery = self.open()
+            self.gallery.quarantine.released.clear()
             verdict, ana = Strong('', 'Bia', ('teste',)), self.gallery.identities[0]
             day, night = ana.prototypes[4:7], ana.night_prototypes[1]
             self.gallery.suspend([(ana.id, False, day[1], verdict), (ana.id, True, night, verdict)])
@@ -354,16 +365,7 @@ class SuspensionTest(SuspectsTest):
             self.assertEqual(len(records), 4)
             for n in order:
                 self.assertEqual(len(self.gallery.restore_suspended([records[n]])), 1)
-            self.assertEqual((self.dir / 'gallery.json').read_bytes(), original, order)
-            (self.dir / 'suspended.json').unlink()
-            (self.dir / 'suspended.json.bak').unlink()
-
-    def test_alerts_show_the_position_after_the_suspension(self):
-        self.contaminate(2)
-        self.ana.prototypes += photos_of(random_person(), 1)
-        self.watch.check_now()
-        alert, = self.watch.alerts.values()
-        self.assertEqual(alert['amostras'][0]['posicao'], len(self.ana.prototypes))
+            self.assertEqual(self.kept(), original, order)
 
     def test_weak_sign_is_only_a_warning(self):
         self.ana.prototypes += photos_of(random_person(), 2)
@@ -454,7 +456,7 @@ class SuspensionTest(SuspectsTest):
         visitor = self.gallery.enroll(photos_of(self.people['Bia'], 8))
         self.assertIn('parecem Bia, não Ana', self.enroll_as_ana(visitor))
         self.assertIsNone(self.gallery.get(visitor.id))
-        self.assertGreaterEqual(len(SuspendedStore(self.dir / 'suspended.json').samples), 8)
+        self.assertGreaterEqual(len(self.open().quarantine.samples), 8)
 
     def test_restored_seat_is_reserved(self):
         self.ana.prototypes = photos_of(self.people['Ana'], MAX_PROTOTYPES - 2)
@@ -473,7 +475,7 @@ class SuspensionTest(SuspectsTest):
     def test_full_disk_loses_nothing(self):
         self.contaminate()
         samples = list(self.ana.prototypes)
-        with mock.patch('facerec.gallery.suspended.os.replace', side_effect=OSError('disco cheio')):
+        with mock.patch.object(Database, 'change', side_effect=OSError('disco cheio')):
             self.watch.check_now()
         self.assertTrue(all(a is b for a, b in zip(samples, self.ana.prototypes, strict=True)))
         self.assertEqual(self.watch.count, 2)
@@ -481,31 +483,14 @@ class SuspensionTest(SuspectsTest):
         self.assertEqual(len(self.gallery.quarantine.samples), 2)
         with mock.patch.object(self.gallery.store, 'save', side_effect=OSError('disco cheio')):
             self.assertEqual(self.gallery.restore_suspended(self.gallery.quarantine.samples), [])
-        with mock.patch.object(self.gallery.quarantine, 'save', return_value=False):
-            self.assertEqual(self.gallery.restore_suspended(self.gallery.quarantine.samples), [])
         self.assertEqual((len(self.gallery.quarantine.samples), len(self.ana.prototypes)), (2, len(samples) - 2))
-
-    def test_crash_between_the_two_files_finishes_on_the_next_start(self):
-        self.contaminate()
-        with mock.patch.object(self.gallery.store, 'save', side_effect=OSError('caiu')):
-            self.watch.check_now()
-        again = self.open()  # a galeria no disco ainda tinha as duas
-        self.assertEqual((len(again.identities[0].prototypes), len(again.quarantine.samples)), (12, 2))
-
-    def test_damaged_file_uses_the_copy_and_deletes_nothing(self):
-        self.contaminate()
-        self.watch.check_now()
-        self.gallery.quarantine.save()
-        (self.dir / 'suspended.json').write_text('{', encoding='utf-8')
-        self.assertEqual(len(self.open().quarantine.samples), 2)
-        self.assertTrue((self.dir / 'suspended.json.ilegivel').exists())
 
     def test_deleted_id_takes_its_suspended_samples(self):
         self.contaminate()
         self.watch.check_now()
         self.gallery.delete([self.ana.id])
-        for name in ('suspended.json', 'suspended.json.bak'):
-            self.assertNotIn(self.ana.id, (self.dir / name).read_text(encoding='utf-8'))
+        self.assertEqual(self.open().quarantine.samples, [])
+        self.assertEqual([p for p in self.dir.rglob('*') if self.ana.id in str(p) or p.is_file() and self.ana.id.encode() in p.read_bytes()], [])
 
 
 if __name__ == '__main__':
@@ -597,15 +582,15 @@ class DifferentPeopleTest(SuspectsTest):
         self.assertEqual(self.gallery.different_from('Ana'), {'Bianca'})
         self.gallery.delete([self.bia.id])
         self.assertEqual(self.gallery.quarantine.different, [])
-        self.assertNotIn(self.bia.id, ''.join(p.read_text(encoding='utf-8') for p in self.dir.glob('suspended.json*')))
+        self.assertNotIn(self.bia.id, file_text(self.open().quarantine))
 
     def test_full_disk_changes_nothing(self):
-        with mock.patch.object(SuspendedStore, 'save', return_value=False):
+        with mock.patch.object(Held, 'save', return_value=False):
             self.assertIn('Nenhuma alteração foi feita', self.watch.set_different(self.ids, True))
         self.assertEqual(self.gallery.quarantine.different, [])
 
     def test_file_of_the_previous_version(self):
         path = self.dir / 'suspended.json'
         path.write_text('{"version": 1, "suspended": [], "released": {"FACE-00000000": ["a"]}}', encoding='utf-8')
-        store = SuspendedStore(path)
+        store = read_file(path)
         self.assertEqual((store.released, store.different), ({'FACE-00000000': ['a']}, []))

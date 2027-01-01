@@ -22,10 +22,10 @@ from facerec import log as log_module
 from facerec import room as room_module
 from facerec.config import CameraConfig, Settings
 from facerec.history import History
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.gallery import GalleryStore
 from facerec.vision import camera as camera_module
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, on_disk
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, on_disk
 
 ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [[1.0, 0.0]], 'recognitions': 3, 'created_at': 1.0,
         'photo_score': 200.0, 'photo_score_version': 6}
@@ -48,7 +48,7 @@ class TempDataTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(mock.patch.stopall)
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'PHOTOS', 'LEGACY_PHOTOS', 'SWITCHES', 'LIGHT', 'PREFS', 'REGIONS', 'HISTORY', 'SETTINGS', 'TERMS'):
+        for name in ('APP_DB', 'GALLERY', 'LEGACY_GALLERY', 'SUSPENDED', 'SECOND', 'PHOTOS', 'LEGACY_PHOTOS', 'HISTORY'):
             mock.patch.object(storage, name, self.dir / getattr(storage, name).name).start()
         mock.patch.object(storage, 'SHARE', self.dir / 'share').start()
         mock.patch.object(storage, 'RESTORE', self.dir / 'share' / 'juntar_amostras.json').start()
@@ -63,15 +63,14 @@ class TempDataTest(unittest.TestCase):
 class GalleryFileTest(TempDataTest):
     def test_invalid_utf8_uses_the_backup(self):
         store = GalleryStore(self.dir / 'gallery.json')
-        store.save([ITEM])
-        store.save([ITEM])  # a primeira vira a cópia .bak
-        store.path.write_bytes(b'\xff\xfe' + store.path.read_bytes())
-        items, _ = store.load()
-        self.assertEqual([d['id'] for d in items], ['FACE-AAAA0001'])
+        text = json.dumps({'version': 4, 'items': [{**ITEM, 'prototypes': [{'v': [1.0, 0.0]}]}]}).encode()
+        store.backup.write_bytes(text)
+        store.path.write_bytes(b'\xff\xfe' + text)
+        self.assertEqual([d['id'] for d in store.load()], ['FACE-AAAA0001'])
         self.assertTrue(any('corrompida' in p.name for p in self.dir.iterdir()))  # guardada, não apagada
 
     def test_bad_restore_file_does_not_stop_the_app(self):
-        gallery = Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
+        gallery = open_gallery(self.dir)
         storage.SHARE.mkdir()
         for items in (['x'], [{'id': 'FACE-AAAA0001', 'prototypes': [[1.0, 0.0]]}]):
             with self.subTest(items=items):
@@ -116,6 +115,7 @@ class AppTest(TempDataTest):
         self.ana, self.detector, self.recognizer = random_person(), FakeDetector(), FakeRecognizer()
         self.recognizer.embeddings = {100 + 120 * 0.3: self.ana}
         settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Quarto', 'b')], steady_interval=0.0)
+        storage.save_settings({'cameras': [{'room': c.room, 'source': c.source} for c in settings.cameras]})
         for name, value in (('load_settings', lambda: settings), ('limit_cpu', lambda n: None),
                             ('load_detector', lambda *a, **k: self.detector), ('load_recognizer', lambda: self.recognizer),
                             ('QualityModels', FakeQuality), ('video_card_report', lambda: [])):
@@ -169,13 +169,14 @@ class LoopTest(AppTest):
 
     def test_stopping_saves_what_was_not_saved_yet(self):
         self.detector.faces = [FakeFace(100, 100)]
+        self.app.gallery.store.save_activity(None)  # o histórico já tem os contadores
         self.app.gallery.save(force=True)  # acabou de gravar: a próxima automática seria daqui a 60 s
         ana = self.app.gallery.by_name('Ana')
-        file = self.app.gallery.store.folder / ana.id / 'person.json'
+        file = self.dir / 'app.db'
         before = file.read_bytes()
         self.turns(2)
         self.assertIsNotNone(ana.last_seen)
-        self.assertEqual(file.read_bytes(), before)  # ser reconhecida não regrava o arquivo dela: fica no banco
+        self.assertEqual(file.read_bytes(), before)  # ser reconhecida não regrava o cadastro: fica no histórico
         kept = History(storage.HISTORY)
         self.addCleanup(kept.close)
         self.assertEqual(kept.activity(), self.app.gallery.activity())

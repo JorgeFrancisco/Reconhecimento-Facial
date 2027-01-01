@@ -17,7 +17,6 @@ ADMIN = {GROUPS: ADMINS}
 class TermsTest(TempDataTest):
     def setUp(self):
         super().setUp()
-        mock.patch.object(storage, 'ACCESS', self.dir / 'access.json').start()
         for module in (terms, access_module):
             mock.patch.object(module, 'log', self.logged.append).start()
 
@@ -39,15 +38,20 @@ class TermsTest(TempDataTest):
 
     def test_only_a_new_installation_sees_it(self):
         self.assertTrue(terms.needed())
-        for name in ('GALLERY', 'LEGACY_GALLERY', 'SETTINGS', 'SWITCHES', 'HISTORY', 'TERMS'):
+        for name in ('gallery.json', 'galeria.json', 'history.db', 'people', 'settings.json', 'switches.json', 'terms.json'):
             with self.subTest(name=name):
-                path = getattr(storage, name)
-                path.write_text('{}', encoding='utf-8')
+                path = self.dir / name
+                if name == 'people':
+                    path.mkdir()
+                else:
+                    path.write_text('{"cameras": [], "shared": "x", "version": 1}', encoding='utf-8')
+                storage._open.clear()
                 self.assertFalse(terms.needed())
                 with mock.patch.object(terms, 'serve') as serve:
                     terms.wait()  # segue direto
                 serve.assert_not_called()
-                path.unlink()
+                path.rmdir() if path.is_dir() else path.unlink(missing_ok=True)
+                (self.dir / 'app.db').unlink()
 
     def test_before_accepting_only_the_notice_answers(self):
         self.serve()
@@ -61,7 +65,7 @@ class TermsTest(TempDataTest):
         for wrong in ({}, {'accept': False}, {'accept': 'sim'}, []):
             with self.subTest(wrong=wrong):
                 self.assertEqual(self.request('POST', '/api/terms', wrong)[0], 409)
-        self.assertFalse(self.accepted.is_set() or storage.TERMS.exists())
+        self.assertFalse(self.accepted.is_set() or storage.database().get('terms'))
 
     def test_only_an_administrator_accepts(self):
         self.serve()
@@ -75,7 +79,7 @@ class TermsTest(TempDataTest):
         self.assertFalse(self.accepted.is_set())
         self.assertEqual(self.request('POST', '/api/terms', {'accept': True})[0], 200)
         self.assertTrue(self.accepted.wait(5))
-        self.assertEqual(json.loads(storage.TERMS.read_text(encoding='utf-8'))['version'], terms.VERSION)
+        self.assertEqual(storage.database().get('terms')['version'], terms.VERSION)
         self.assertFalse(terms.needed())
 
     def test_standalone_asks_for_the_password_first(self):

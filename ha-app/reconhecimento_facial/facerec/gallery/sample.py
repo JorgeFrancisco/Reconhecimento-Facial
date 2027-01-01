@@ -118,10 +118,15 @@ def merge_info(vectors: list) -> SampleInfo | None:
                       max((i.at for i in infos if i.at is not None), default=None), None, len(vectors), **measures)
 
 
+def numbers(vector: np.ndarray) -> list[float]:
+    """Os números com 5 casas. A conta é em float32, como em suspects.fingerprint; o float64 só evita escrever 0.014170000329613686."""
+    return np.asarray(vector, np.float32).round(5).astype(np.float64).round(5).tolist()
+
+
 def pack(sample: np.ndarray) -> dict:
     """Como vai para o arquivo: {'v': [números], 'room': ..., ...}."""
     info = info_of(sample)
-    return {'v': np.asarray(sample).round(5).tolist(), **(info.to_dict() if info is not None else {})}
+    return {'v': numbers(sample), **(info.to_dict() if info is not None else {})}
 
 
 def unpack(raw) -> Sample:

@@ -1,7 +1,6 @@
 """Vídeo do Juntar amostras: só com o interruptor ligado, um por pessoa, apagado em 1 hora."""
 
 import http.client
-import json
 import os
 import subprocess
 import time
@@ -267,7 +266,7 @@ class PanelTest(Videos, base.AppTest):
         self.assertTrue(self.app.hub.guided.active)
         self.assertEqual(FakeFfmpeg.opened, [])
         self.switch(True)
-        self.assertTrue(json.loads(storage.PREFS.read_text())['record_guided'])
+        self.assertTrue(storage.load_prefs()['record_guided'])
         self.start()  # já há um em andamento: o botão não começa outro nem grava
         self.assertEqual(FakeFfmpeg.opened, [])
 

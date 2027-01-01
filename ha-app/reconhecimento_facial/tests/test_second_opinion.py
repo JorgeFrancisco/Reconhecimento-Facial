@@ -1,6 +1,5 @@
 """Segundo modelo na dúvida: quando é chamado, quando pode dar o nome e o que acontece com as amostras dele."""
 
-import json
 import tempfile
 import time
 import types
@@ -14,13 +13,13 @@ import numpy as np
 
 from facerec import second_opinion
 from facerec.config import CameraConfig, Settings
-from facerec.gallery import EmbeddingModel, Gallery, GalleryStore, PhotoStore
+from facerec.gallery import EmbeddingModel
 from facerec.gallery.sample import SampleInfo, info_of, with_info
 from facerec.gallery.suspects import fingerprint
 from facerec.hub import Hub
 from facerec.second_opinion import MAX_CALLS, MIN_PAIRS, Doubt, Job, SecondOpinion, Worker
 
-from .helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from .helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 from tests.helpers import taken
 
 MODEL = EmbeddingModel('maior:teste', 512)
@@ -50,13 +49,13 @@ class Base(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
-        self.gallery = Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
+        self.gallery = open_gallery(self.dir)
         self.answer = random_person()  # o que o maior responde para um rosto em dúvida
         self.worker = HandWorker(lambda crop: crop if crop.ndim == 1 else self.answer)
         self.second = self.open()
 
     def open(self):
-        return SecondOpinion(self.gallery, 0.5, 0.06, MODEL, self.dir / 'second.json', self.worker)
+        return SecondOpinion(self.gallery, 0.5, 0.06, MODEL, self.worker)
 
     def person(self, name, pairs=MIN_PAIRS, samples=12):
         """Pessoa com `pairs` amostras que têm par; devolve (ID, rosto no de sempre, rosto no maior)."""
@@ -158,11 +157,16 @@ class DecisionTest(Base):
 
 
 class PairsTest(Base):
+    def store(self):
+        """As amostras e os pares delas no disco."""
+        self.gallery.mark_dirty()
+        self.gallery.save(force=True)
+        self.second.save(force=True)
+
     def test_survive_a_restart(self):
         ana, _, _ = self.person('Ana')
-        self.gallery.mark_dirty()
-        self.second.save(force=True)
-        self.gallery = Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
+        self.store()
+        self.gallery = open_gallery(self.dir)
         self.second = self.open()
         self.second.tick()
         self.assertEqual(self.second.count(self.gallery.get(ana.id)), MIN_PAIRS)
@@ -173,11 +177,11 @@ class PairsTest(Base):
 
     def test_deleted_person_leaves_the_disk(self):
         ana, _, _ = self.person('Ana')
-        self.second.save(force=True)
+        self.store()
+        self.assertEqual(len(list(self.dir.rglob('second.json'))), MIN_PAIRS)
         self.gallery.delete([ana.id])
         self.second.tick()
-        self.assertEqual(json.loads((self.dir / 'second.json').read_text(encoding='utf-8'))['pairs'], {})
-        self.assertEqual([p.name for p in self.dir.glob('second*')], ['second.json'])
+        self.assertEqual(([*self.dir.rglob('second.json')], self.second.pairs), ([], {}))
 
     def test_follow_the_sample_through_suspension(self):
         ana, _, _ = self.person('Ana')
@@ -201,19 +205,10 @@ class PairsTest(Base):
         self.settle()
         self.assertEqual(self.second.count(visitor), 1)
 
-    def test_bad_files_are_kept_aside(self):
-        path = self.dir / 'second.json'
-        good = {'version': 1, 'model': MODEL.name, 'pairs': {'a': [0.0] * 512}}
-        for n, text in enumerate(('{', '[]', json.dumps(good | {'model': 'outro'}), json.dumps(good | {'pairs': {'a': [1.0]}}))):
-            with mock.patch('facerec.second_opinion.time.strftime', return_value=str(n)):
-                path.write_text(text, encoding='utf-8')
-                self.assertEqual(self.open().pairs, {})
-            self.assertEqual((self.dir / f'second.json.recusada-{n}').read_text(encoding='utf-8'), text)
-        path.write_text(json.dumps(good), encoding='utf-8')
-        self.assertEqual(list(self.open().pairs), ['a'])
-
     def test_full_disk_tries_again(self):
         self.person('Ana')
+        self.gallery.mark_dirty()
+        self.gallery.save(force=True)
         with mock.patch('builtins.open', side_effect=OSError('sem espaço')):
             self.second._dirty = True
             self.second.save(force=True)

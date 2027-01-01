@@ -32,8 +32,9 @@ from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
-from facerec.gallery import Gallery, GalleryRefused, PeopleStore  # noqa: E402
+from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
 from facerec.log import error_text, keep_records, log  # noqa: E402
+from facerec.database import NewerDatabase
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
@@ -88,13 +89,12 @@ def open_stats(history: History, settings: Settings, people: PeoplePage) -> Stat
 def open_gallery(settings: Settings) -> Gallery:
     storage.migrate_photo_folder()
     storage.import_from_share()
-    store = PeopleStore(storage.GALLERY, storage.LEGACY_GALLERY, storage.INITIAL_GALLERIES, recognizer_model())
+    store = storage.people(recognizer_model())
     try:
         gallery = Gallery(store, store.photos, settings.fixed_names)
     except GalleryRefused as e:
         log(f'App parado: {e}. Nada foi alterado na galeria')
         raise SystemExit(1) from None
-    storage.remove_migrated_gallery()
     gallery.store.remove_old_copy()
     gallery.apply_fixed_names()
     if settings.delete_ids:
@@ -108,7 +108,7 @@ def open_second(settings: Settings, gallery: Gallery, devices: Devices | None = 
     if not settings.second_model:
         return None
     log('Segundo modelo: ligado, só para os rostos em dúvida')
-    return SecondOpinion(gallery, settings.threshold, settings.margin, second_recognizer_model(), storage.SECOND,
+    return SecondOpinion(gallery, settings.threshold, settings.margin, second_recognizer_model(),
                          Worker(functools.partial(load_second_recognizer, settings.threads, devices)))
 
 
@@ -183,7 +183,7 @@ class HomeAssistantApp:
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
         refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
-        devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.CARD_TRIAL,
+        devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.database(),
                                 s.video_card_check, s.video_card_spare)
         cpu.model(detector, 'procurar rostos', 'detect')
         cpu.model(recognizer, 'reconhecer', 'get_embedding')
@@ -203,7 +203,8 @@ class HomeAssistantApp:
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo(s.video_folder)  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
-        self.hub = Hub(s, self.gallery, detector, recognizer, quality, storage.load_light_days(), refiner,
+        self.history = History(storage.HISTORY, s.history_days, self.names_by_id())
+        self.hub = Hub(s, self.gallery, detector, recognizer, quality, self.history.light_days(), refiner,
                        open_second(s, self.gallery, devices))
         s.shared = s.shared or (s.cameras[0].slug if s.cameras else mode.SHARED)
         self.pub = Publisher(s.cameras, s.shared)
@@ -211,19 +212,18 @@ class HomeAssistantApp:
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
         if mode.STANDALONE:
-            self.panel.access = Access(storage.ACCESS)
+            self.panel.access = Access(storage.database())
         self.backup = GalleryBackup(mode.backup_folder())
         for camera in s.cameras:
             self.panel.motors[camera.slug] = motor = Motor(camera.source, camera.room)
             motor.start()
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
-        self.history = self.panel.history = History(storage.HISTORY, s.history_days, self.names_by_id())
+        self.panel.history = self.history
         keep_records(self.history.record)
         self.activity_at = 0.0  # última gravação da atividade das pessoas
-        if (activity := self.history.activity()) is not None:  # sem banco, ela continua no arquivo de cada pessoa
+        if (activity := self.history.activity()) is not None:
             self.gallery.take_activity(activity)
-            self.gallery.store.activity_apart = True
         self.panel.stats = open_stats(self.history, s, self.panel.gallery)
         self.panel.config = ConfigPage(self)
         self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
@@ -248,7 +248,8 @@ class HomeAssistantApp:
         self.history.sync_people(self.names_by_id())
         if now or not 0 <= time.monotonic() - self.activity_at < SAVE_ACTIVITY_EVERY:
             self.activity_at = time.monotonic()
-            self.history.save_activity(self.gallery.activity())
+            activity = self.gallery.activity()
+            self.gallery.store.save_activity(None if self.history.save_activity(activity) else activity)  # sem o histórico, no banco do App
 
     def bring_old_log(self) -> None:
         """Passa para o banco, uma vez, o que as versões antigas escreveram no log e o HA ainda guarda."""
@@ -273,6 +274,7 @@ class HomeAssistantApp:
             self.guarded('pessoas no banco', self.keep_people, True)
             keep_records(None)  # o que vier depois daqui sai no log
             self.guarded('fechar o histórico', self.history.close)
+            self.guarded('cópia do banco do App', storage.database().tick, True)
 
     def restart(self) -> None:
         """Reinicia só o programa, daqui a pouco: antes, a página recebe a resposta."""
@@ -312,6 +314,7 @@ class HomeAssistantApp:
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
             self.guarded('cópia da galeria', self.backup.tick)
+            self.guarded('cópia do banco do App', storage.database().tick)
             self.guarded('pessoas no banco', self.keep_people)
             self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)
@@ -410,7 +413,7 @@ class HomeAssistantApp:
         self.report.run(self.rooms)  # resumo de minuto (motor, CPU e atraso)
         light_days = self.hub.take_light_days()
         if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
-            storage.save_light_days(light_days)
+            self.history.save_light_days(light_days)
 
     def keep_minute(self, numbers: dict[tuple[str, str], float], seconds: float | None) -> None:
         """Guarda os números do último minuto, para a aba Estatísticas. `seconds`: None se o processador não foi medido agora."""
@@ -667,6 +670,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     if mode.STANDALONE:  # no HA, a pasta já existe
         storage.DATA.mkdir(parents=True, exist_ok=True)
+    try:
+        storage.database()
+    except (NewerDatabase, OSError) as e:
+        log(f'App parado: {e}. Nada foi alterado')
+        raise SystemExit(1) from None
     terms.wait()  # instalação nova: nada é baixado antes do aceite
     app = HomeAssistantApp()
     app.guarded('abrir a página do App', app.panel.start, mode.listen())

@@ -1,18 +1,19 @@
 """Acompanha as amostras suspeitas da galeria: confere quando ela muda, registra, avisa e suspende.
 
 Só é suspensa, e de forma reversível, a amostra que é de outra pessoa com evidências fortes
-(`plan_suspensions`); as outras suspeitas são só aviso. Nada é apagado. O registro (suspects.json, ao lado da galeria) guarda cada alerta com a
+(`plan_suspensions`); as outras suspeitas são só aviso. Nada é apagado. O registro, no banco do App, guarda cada alerta com a
 justificativa e as amostras envolvidas, sem imagem e sem os números do rosto.
 """
 
 from __future__ import annotations
 
 import json
-import os
+import sqlite3
 import time
 from dataclasses import replace
 from collections import Counter
 from collections.abc import Iterator
+from pathlib import Path
 
 from .gallery import Gallery
 from .gallery.suspects import (
@@ -33,7 +34,8 @@ LEGEND = 'As suspeitas permanecem em uso; as suspensas ficam guardadas, fora do 
 class SuspectWatch:
     def __init__(self, gallery: Gallery) -> None:
         self.gallery = gallery
-        self.path = gallery.store.path.with_name('suspects.json')
+        self.database = gallery.store.database
+        self._saved: list[tuple] | None = None  # como está no banco
         self.alerts: dict[str, dict] = {}  # alertas em aberto
         self.history: list[dict] = []  # os encerrados, com a justificativa que tinham
         self.version = 0  # muda quando os alertas ou a conferência mudam (para publicar)
@@ -124,10 +126,10 @@ class SuspectWatch:
             self.history.append({**alert, 'ate': now, 'fim': why})
             note(f'Suspeita encerrada em {alert["pessoa"]} ({alert["id"]}): {why}')
         self.history = [a for a in self.history if a['id'] in people][-MAX_HISTORY:]
-        self.alerts, self.checked_at, self.checked_samples = current, now, len(self._rows)
+        first, self.alerts, self.checked_at, self.checked_samples = not self.checked_at, current, now, len(self._rows)
         self.cost_ms = round(self._spent * 1000, 1)
         self.version += 1
-        if current.keys() != before.keys() or not self.path.exists():
+        if current.keys() != before.keys() or first:
             note(f'Amostras conferidas: {self.checked_samples} em {self.cost_ms:.0f} ms, {self.count} sob suspeita')
         self._save()
 
@@ -175,7 +177,7 @@ class SuspectWatch:
 
     @staticmethod
     def _place(r: SuspendedSample) -> dict:
-        return {'amostra': r.code, 'gaveta': DARK if r.night else NORMAL, 'posicao': r.index + 1 if r.origin == FROM_GALLERY else None}
+        return {'amostra': r.code, 'gaveta': DARK if r.night else NORMAL, 'posicao': None}
 
     def _is_suspended(self, alert: dict) -> bool:
         held = {s.code for s in self.gallery.quarantine.of(alert['id'])}
@@ -329,27 +331,52 @@ class SuspectWatch:
 
     # ---------------------------------------------------------- registro ---
     def _load(self) -> None:
+        old = self.gallery.store.path.with_name('suspects.json')  # até a 1.8.0
+        if old.exists():
+            self._bring(old)
+            return
+        for person_id, key, since, until, content in self.database.rows('SELECT person_id, key, since, until, content FROM alerts ORDER BY id'):
+            alert = {'id': person_id, 'desde': since, **({} if until is None else {'ate': until}), **json.loads(content)}
+            if key is None:
+                self.history.append(alert)
+            else:
+                self.alerts[key] = alert
+        self._saved = self._rows_to_save()
+
+    def _bring(self, old: Path) -> None:
+        """Passa o arquivo antigo para o banco."""
         try:
-            raw = json.loads(self.path.read_text(encoding='utf-8'))
+            raw = json.loads(old.read_text(encoding='utf-8'))
             needed = {'id', 'pessoa', 'tipo', 'parece', 'parece_id', 'evidencias', 'amostras', 'desde'}
             if not all(needed <= a.keys() for a in [*raw['alertas'].values(), *raw['historico']]):
                 raise ValueError('alerta incompleto')
             self.alerts, self.history = raw['alertas'], raw['historico']
-        except FileNotFoundError:
-            pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             log(f'Registro de amostras suspeitas ilegível ({type(e).__name__}): será reiniciado. A galeria não é afetada')
-            try:
-                os.replace(self.path, self.path.with_name(self.path.name + '.ilegivel'))
-            except OSError:
-                pass
+            old.replace(old.with_name(old.name + '.ilegivel'))
+            return
+        if self._save():
+            old.unlink()  # os alertas são refeitos pela conferência: não há o que guardar
 
-    def _save(self) -> None:
-        tmp = self.path.with_name(self.path.name + '.tmp')
+    def _rows_to_save(self) -> list[tuple]:
+        people = {i.id for i in self.gallery.identities}
+        listed = [(None, a) for a in self.history] + list(self.alerts.items())
+        return [(a['id'], key, a['desde'], a.get('ate'), json.dumps({k: v for k, v in a.items() if k not in ('id', 'desde', 'ate')}, ensure_ascii=False))
+                for key, a in listed if a['id'] in people]
+
+    def _save(self) -> bool:
+        """Grava, se algo mudou. Falso: não deu, e a próxima conferência tenta de novo."""
+        rows = self._rows_to_save()
+        if rows == self._saved:
+            return True
+        self._saved = None
         try:
-            tmp.write_text(json.dumps({'alertas': self.alerts, 'historico': self.history}, ensure_ascii=False, indent=1),
-                           encoding='utf-8')
-            os.replace(tmp, self.path)
-        except OSError as e:
+            with self.database.change() as db:
+                db.execute('DELETE FROM alerts')
+                db.executemany('INSERT INTO alerts (person_id, key, since, until, content) VALUES (?, ?, ?, ?, ?)', rows)
+        except (OSError, sqlite3.IntegrityError) as e:  # a pessoa pode ainda não ter sido gravada
             if (text := error_text('gravar o registro de amostras suspeitas', e)) is not None:
                 log(text)
+            return False
+        self._saved = rows
+        return True

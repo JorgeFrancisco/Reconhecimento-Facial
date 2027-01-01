@@ -8,13 +8,12 @@ from unittest import mock
 import numpy as np
 
 from facerec.config import Settings
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 from facerec.render import face_boxes
 from facerec.vision import dual
 from facerec.vision.compact import CompactImage
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
 SUB = np.zeros((480, 640, 3), np.uint8)  # secundário: 640x480 com a imagem 16:9 achatada
 SUB[:] = (90, 140, 200)
@@ -75,7 +74,7 @@ class DualEngineTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         directory = Path(self.tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana = random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')

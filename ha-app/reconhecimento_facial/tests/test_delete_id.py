@@ -7,14 +7,12 @@ from unittest import mock
 import numpy as np
 
 from facerec.confirm import Confirmation, _Sequence, _Visit
-from facerec.gallery.suspects import Strong
+from facerec.gallery.suspects import Strong, fingerprint
 from facerec.passages import BAD_FACE, LOOKALIKE, PassageLog, summarize
 
 from tests import test_engine
 from tests.helpers import FakeFace, random_person, sample_of
 from tests.test_robustness import AppTest
-
-GALLERY_FILES = ('gallery.json', 'gallery.json.bak')
 
 
 class HubTest(unittest.TestCase):
@@ -31,8 +29,10 @@ class HubTest(unittest.TestCase):
     def assert_gone(self, identity):
         self.assertIsNone(self.gallery.get(identity.id))
         self.assertFalse(self.gallery.has_photo(identity))
-        for name in GALLERY_FILES:
-            self.assertNotIn(identity.id, self.gallery.store.path.with_name(name).read_text(encoding='utf-8'), name)
+        store = self.gallery.store
+        self.assertFalse((store.folder / identity.id).exists())
+        for path in (store.database.path, store.database.copy):
+            self.assertNotIn(identity.id.encode(), path.read_bytes(), path.name)
 
     def test_visitor_in_view_leaves_everything(self):
         face = random_person()
@@ -101,12 +101,14 @@ class HubTest(unittest.TestCase):
         ana, bia, watch = self.gallery.by_name('Ana'), self.gallery.by_name('Bia'), self.hub.suspects
         watch.alerts = {'1': {'id': ana.id, 'amostras': []}, '2': {'id': bia.id, 'parece_id': ana.id, 'amostras': []},
                         '3': {'id': bia.id, 'amostras': []}}
-        watch.history = [{'id': ana.id}, {'id': bia.id}]
+        for alert in watch.alerts.values():
+            alert |= {'pessoa': 'x', 'tipo': 'y', 'desde': 1.0}
+        watch.history = [{'id': ana.id, 'desde': 1.0}, {'id': bia.id, 'desde': 1.0}]
         self.gallery.entries = [(ana, [], []), (bia, [], [])]
         self.hub.delete(ana.id, 'Ana')
-        self.assertEqual((list(watch.alerts), watch.history), (['3'], [{'id': bia.id}]))
+        self.assertEqual((list(watch.alerts), watch.history), (['3'], [{'id': bia.id, 'desde': 1.0}]))
         self.assertEqual([e[0] for e in self.gallery.entries], [bia])
-        self.assertNotIn(ana.id, watch.path.read_text(encoding='utf-8'))
+        self.assertEqual(self.gallery.store.database.rows('SELECT person_id FROM alerts'), [(bia.id,)] * 2)
 
     def test_full_disk_is_told(self):
         visitor = self.visitor()
@@ -132,11 +134,13 @@ class HubTest(unittest.TestCase):
         for _ in range(3):
             self.step(FakeFace(100, 100), sample_of(face))
         before, arriving = list(ana.all_prototypes), list(visitor.all_prototypes)
+        folder = self.gallery.store.folder
         with mock.patch.object(self.gallery, '_screen', lambda who, embs: [Strong('sem evidência')] * len(embs)):
             message = self.hub.was_person(visitor.id, ana.id, keep=True)
         self.assertRegex(message, r'era Ana: amostras passadas para o cadastro: [1-9]')
         self.assertIsNone(self.gallery.get(visitor.id))
-        self.assertFalse(self.gallery.has_photo(visitor))
+        self.assert_gone(visitor)
+        self.assertEqual({p.name for p in (folder / ana.id / 'samples').iterdir()}, {fingerprint(e) for e in ana.all_prototypes})
         self.assertTrue(all(any(e is b for e in ana.all_prototypes) for b in before))
         self.assertTrue(any(any(e is a for e in ana.all_prototypes) for a in arriving))
         self.assertEqual(len(self.gallery.by_name('Bia').all_prototypes), len(bia))

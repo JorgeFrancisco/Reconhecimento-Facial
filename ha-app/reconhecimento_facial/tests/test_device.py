@@ -10,6 +10,7 @@ from unittest import mock
 import numpy as np
 
 from facerec import device
+from facerec.database import Database
 from facerec.device import CPU, DeviceSession, Devices, find_device, start_on_card
 
 BLOB = np.ones((1, 3, 8, 8), np.float32)
@@ -180,17 +181,17 @@ class StartTest(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.trial = Path(folder.name) / 'testando'
+        self.database = Database(Path(folder.name) / 'app.db')
         self.original = mock.Mock(**{'run.return_value': [np.ones((1, 4), np.float32)]})
         self.models = [Detector(self.original), Model(self.original)]
 
     def start(self, core, wanted=True, check=True, spare=True):
         with mock.patch('openvino.Core', return_value=core):
-            return start_on_card(wanted, self.models, self.trial, check, spare)
+            return start_on_card(wanted, self.models, self.database, check, spare)
 
     def test_by_default_only_the_card_is_used(self):
         with mock.patch('openvino.Core', return_value=FakeCore()), mock.patch.object(device, 'processor_session') as load:
-            devices = start_on_card(True, self.models, self.trial)
+            devices = start_on_card(True, self.models, self.database)
         self.assertEqual((devices.check, devices.spare, load.call_count, self.original.run.call_count), (False, False, 0, 0))
         self.assertEqual([m.session.original for m in self.models], [None, None])
         self.assertIn('desligada', self.log.call_args.args[0])
@@ -204,18 +205,18 @@ class StartTest(unittest.TestCase):
     def test_models_are_ready_and_checked_before_the_cameras(self):
         core = FakeCore()
         self.assertEqual(self.start(core).name, 'GPU.0')
-        self.assertEqual((core.compiled, self.original.run.call_count, self.trial.exists()), (['GPU.0', 'GPU.0'], 2, False))
+        self.assertEqual((core.compiled, self.original.run.call_count, bool(self.database.get('testing_card'))), (['GPU.0', 'GPU.0'], 2, False))
 
     def test_off_uses_the_processor_and_forgets_the_failure(self):
-        self.trial.touch()
+        self.database.set(testing_card=True)
         self.assertIsNone(self.start(FakeCore(), wanted=False))
-        self.assertEqual((self.trial.exists(), self.models[1].session), (False, self.original))
+        self.assertEqual((bool(self.database.get('testing_card')), self.models[1].session), (False, self.original))
 
     def test_the_driver_took_the_app_down_last_time(self):
-        self.trial.touch()
+        self.database.set(testing_card=True)
         core = FakeCore()
         self.assertIsNone(self.start(core))
-        self.assertEqual((core.compiled, self.trial.exists()), ([], True))
+        self.assertEqual((core.compiled, bool(self.database.get('testing_card'))), ([], True))
         self.assertIn('partida anterior', self.log.call_args.args[0])
 
     def test_without_a_card_or_with_a_broken_driver(self):
@@ -225,7 +226,7 @@ class StartTest(unittest.TestCase):
         broken = FakeCore()
         broken.get_property = mock.Mock(side_effect=RuntimeError('driver'))
         self.assertIsNone(self.start(broken))
-        self.assertEqual((self.models[0].session, self.trial.exists()), (self.original, False))
+        self.assertEqual((self.models[0].session, bool(self.database.get('testing_card'))), (self.original, False))
 
 
 if __name__ == '__main__':

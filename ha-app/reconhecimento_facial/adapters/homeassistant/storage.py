@@ -1,27 +1,33 @@
-"""Arquivos do App no HA: caminhos, nomes antigos e cópia da galeria pelo /share."""
+"""Arquivos do App: caminhos, banco do App, formatos antigos e cópia da galeria pelo /share."""
 
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import threading
-import time
+import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
+from facerec.config import CameraConfig
+from facerec.database import Database
+from facerec.device import TRIAL
 from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
+from facerec.gallery.people_store import KEPT, folder_item
 from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
 
 from . import mode
 
 DATA = Path(mode.option('DATA', '/data'))
-GALLERY = DATA / 'gallery.json'
-SECOND = DATA / 'gallery_second.json'  # amostras do segundo modelo (opção second_model)
+APP_DB = DATA / 'app.db'  # cadastro, câmeras e ajustes (ver facerec/database.py)
+HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
+GALLERY = DATA / 'gallery.json'  # o cadastro num arquivo só: até a 1.7.1 e no formato de troca
 LEGACY_GALLERY = DATA / 'galeria.json'  # nome usado até a versão 0.6
+SUSPENDED = DATA / 'suspended.json'
+SECOND = DATA / 'gallery_second.json'
 PHOTOS = DATA / 'photos'
-SUSPENDED = DATA / 'suspended.json'  # amostras suspensas (ver facerec/gallery/suspended.py)
 LEGACY_PHOTOS = DATA / 'fotos'
 APP_DIR = Path(__file__).resolve().parents[2]
 # galeria para semear uma instalação nova (não versionada; só existe se copiada para o servidor)
@@ -29,35 +35,71 @@ APP_DIR = Path(__file__).resolve().parents[2]
 INITIAL_GALLERIES = () if mode.STANDALONE else (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicial.json')
 SHARE = DATA / 'share' if mode.STANDALONE else Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
 MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
-MIGRATED_KEEP = 3600  # s que a galeria antiga convertida fica guardada antes de ser apagada
-SWITCHES = DATA / 'switches.json'  # interruptores de liga/desliga do reconhecimento (geral e por ambiente)
-CARD_TRIAL = DATA / 'testando_placa'  # existe só enquanto a placa de vídeo é testada, na partida (ver facerec/device.py)
-LIGHT = DATA / 'light_reference.json'  # referência de luz de dia de cada câmera (minutos dos últimos dias)
-REGIONS = DATA / 'exclusion.json'  # região de exclusão de cada ambiente (quadradinhos e pontos da imagem, sem foto)
-HISTORY = DATA / 'history.db'  # quem esteve, passagens e luz, só texto e números
-TERMS = DATA / 'terms.json'  # aceite do aviso da primeira partida
-SETTINGS = DATA / 'settings.json'  # câmeras e ajustes feitos na página do App
-ACCESS = DATA / 'access.json'  # senha da página (só o hash), no modo avulso
-PREFS = DATA / 'prefs.json'  # preferências ajustadas no HA (ex.: tempo do Juntar amostras)
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'
 
+OPTION = 'option.'  # ajustes da página, no banco
+CONVERTED, SWITCHED, SHARED = 'files_converted', 'all_on', OPTION + 'shared'
+# arquivos de até a 1.8.0, agora no banco
+OLD_FILES = ('settings.json', 'switches.json', 'exclusion.json', 'prefs.json', 'terms.json', 'access.json', 'exported.json')
 
-_writing = threading.Lock()  # os comandos do MQTT e os da página chegam em linhas de execução diferentes
+_open: dict[Path, Database] = {}
 
 
-def _write_json(path: Path, content) -> bool:
+def database() -> Database:
+    """O banco do App, um só por pasta. Na primeira vez, recebe o que estava em arquivos."""
+    if APP_DB not in _open:
+        found = Database(APP_DB)
+        if not found.get(CONVERTED):
+            _bring_files(found)
+        _put_files_away()
+        _open[APP_DB] = found
+    return _open[APP_DB]
+
+
+def _saved(what: str, work: Callable[[sqlite3.Connection], object]) -> bool:
     """Grava de uma vez (False: não deu). Disco cheio não derruba o App: o ajuste vale até ele reiniciar."""
-    tmp = path.with_name(path.name + '.tmp')
     try:
-        with _writing:
-            tmp.write_text(json.dumps(content), encoding='utf-8')
-            os.replace(tmp, path)
-    except OSError as e:
-        if (text := error_text(f'gravar {path.name}', e)) is not None:
+        with database().change() as db:
+            work(db)
+    except (OSError, sqlite3.IntegrityError) as e:
+        if (text := error_text(f'gravar {what}', e)) is not None:
             log(text)
         return False
     return True
+
+
+# ------------------------------------------------------ câmeras e ajustes ---
+def load_settings() -> dict | None:
+    """Câmeras e ajustes da página (None: ainda não copiados das opções do HA)."""
+    if database().get(SHARED) is None:
+        return None
+    cameras = database().rows('SELECT slug, room, source, motion_entity, detect_source FROM cameras ORDER BY position')
+    options = database().rows('SELECT name, value FROM settings WHERE name GLOB ?', (OPTION + '*',))
+    return {'cameras': [dict(zip(('key', 'room', 'source', 'motion_entity', 'detect_source'), c)) for c in cameras],
+            **{name.removeprefix(OPTION): json.loads(value) for name, value in options}}
+
+
+def save_settings(settings: dict) -> bool:
+    return _saved('as câmeras e os ajustes', lambda db: _write_settings(db, settings))
+
+
+def _write_settings(db: sqlite3.Connection, settings: dict) -> None:
+    cameras = []
+    for position, c in enumerate(settings.get('cameras', [])):
+        slug = CameraConfig(c['room'], c['source'], key=c.get('key') or '').slug
+        cameras.append((slug, position, c['room'], c['source'], c.get('motion_entity') or '', c.get('detect_source') or ''))
+    for slug, in db.execute('SELECT slug FROM cameras').fetchall():
+        if slug not in {c[0] for c in cameras}:
+            db.execute('DELETE FROM cameras WHERE slug = ?', (slug,))  # a região e os interruptores dela vão junto
+    db.executemany('INSERT INTO cameras VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET position = excluded.position, room = excluded.room, '
+                   'source = excluded.source, motion_entity = excluded.motion_entity, detect_source = excluded.detect_source', cameras)
+    database_set(db, {OPTION + key: value for key, value in settings.items() if key != 'cameras'})
+
+
+def database_set(db: sqlite3.Connection, values: dict) -> None:
+    db.executemany('INSERT INTO settings VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value',
+                   [(name, json.dumps(value, ensure_ascii=False)) for name, value in values.items()])
 
 
 def load_switches() -> tuple[bool, dict[str, set[str]]]:
@@ -65,78 +107,100 @@ def load_switches() -> tuple[bool, dict[str, set[str]]]:
 
     Valem também depois de reiniciar o App.
     """
-    try:
-        raw = json.loads(SWITCHES.read_text(encoding='utf-8'))
-        return bool(raw.get('all_on', True)), {key: {str(s) for s in slugs} for key, slugs in raw.items() if key != 'all_on'}
-    except (OSError, ValueError, TypeError, AttributeError):
-        return True, {}
+    kept: dict[str, set[str]] = {}
+    for camera, name in database().rows('SELECT camera, name FROM camera_switches'):
+        kept.setdefault(name, set()).add(camera)
+    return bool(database().get(SWITCHED, True)), kept
 
 
 def save_switches(all_on: bool, kept: dict[str, set[str]]) -> bool:
-    return _write_json(SWITCHES, {'all_on': all_on, **{key: sorted(slugs) for key, slugs in kept.items()}})
+    return _saved('os interruptores', lambda db: _write_switches(db, all_on, kept))
 
 
-def load_settings() -> dict | None:
-    """Câmeras e ajustes da página (None: ainda não copiados das opções do HA). Ilegível, vale a cópia anterior."""
-    for path in (SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak')):
-        try:
-            raw = json.loads(path.read_text(encoding='utf-8'))
-            if isinstance(raw, dict) and isinstance(raw.get('cameras'), list):  # vazia: instalação nova, ainda sem câmeras
-                return raw
-            log(f'{path.name} incompleto')
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError) as e:
-            log(f'{path.name} ilegível: {type(e).__name__}')
-    return None
-
-
-def save_settings(settings: dict) -> bool:
-    try:
-        shutil.copyfile(SETTINGS, SETTINGS.with_name(SETTINGS.name + '.bak'))
-    except OSError:
-        pass  # ainda não existe, ou sem espaço: a gravação abaixo diz
-    return _write_json(SETTINGS, settings)
-
-
-def save_terms(terms: dict) -> bool:
-    return _write_json(TERMS, terms)
-
-
-def load_prefs() -> dict:
-    try:
-        raw = json.loads(PREFS.read_text(encoding='utf-8'))
-        return raw if isinstance(raw, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save_prefs(prefs: dict) -> bool:
-    return _write_json(PREFS, prefs)
+def _write_switches(db: sqlite3.Connection, all_on: bool, kept: dict[str, set[str]]) -> None:
+    database_set(db, {SWITCHED: all_on})
+    db.execute('DELETE FROM camera_switches')
+    db.executemany('INSERT INTO camera_switches VALUES (?, ?)', sorted((camera, name) for name, cameras in kept.items() for camera in cameras))
 
 
 def load_regions() -> dict:
-    try:
-        raw = json.loads(REGIONS.read_text(encoding='utf-8'))
-        return raw if isinstance(raw, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return {camera: json.loads(content) for camera, content in database().rows('SELECT camera, content FROM exclusion_regions')}
 
 
 def save_regions(regions: dict) -> bool:
-    return _write_json(REGIONS, regions)
+    return _saved('a região de exclusão', lambda db: _write_regions(db, regions))
 
 
-def load_light_days() -> dict:
-    try:
-        raw = json.loads(LIGHT.read_text(encoding='utf-8'))
-        return raw if isinstance(raw, dict) else {}
-    except (OSError, ValueError):
-        return {}
+def _write_regions(db: sqlite3.Connection, regions: dict) -> None:
+    db.execute('DELETE FROM exclusion_regions')
+    db.executemany('INSERT INTO exclusion_regions VALUES (?, ?)', [(camera, json.dumps(content)) for camera, content in regions.items()])
 
 
-def save_light_days(days: dict) -> None:
-    _write_json(LIGHT, days)
+def load_prefs() -> dict:
+    return database().get('prefs', {})
+
+
+def save_prefs(prefs: dict) -> bool:
+    return _saved('as preferências', lambda db: database_set(db, {'prefs': prefs}))
+
+
+def save_terms(terms: dict) -> bool:
+    return _saved('o aceite', lambda db: database_set(db, {'terms': terms}))
+
+
+def in_use() -> bool:
+    """O App já foi usado nesta pasta."""
+    return (people().folder.exists() or any(path.exists() for path in (GALLERY, LEGACY_GALLERY, HISTORY))
+            or any(database().get(name) is not None for name in ('terms', SHARED, SWITCHED)))
+
+
+# ------------------------------------------------------- arquivos antigos ---
+def _old(name: str) -> dict:
+    """O conteúdo de um arquivo de até a 1.8.0. Ilegível, vale a cópia anterior dele."""
+    for path in (APP_DB.with_name(name), APP_DB.with_name(name + '.bak')):
+        try:
+            raw = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(raw, dict):
+                return raw
+            log(f'{path.name} ilegível')
+        except FileNotFoundError:
+            pass
+        except ValueError as e:  # um erro de disco não passa daqui: o App não recomeça vazio por isso
+            log(f'{path.name} ilegível: {type(e).__name__}')
+    return {}
+
+
+def _bring_files(db: Database) -> None:
+    """Tudo ou nada: se não der, os arquivos continuam valendo na próxima partida."""
+    old = {name: _old(name) for name in OLD_FILES}
+    with db.change() as change:
+        if isinstance(old['settings.json'].get('cameras'), list):
+            _write_settings(change, old['settings.json'])
+        known = {slug for slug, in change.execute('SELECT slug FROM cameras').fetchall()}
+        if switches := old['switches.json']:
+            _write_switches(change, bool(switches.pop('all_on', True)), {k: known.intersection(v) for k, v in switches.items() if isinstance(v, list)})
+        _write_regions(change, {k: v for k, v in old['exclusion.json'].items() if k in known})
+        access = old['access.json']
+        if access.get('hash') and access.get('salt'):
+            database_set(change, {'access': {'salt': access['salt'], 'hash': access['hash']}})
+            change.executemany('INSERT INTO sessions VALUES (?, ?)', [(str(k), float(v)) for k, v in (access.get('sessions') or {}).items()])
+        database_set(change, {name.removesuffix('.json'): old[name] for name in ('prefs.json', 'terms.json', 'exported.json') if old[name]})
+        database_set(change, {CONVERTED: True, **({TRIAL: True} if APP_DB.with_name('testando_placa').exists() else {})})
+    if any(old.values()):
+        log('Câmeras e ajustes passados dos arquivos para o banco do App')
+
+
+def _put_files_away() -> None:
+    """Os arquivos já passados ficam guardados um tempo, para poder voltar à versão anterior; a senha da página, não."""
+    for name in OLD_FILES:
+        path = APP_DB.with_name(name)
+        if path.exists() and name == 'access.json':
+            path.unlink()
+        elif path.exists():
+            os.replace(path, path.with_name(name + KEPT))
+            os.utime(path.with_name(name + KEPT))
+        path.with_name(name + '.bak').unlink(missing_ok=True)
+    APP_DB.with_name('testando_placa').unlink(missing_ok=True)
 
 
 def migrate_photo_folder() -> None:
@@ -146,21 +210,10 @@ def migrate_photo_folder() -> None:
         log('Pasta de fotos renomeada para o nome novo')
 
 
-def remove_migrated_gallery() -> None:
-    """Apaga a galeria antiga (galeria.json.migrada) depois que a nova já está em uso.
-
-    Chamada só depois de a galeria nova abrir sem problemas, e só apaga a antiga se ela foi
-    convertida há mais de uma hora (na própria conversão, ela fica como segurança).
-    """
-    migrated = LEGACY_GALLERY.with_name(LEGACY_GALLERY.name + '.migrada')
-    if migrated.exists() and (people().folder.exists() or GALLERY.exists()) and time.time() - migrated.stat().st_mtime > MIGRATED_KEEP:
-        migrated.unlink()
-        log(f'Galeria antiga apagada ({migrated.name}): a galeria nova já está em uso')
-
-
-def people() -> PeopleStore:
+# ---------------------------------------------------------------- cadastro ---
+def people(model=None) -> PeopleStore:
     """O cadastro no disco, sem abrir a galeria."""
-    return PeopleStore(GALLERY)
+    return PeopleStore(GALLERY, LEGACY_GALLERY, INITIAL_GALLERIES, model, database())
 
 
 def import_from_share() -> None:
@@ -173,36 +226,43 @@ def import_from_share() -> None:
     for photos in (SHARE / 'photos', SHARE / 'fotos'):
         if photos.is_dir():
             shutil.copytree(photos, PHOTOS, dirs_exist_ok=True)
-    if (SHARE / SUSPENDED.name).exists():
-        shutil.copy2(SHARE / SUSPENDED.name, SUSPENDED)
-    shutil.copy2(source, DATA / source.name)  # por último: galeria presente = importação completa
+    for extra in (SUSPENDED, SECOND):
+        if (SHARE / extra.name).exists():
+            shutil.copy2(SHARE / extra.name, extra)
+    shutil.copy2(source, GALLERY.with_name(source.name))  # por último: galeria presente = importação completa
     log(f'Galeria e fotos importadas de {SHARE}. Apague essa pasta depois de conferir')
 
 
 def restore_samples_from_share(gallery) -> None:
-    """Junta aos IDs atuais as amostras de uma galeria antiga posta no /share (uma vez só).
+    """Junta aos IDs atuais as amostras antigas postas no /share (uma vez só).
 
-    Serve para devolver amostras perdidas (ex.: a do cadastro original). IDs que não existem
-    mais são ignorados: nada é criado. Depois de usado, o arquivo ganha o final ".juntado".
+    Serve para devolver amostras perdidas (ex.: a do cadastro original): uma galeria inteira (juntar_amostras.json) ou as
+    pastas das pessoas, tiradas de um backup (juntar_amostras/<ID>). IDs que não existem mais são ignorados: nada é criado.
+    Depois de usado, o arquivo ou a pasta ganha o final ".juntado".
     """
-    if not RESTORE.exists():
+    folder = RESTORE.with_suffix('')
+    source = RESTORE if RESTORE.exists() else folder
+    if not source.exists():
         return
     try:
-        content = json.loads(RESTORE.read_text(encoding='utf-8'))
-        items, made_with = content.get('items', []), content.get('model')
-    except (OSError, ValueError, AttributeError) as e:
-        log(f'Arquivo {RESTORE} ignorado: {e}')
+        if source == folder:
+            found = [folder_item(p) for p in sorted(folder.iterdir()) if p.is_dir()]
+        else:
+            content = json.loads(RESTORE.read_text(encoding='utf-8'))
+            found = [(item, content.get('model')) for item in content.get('items', [])]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log(f'Arquivo {source} ignorado: {e}')
         return
     model = gallery.store.model
-    if made_with and model is not None and made_with != model.name:
-        log(f'Arquivo {RESTORE} ignorado: amostras de outro modelo de reconhecimento ({made_with})')
-        return
-    for item in items:
+    for item, made_with in found:
+        if made_with and model is not None and made_with != model.name:
+            log(f'Arquivo {source} ignorado: amostras de outro modelo de reconhecimento ({made_with})')
+            return
         try:
-            _restore_item(gallery, item)
+            _restore_item(gallery, item or {})
         except (AttributeError, TypeError, ValueError) as e:  # arquivo feito à mão ou de outro modelo
-            log(f'Item de {RESTORE.name} ignorado: {e}')
-    RESTORE.replace(RESTORE.with_name(RESTORE.name + '.juntado'))
+            log(f'Item de {source.name} ignorado: {e}')
+    source.replace(source.with_name(source.name + '.juntado'))
 
 
 def _restore_item(gallery, item: dict) -> None:

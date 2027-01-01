@@ -9,12 +9,11 @@ import numpy as np
 
 from facerec.config import Settings
 from facerec.false_faces import HIT_WORTH, MAX_MISSES, OBJECT_AFTER, REOPEN_AGAIN, SPOT_MEMORY, FalseFaces
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.guided import CROWD
 from facerec.hub import Hub
 from facerec.pace import ACTIVE_AFTER_TRIGGER
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
 
 IMAGE = np.zeros((1080, 1920, 3), np.uint8)
 IMAGE[:] = (90, 140, 200)
@@ -63,7 +62,7 @@ class GuidedWithAnObjectTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         directory = Path(self.tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana, self.other = random_person(), random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(random_person()) for _ in range(8)], 'Bia')

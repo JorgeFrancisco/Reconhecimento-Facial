@@ -11,10 +11,9 @@ from pathlib import Path
 import numpy as np
 
 from facerec.config import Settings
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 
 STEP = 1.0
 VISIT = 12  # imagens por visita: já reconhecido, o rosto só é conferido a cada 2 s, e aprender pede 4 conferências
@@ -27,7 +26,7 @@ class LearningDriftTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         directory = Path(tmp.name)
-        self.gallery = Gallery(GalleryStore(directory / 'gallery.json'), PhotoStore(directory / 'photos'))
+        self.gallery = open_gallery(directory)
         self.ana = random_person()
         self.relative = with_similarity(self.ana, RELATIVE)
         self.ana_id = self.enroll(self.ana, 'Ana')

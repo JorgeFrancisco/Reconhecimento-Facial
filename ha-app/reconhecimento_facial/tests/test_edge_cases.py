@@ -14,7 +14,6 @@ import numpy as np
 from adapters.homeassistant import storage
 from facerec.config import Settings
 from facerec.enrollment import Candidate
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.hub import Hub
 from facerec.gallery.gallery import WEAK_PROTOTYPES
 from facerec.passages import GOOD_UNKNOWN, LOOKALIKE, UNCERTAIN
@@ -22,6 +21,7 @@ from facerec.presence import Presence
 from facerec.vision import camera as camera_module
 
 from tests.helpers import (
+    open_gallery,
     FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, unit, with_similarity,
 )
 
@@ -34,7 +34,7 @@ class HubTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
-        self.gallery = Gallery(GalleryStore(self.dir / 'gallery.json'), PhotoStore(self.dir / 'photos'))
+        self.gallery = open_gallery(self.dir)
         self.ana = random_person()
         # longe da média (~0,79) para nenhuma sair como repetida: sobrando 1 ou 2, o cadastro seria fraco
         self.gallery.enroll([with_similarity(self.ana, 0.75) for _ in range(8)], 'Ana')

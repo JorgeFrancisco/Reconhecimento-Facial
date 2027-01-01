@@ -11,15 +11,15 @@ import numpy as np
 
 from adapters.homeassistant import storage
 from facerec.config import Settings
-from facerec.gallery import MAX_PROTOTYPES, Gallery, GalleryStore, PhotoStore
+from facerec.gallery import MAX_PROTOTYPES, Gallery
 from facerec.gallery.sample import (
     ENROLLED, GUIDED, LEARNED, OLD_FORMAT, SAMPLE_FORMAT, UNKNOWN_ROOM, VISITOR, SampleInfo, format_of, info_of, merge_info, pack, rooms_text, unpack, with_info,
 )
-from facerec.gallery.store import OLD_COPY_KEEP
 from facerec.gallery.suspects import Strong
+from facerec.gallery.suspended import file_text, read_file
 from facerec.hub import Hub
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, sample_of, with_similarity
 
 INFO = SampleInfo('Sala', 1000.0, GUIDED, 1, 140, -3.5, 7.0, 120.5, 0.61)
 
@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
         self.path = self.dir / 'gallery.json'
 
     def open(self) -> Gallery:
-        return Gallery(GalleryStore(self.path), PhotoStore(self.dir / 'photos'))
+        return open_gallery(self.dir)
 
     def write_old(self, people: int = 3, normal: int = 6, night: int = 2) -> list[dict]:
         """Uma galeria como a 1.3.32 gravava: cada amostra é só a lista de números."""
@@ -49,9 +49,13 @@ class Base(unittest.TestCase):
         self.path.write_text(json.dumps({'version': 3, 'items': items}), encoding='utf-8')
         return items
 
-    def numbers(self, path: Path) -> list:
-        return [[s['v'] if isinstance(s, dict) else s for s in d['prototypes'] + d['night_prototypes']]
-                for d in json.loads(path.read_text(encoding='utf-8'))['items']]
+    def numbers(self) -> list:
+        return self.short([[s['v'] for s in d['prototypes'] + d['night_prototypes']] for d in on_disk(self.path)])
+
+    @staticmethod
+    def short(people: list) -> list:
+        """Até a 1.8.0, 0.01417 era escrito como 0.014170000329613686: é o mesmo número para o App. A ordem só vale para a primeira."""
+        return [[samples[0], *sorted(samples[1:])] for samples in ([[round(x, 5) for x in v] for v in samples] for samples in people)]
 
 
 class ConversionTest(Base):
@@ -59,102 +63,27 @@ class ConversionTest(Base):
         items = self.write_old()
         original = self.path.read_bytes()
         gallery = self.open()
-        self.assertEqual(json.loads(self.path.read_text())['version'], 4)
-        self.assertEqual(self.numbers(self.path), [d['prototypes'] + d['night_prototypes'] for d in items])
-        self.assertEqual(gallery.store.old_copy.read_bytes(), original)
+        self.assertEqual(self.numbers(), self.short([d['prototypes'] + d['night_prototypes'] for d in items]))
+        self.assertEqual((self.dir / 'gallery.json.anterior').read_bytes(), original)
         self.assertTrue(all(info_of(e) is None for i in gallery.identities for e in i.all_prototypes))
         self.assertEqual(rooms_text(gallery.identities[0].all_prototypes), {UNKNOWN_ROOM: 8})
-        written = self.path.read_bytes()
-        self.open()  # abrir de novo não converte nem grava outra vez
-        self.assertEqual((self.path.read_bytes(), gallery.store.old_copy.read_bytes()), (written, original))
-
-    def test_power_cut_at_any_point_loses_nothing(self):
-        class PowerCut(BaseException):
-            pass
-
-        items = self.write_old()
-        original, expected = self.path.read_bytes(), [d['prototypes'] + d['night_prototypes'] for d in items]
-        points = 0
-        for name in ('fsync', 'replace'):
-            for cut_at in range(1, 9):
-                for p in self.dir.iterdir():
-                    p.unlink()
-                self.path.write_bytes(original)
-                real, calls = getattr(os, name), 0
-
-                def cut(*args, real=real, cut_at=cut_at, **kwargs):
-                    nonlocal calls
-                    calls += 1
-                    if calls == cut_at:
-                        raise PowerCut
-                    return real(*args, **kwargs)
-
-                with mock.patch.object(os, name, cut):
-                    try:
-                        self.open()
-                    except PowerCut:
-                        points += 1
-                    else:
-                        break
-                gallery = self.open()  # o App abre de novo
-                self.assertEqual(self.numbers(self.path), expected, (name, cut_at))
-                self.assertEqual(gallery.store.old_copy.read_bytes(), original, (name, cut_at))
-        self.assertGreaterEqual(points, 5)
-
-    def test_full_disk_leaves_the_old_file_alone_and_tries_again(self):
-        self.write_old()
-        original = self.path.read_bytes()
-        with mock.patch('facerec.gallery.store.shutil.copyfileobj', side_effect=OSError(28, 'cheio')):
-            gallery = self.open()
-        self.assertTrue(gallery.unsaved)
-        self.assertEqual(self.path.read_bytes(), original)
-        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ['gallery.json'])
-        gallery.save(force=True)
-        self.assertEqual(gallery.store.old_copy.read_bytes(), original)
-        self.assertEqual(json.loads(self.path.read_text())['version'], 4)
 
     def test_broken_main_file_and_old_backup(self):
         items = self.write_old()
         os.replace(self.path, self.dir / 'gallery.json.bak')
         self.path.write_text('{"version": 3', encoding='utf-8')
-        gallery = self.open()
-        self.assertEqual(self.numbers(self.path), [d['prototypes'] + d['night_prototypes'] for d in items])
-        self.assertTrue(gallery.store.old_copy.exists())
-
-    def test_deleted_person_leaves_the_old_copy_too(self):
-        self.write_old()
-        gallery = self.open()
-        since = gallery.store.old_copy.stat().st_mtime
-        gallery.delete(['FACE-AAAA0001'])
-        old = json.loads(gallery.store.old_copy.read_text())
-        self.assertEqual([d['id'] for d in old['items']], ['FACE-AAAA0000', 'FACE-AAAA0002'])
-        self.assertEqual(old['version'], 3)
-        self.assertAlmostEqual(gallery.store.old_copy.stat().st_mtime, since, places=2)
-        gallery.store.old_copy.write_text('estragada')
-        gallery.delete(['FACE-AAAA0000'])
-        self.assertFalse(gallery.store.old_copy.exists())
-        gallery.delete(['FACE-AAAA0002'])  # sem a cópia, nada a fazer
-
-    def test_old_copy_is_removed_after_its_time(self):
-        self.write_old()
-        store = self.open().store
-        store.remove_old_copy()
-        self.assertTrue(store.old_copy.exists())
-        past = store.old_copy.stat().st_mtime - OLD_COPY_KEEP - 60
-        os.utime(store.old_copy, (past, past))
-        store.remove_old_copy()
-        self.assertFalse(store.old_copy.exists())
+        self.open()
+        self.assertEqual(self.numbers(), self.short([d['prototypes'] + d['night_prototypes'] for d in items]))
 
     def test_invalid_origin_goes_alone(self):
         person = random_person()
-        good = pack(with_info(sample_of(person), INFO))
+        good, other = (pack(with_info(sample_of(person), INFO)) for _ in range(2))
         items = [{'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [
-            good, {**good, 'room': 7, 'size': 'grande', 'yaw': float('nan')}, {'v': 'x', 'room': 'Sala'}, {'room': 'Sala'}]}]
+            good, {**other, 'room': 7, 'size': 'grande', 'yaw': float('nan')}, {'v': 'x', 'room': 'Sala'}, {'room': 'Sala'}]}]
         self.path.write_text(json.dumps({'version': 4, 'items': items}), encoding='utf-8')
         ana = self.open().identities[0]
         self.assertEqual([info_of(e) for e in ana.prototypes],
                          [INFO, SampleInfo(None, 1000.0, GUIDED, 1, None, None, 7.0, 120.5, 0.61)])
-        self.assertTrue(any('invalida' in p.name for p in self.dir.iterdir()))
 
 
 class OriginTest(Base):
@@ -190,7 +119,7 @@ class OriginTest(Base):
         self.gallery.name_visitor(guest, 'Ana', [])  # o visitante era a Ana: a origem vai junto
         self.assertIn('Cozinha', rooms_text(ana.all_prototypes))
         before = [info_of(e) for e in ana.all_prototypes]
-        self.assertEqual([info_of(e) for e in self.open().identities[0].all_prototypes], before)
+        self.assertEqual(sorted((info_of(e) for e in self.open().identities[0].all_prototypes), key=str), sorted(before, key=str))
 
     def test_full_drawer_keeps_the_origin_with_its_sample(self):
         ana = self.gallery.enroll([seen(self.person)], 'Ana')
@@ -205,15 +134,14 @@ class OriginTest(Base):
 
     def test_suspend_and_restore_bring_the_origin_back(self):
         ana = self.gallery.enroll([seen(e) for e in self.far(6)], 'Ana')
-        self.gallery = self.open()
-        ana, original = self.gallery.identities[0], self.path.read_bytes()
+        original = on_disk(self.path)
         self.gallery.suspend([(ana.id, False, ana.prototypes[2], Strong('', 'Bia', ('teste',)))])
-        self.assertNotEqual(self.path.read_bytes(), original)
+        self.assertNotEqual(on_disk(self.path), original)
         self.gallery = self.open()  # e o App reiniciou no meio
         held = self.gallery.quarantine.samples
         self.assertEqual(info_of(held[0].vector).room, 'Sala')
         self.assertEqual(len(self.gallery.restore_suspended(held)), 1)
-        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(on_disk(self.path), original)
 
     def test_format_goes_with_the_sample_but_not_to_the_suspended_file(self):
         ana = self.gallery.enroll([seen(e) for e in self.far(6)], 'Ana')
@@ -223,15 +151,17 @@ class OriginTest(Base):
         self.assertEqual(format_of(seen(self.person, yaw=None)), OLD_FORMAT)
         self.assertEqual(format_of(self.person), OLD_FORMAT)
         self.gallery.suspend([(ana.id, False, ana.prototypes[2], Strong('', 'Bia', ('teste',)))])
-        raw = json.loads(self.gallery.quarantine.path.read_text(encoding='utf-8'))
+        raw = json.loads(file_text(self.gallery.quarantine))
         self.assertNotIn('format', raw['suspended'][0]['info'])  # a 1.3.49 não abriria o arquivo
 
     def test_suspended_file_of_the_previous_version(self):
         ana = self.gallery.enroll(self.far(6), 'Ana')
         self.gallery.suspend([(ana.id, False, with_info_removed(ana, 2), Strong('', 'Bia', ('teste',)))])
-        raw = json.loads(self.gallery.quarantine.path.read_text())
+        raw = json.loads(file_text(self.gallery.quarantine))
+        written = self.dir / 'suspended.json'
+        written.write_text(json.dumps(raw), encoding='utf-8')
         self.assertNotIn('info', raw['suspended'][0])  # sem origem, o arquivo é o mesmo da 1.3.32
-        self.assertIsNone(info_of(self.open().quarantine.samples[0].vector))
+        self.assertIsNone(info_of(read_file(written).samples[0].vector))
 
     def test_samples_from_a_backup_in_both_formats(self):
         ana = self.gallery.enroll([seen(self.person)], 'Ana')

@@ -1,7 +1,6 @@
 """Camada do Home Assistant: comandos, lista do painel, arquivos do App, Supervisor e sensor de movimento."""
 
 import json
-import os
 import time
 import types
 import unittest
@@ -16,7 +15,7 @@ from adapters.homeassistant.tasks import Tasks
 from facerec.config import CameraConfig, Settings
 from facerec.confirm import REARM, Confirmation, _Visit
 from facerec.engine import FaceView
-from facerec.gallery import Gallery, GalleryStore, NewerGalleryError, PhotoStore
+from facerec.gallery import Gallery, NewerGalleryError
 from facerec.gallery.sample import SampleInfo, sample_rows, with_info
 
 from tests import test_robustness as base
@@ -80,7 +79,7 @@ class CommandsTest(base.AppTest):
         self.cli.publish.assert_not_called()
         self.assertFalse(room.on_message(self.cli, f'{room.base}/outro/set', 'ON'))
         self.assertEqual(storage.load_switches(), (True, {'rooms_off': {room.slug}, 'photos_off': {room.slug}, 'confirm_off': {room.slug},
-                                                          'angle_on': set(), 'motion_off': {room.slug}}))
+                                                          'motion_off': {room.slug}}))
         self.assertFalse(mqtt_module.Publisher([room.camera]).rooms[0].confirm_on)  # vale depois de reiniciar
 
     def test_angle_switch_starts_off_and_reaches_only_its_room(self):
@@ -185,8 +184,10 @@ class ConfirmedTest(base.AppTest):
         self.assertEqual(self.sent()['texto'], 'Ninguém')  # religado: precisa confirmar de novo
 
     def test_old_switches_file_starts_with_it_on(self):
-        storage.SWITCHES.write_text('{"all_on": true, "rooms_off": [], "photos_off": ["sala"]}', encoding='utf-8')
-        self.assertEqual(storage.load_switches(), (True, {'rooms_off': set(), 'photos_off': {'sala'}}))
+        (self.dir / 'switches.json').write_text('{"all_on": true, "rooms_off": [], "photos_off": ["sala", "outra"]}', encoding='utf-8')
+        storage.database().set(files_converted=None)
+        storage._open.clear()
+        self.assertEqual(storage.load_switches(), (True, {'photos_off': {'sala'}}))
 
     def test_deleted_person_disappears(self):
         self.confirm(self.ana, 0.8)
@@ -293,14 +294,16 @@ class StartTest(base.TempDataTest):
         mock.patch.object(storage, 'DATA', self.dir).start()
 
     def gallery(self) -> Gallery:
-        return Gallery(GalleryStore(storage.GALLERY), PhotoStore(storage.PHOTOS))
+        store = storage.people()
+        return Gallery(store, store.photos)
 
     def test_options_converted_from_the_old_format_win(self):
         (self.dir / 'options.json').write_text(json.dumps({'threshold': 0.5, 'cameras': [{'room': 'Sala', 'source': 'x'}]}))
         with mock.patch.object(app_module, 'migrate_options', return_value=None):
             self.assertEqual(app_module.load_settings().threshold, 0.5)
         with mock.patch.object(app_module, 'migrate_options', return_value={'threshold': 0.42}):
-            storage.SETTINGS.unlink()  # a página ainda não tem ajustes próprios
+            (self.dir / 'app.db').unlink()  # a página ainda não tem ajustes próprios
+            storage._open.clear()
             self.assertEqual(app_module.load_settings().threshold, 0.42)
 
     def test_opening_deletes_the_ids_of_the_option(self):
@@ -334,18 +337,10 @@ class StartTest(base.TempDataTest):
         storage.import_from_share()  # já tem galeria: nunca por cima
         self.assertEqual(storage.GALLERY.read_text(), '{}')
 
-    def test_old_photo_folder_and_gallery(self):
+    def test_old_photo_folder(self):
         storage.LEGACY_PHOTOS.mkdir()
         storage.migrate_photo_folder()
         self.assertTrue(storage.PHOTOS.is_dir() and not storage.LEGACY_PHOTOS.exists())
-        old = storage.LEGACY_GALLERY.with_name(storage.LEGACY_GALLERY.name + '.migrada')
-        old.write_text('{}')
-        storage.GALLERY.write_text('{}')
-        storage.remove_migrated_gallery()
-        self.assertTrue(old.exists())  # convertida agora: ainda é a segurança
-        os.utime(old, (time.time() - 2 * storage.MIGRATED_KEEP,) * 2)
-        storage.remove_migrated_gallery()
-        self.assertFalse(old.exists())
 
     def test_old_samples_come_back_once(self):
         gallery, person = self.gallery(), random_person()
@@ -361,17 +356,6 @@ class StartTest(base.TempDataTest):
         storage.RESTORE.write_text('estragado')
         storage.restore_samples_from_share(gallery)
         self.assertTrue(any('ignorado' in line for line in self.logged))
-
-    def test_broken_files_go_back_to_the_defaults(self):
-        for path, load, default in ((storage.SWITCHES, storage.load_switches, (True, {})),
-                                    (storage.PREFS, storage.load_prefs, {}), (storage.LIGHT, storage.load_light_days, {})):
-            for content in (None, '{estragado', '[]', b'\xff\xfe'):
-                with self.subTest(path=path.name, content=content):
-                    if content is not None:
-                        path.write_bytes(content if isinstance(content, bytes) else content.encode())
-                    self.assertEqual(load(), default)
-        storage.save_light_days({'Sala': {'1': 2}})
-        self.assertEqual(storage.load_light_days(), {'Sala': {'1': 2}})
 
 
 class SupervisorTest(base.TempDataTest):

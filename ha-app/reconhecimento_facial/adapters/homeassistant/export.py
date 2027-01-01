@@ -1,13 +1,12 @@
 """Cópia da galeria no /share (opção "Exportar galeria"), apagada sozinha depois de um dia.
 
 O /share é lido por outros Apps, e a cópia tem os dados dos rostos e as fotos: serve para trocar de
-instalação e não pode ficar esquecida lá. O que foi copiado, e quando, fica anotado em /data, porque o
+instalação e não pode ficar esquecida lá. O que foi copiado, e quando, fica anotado no banco do App, porque o
 prazo precisa valer também quando o App reinicia.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 import time
 from pathlib import Path
@@ -24,21 +23,24 @@ class ExportedCopy:
     """A cópia feita por este App. Só apaga o que ele mesmo copiou, nunca outros arquivos da pasta."""
 
     def __init__(self) -> None:
-        self.path = storage.GALLERY.with_name('exported.json')
         self.state = self._load()
         self._checked_at: float | None = None
 
     def _load(self) -> dict:
         try:
-            raw = json.loads(self.path.read_text(encoding='utf-8'))
+            raw = storage.database().get('exported') or {}
             files = {str(k): v for k, v in raw['files'].items()}
             return {'at': float(raw['at']), 'files': files, 'option_off': bool(raw.get('option_off'))}
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             return {}
 
     def _save(self) -> bool:
-        storage._write_json(self.path, self.state)
-        return self._load() == self.state
+        try:
+            storage.database().set(exported=self.state or None)
+        except OSError as e:
+            log(error_text('anotar a cópia exportada', e) or '')
+            return False
+        return True
 
     def start(self, wanted: bool) -> None:
         """Ao abrir o App: exporta uma vez por vez que a opção é ligada, não a cada reinício."""
@@ -55,9 +57,12 @@ class ExportedCopy:
         self._warn_forgotten()
 
     def _export(self) -> None:
-        sources = storage.people().photo_files() | {storage.GALLERY.name: storage.GALLERY}  # galeria por último
-        if storage.SUSPENDED.exists():
-            sources = {storage.SUSPENDED.name: storage.SUSPENDED} | sources
+        people = storage.people()
+        try:
+            sources: dict[str, Path | str] = {**people.photo_files(), **dict(people.exchange())}  # galeria por último
+        except OSError as e:
+            log(error_text('exportar a galeria', e) or '')
+            return
         # anotado antes de copiar: se o App parar no meio, o que já foi copiado também é apagado
         self.state = {'at': time.time(), 'files': dict.fromkeys(sources), 'option_off': False}
         if not self._save():
@@ -68,8 +73,8 @@ class ExportedCopy:
             for name, source in sources.items():
                 target = storage.SHARE / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                if source == storage.GALLERY:
-                    target.write_text(storage.people().bundle(), encoding='utf-8')  # todas as pessoas num arquivo só
+                if isinstance(source, str):
+                    target.write_text(source, encoding='utf-8')
                 else:
                     shutil.copy2(source, target)
                 self.state['files'][name] = self._mark(target)
@@ -134,7 +139,7 @@ class ExportedCopy:
             self._save()  # sobrou algo sem apagar: continua anotado
             return
         self.state = {}
-        self.path.unlink(missing_ok=True)
+        self._save()
 
     def _warn_forgotten(self) -> None:
         """Cópias de versões anteriores ou postas à mão: o App avisa, mas não apaga o que não fez."""

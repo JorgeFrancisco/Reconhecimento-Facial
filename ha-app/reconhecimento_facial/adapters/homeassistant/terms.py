@@ -43,9 +43,8 @@ TERMS = {
 
 
 def needed() -> bool:
-    """Instalação nova, ainda sem o aceite. Qualquer arquivo do App já em uso dispensa o aviso."""
-    in_use = (storage.TERMS, storage.people().folder, storage.GALLERY, storage.LEGACY_GALLERY, storage.SETTINGS, storage.SWITCHES, storage.HISTORY)
-    return not any(path.exists() for path in in_use)
+    """Instalação nova, ainda sem o aceite. O App já em uso dispensa o aviso."""
+    return not storage.in_use()
 
 
 class _TermsHandler(_Handler):
@@ -75,7 +74,7 @@ class _TermsHandler(_Handler):
 
 
 def serve(accepted: threading.Event, address: tuple[str, int], allowed: str = SUPERVISOR_IP) -> ThreadingHTTPServer:
-    access = Access(storage.ACCESS) if mode.STANDALONE else None
+    access = Access(storage.database()) if mode.STANDALONE else None
     handler = type('Terms', (_TermsHandler,), {'panel': SimpleNamespace(access=access), 'allowed': allowed, 'accepted': accepted,
                                                'page': PAGE.read_bytes(), 'login_page': LOGIN_PAGE.read_bytes()})
     server = ThreadingHTTPServer(address, handler)

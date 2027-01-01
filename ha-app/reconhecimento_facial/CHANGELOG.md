@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.0
+
+- **Uma pasta por amostra:** os números da amostra e os do segundo modelo ficam juntos. O arquivo é gravado uma vez e não muda mais. Eliminar uma
+  amostra apaga a pasta dela.
+- **Cadastro e configurações num banco próprio (`app.db`):** nomes, amostras suspensas, pares de pessoas diferentes, alertas, câmeras, regiões de
+  exclusão, interruptores e ajustes. Ele não vence com os **Dias guardados**, tem uma cópia ao lado e é separado do histórico.
+- **Menos reescrita:** renomear, suspender ou restaurar muda só o banco, sem regravar amostras.
+- **Mais segurança:** o que muda junto é gravado junto. Se faltar energia ou espaço no meio, tudo fica como estava. Ao dizer que um visitante é
+  alguém do cadastro, as amostras e a foto passam para a pessoa antes de a pasta do visitante ser apagada.
+- **Apagar uma câmera** leva junto a região de exclusão e os interruptores dela.
+- **Cópia exportada:** continua só com as pessoas. Endereços das câmeras e senhas não entram.
+- **Conversão automática:** na primeira partida, conferida amostra por amostra. Os arquivos anteriores ficam guardados por 30 dias. As versões
+  anteriores não abrem o formato novo: para voltar, restaure um backup do App feito antes da atualização.
+
 ## 1.8.0
 
 - **Uma pasta por pessoa:** as amostras e a foto de cada pessoa ficam juntas, numa pasta com o ID dela, e com a versão anterior ao lado. Um
