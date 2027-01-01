@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4
+
+- **Ficha da pessoa:** o total de **Reconhecimentos** aparece abreviado a partir de mil, como 3,6 mil e 13,2 mil. Só o texto muda: o
+  contador continua exato.
+
 ## 1.4.3
 
 - **Aba Agora:** **Na imagem agora** e **Fora de vista, sai em 00:12** passam a aparecer no cartão de cada pessoa, junto do nome e do ID, com a

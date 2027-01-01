@@ -30,6 +30,15 @@ IDENTIFY = 'Informar quem é'
 GONE = 'Este cadastro não existe mais'
 
 
+def short_count(number: int) -> str:
+    """Contagem abreviada, só para mostrar: 3600 vira "3,6 mil". Sem arredondar para cima: nunca mostra mais do que houve."""
+    if number < 1000:
+        return str(number)
+    size, unit = (1_000_000, 'milhão' if number < 2_000_000 else 'milhões') if number >= 1_000_000 else (1000, 'mil')
+    tenths = number * 10 // size
+    return f'{tenths // 10}{f",{tenths % 10}" if tenths % 10 else ""} {unit}'
+
+
 class Refused(Exception):
     """Pedido que não dá para atender: a mensagem vai para a página."""
 
@@ -251,7 +260,7 @@ class PeoplePage:
             'facts': [
                 {'label': 'Cadastro', 'value': _when(identity.created_at)},
                 {'label': 'Último reconhecimento', 'value': self._last(identity)},
-                {'label': 'Reconhecimentos', 'value': str(identity.recognitions)},
+                {'label': 'Reconhecimentos', 'value': short_count(identity.recognitions)},
                 {'label': 'Amostras', 'value': str(len(normal) + len(low))},
                 {'label': 'Qualidade da foto', 'value': f'{photo_label(identity.photo_score).capitalize()}, nota {int(identity.photo_score)}'
                  if self.gallery.has_photo(identity) else 'Sem foto', 'tip': PHOTO_TIP},

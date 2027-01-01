@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest import mock
 
-from adapters.homeassistant.people import NEW, Refused
+from adapters.homeassistant.people import NEW, Refused, short_count
 from facerec.enrollment import Candidate
 from facerec.gallery.suspects import Strong
 from facerec.presence import Presence
@@ -23,6 +23,17 @@ class PeoplePageTest(AppTest):
 
     def do(self, action, **request):
         return self.page.command({'action': action, **request})
+
+    def test_the_count_is_short_only_on_the_page(self):
+        for number, text in ((0, '0'), (68, '68'), (999, '999'), (1000, '1 mil'), (1099, '1 mil'), (3600, '3,6 mil'), (3690, '3,6 mil'),
+                             (13200, '13,2 mil'), (999_999, '999,9 mil'), (1_000_000, '1 milhão'), (1_250_000, '1,2 milhão'),
+                             (2_000_000, '2 milhões'), (12_340_000, '12,3 milhões')):
+            with self.subTest(number=number):
+                self.assertEqual(short_count(number), text)
+        ana = self.app.gallery.by_name('Ana')
+        ana.recognitions = 3690
+        facts = {f['label']: f['value'] for f in self.page.person(ana.id)['facts']}
+        self.assertEqual((facts['Reconhecimentos'], ana.recognitions), ('3,6 mil', 3690))
 
     def test_the_gallery_and_the_record_of_each_person(self):
         shown = json.loads(json.dumps(self.page.overview()))
