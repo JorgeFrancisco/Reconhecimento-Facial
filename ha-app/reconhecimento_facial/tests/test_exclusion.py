@@ -25,6 +25,7 @@ from facerec.ignored import GONE_AFTER, IgnoredFaces
 from facerec.presence import NEW_PERSON
 from facerec.ptz import NoAnswer
 from facerec.vision import live_video
+from facerec.vision.outline import Outline, outline_shift
 from facerec.vision.view import Shift, View, measure
 
 from tests import test_robustness as base
@@ -39,6 +40,18 @@ def scene() -> np.ndarray:
     """Um lugar com muitos cantos, maior que a imagem, para a câmera poder girar."""
     blocks = RNG.integers(0, 255, (30, 50, 3), dtype=np.uint8)
     return cv2.resize(blocks, (1000, 600), interpolation=cv2.INTER_NEAREST)
+
+
+def lights(n: int) -> list[np.ndarray]:
+    """O mesmo lugar em `n` luzes: os móveis ficam, e o brilho de cada um muda."""
+    boxes = [(*RNG.integers(0, (960, 560)), *RNG.integers(40, 160, 2)) for _ in range(90)]
+    places = []
+    for _ in range(n):
+        place = np.full((600, 1000, 3), 90, np.uint8)
+        for x, y, wide, high in boxes:
+            place[y:y + high, x:x + wide] = int(RNG.integers(0, 255))
+        places.append(place)
+    return places
 
 
 def look(place: np.ndarray, x: int = 100, y: int = 100) -> np.ndarray:
@@ -259,6 +272,57 @@ class ExclusionTest(unittest.TestCase):
         for bad in (None, {}, [1], [[1]], [[1, 2, 3]], [[-1, 0]], [[32, 0]], [[0, 18]], [[1.0, 2]], [[True, 2]], [['1', 2]]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 valid_cells(bad)
+
+
+class LightSwitchTest(unittest.TestCase):
+    """A luz muda de uma vez, sem nenhuma imagem intermediária."""
+
+    def setUp(self):
+        self.lit, self.dark, self.infrared = lights(3)
+        self.region = Exclusion()
+        self.region.set(CELLS, View.of(look(self.lit)))
+        self.assertEqual(self.region.check(look(self.lit), 0.0, 100.0), ON)
+
+    def test_without_the_outline_it_would_be_lost(self):
+        with mock.patch.object(Exclusion, '_by_outline', return_value=None), mock.patch('facerec.exclusion.measure', return_value=None):
+            self.assertEqual(self.after(60, look(self.dark)), LOST)
+
+    def after(self, seconds, image):
+        for n in range(1, int(seconds / 5) + 1):
+            self.region.check(image, 0.0, self.now + 5 * n)
+        self.now += seconds
+        return self.region.state
+
+    now = 100.0
+
+    def test_it_stays_valid_and_learns_the_new_light(self):
+        self.assertEqual(self.after(120, look(self.dark)), ON)
+        self.assertEqual(self.after(120, look(self.infrared)), ON)
+        self.assertEqual(self.after(120, look(self.lit)), ON)
+        self.assertGreater(len(self.region._known), 1)
+        again = Exclusion()  # reinício no escuro: os contornos não vão para o disco, mas a vista aprendida vai
+        again.load(json.loads(json.dumps(self.region.to_json())))
+        self.assertEqual(again._drawn, [])
+        self.assertEqual(again.check(look(self.dark), 0.0, 1000.0), ON)
+
+    def test_a_turn_in_the_dark_is_still_noticed(self):
+        for x, y in ((112, 100), (100, 88), (150, 120)):
+            with self.subTest(x=x, y=y):
+                self.setUp()
+                self.assertIn(self.after(60, look(self.dark, x, y)), (TURNED, LOST))  # às vezes os pontos ainda servem
+        self.setUp()
+        self.assertEqual(self.after(60, look(lights(1)[0])), LOST)  # outro lugar
+        self.setUp()
+        self.assertEqual(self.after(60, np.zeros((360, 640, 3), np.uint8)), LOST)  # nada para comparar
+
+    def test_someone_in_front_does_not_change_the_answer(self):
+        image = look(self.dark)
+        image[60:, 250:380] = 30
+        self.assertEqual(self.after(60, image), ON)
+
+    def test_the_labels_of_the_camera_do_not_prove_it_is_the_same(self):
+        labels = with_labels(np.full((360, 640, 3), 90, np.uint8))
+        self.assertIsNone(outline_shift(Outline(labels), Outline(labels)))
 
 
 class IgnoredTest(unittest.TestCase):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.9
+
+- **Região de exclusão:** continua válida quando a luz muda de uma vez, como ao apagar a lâmpada ou quando a câmera passa para o
+  infravermelho. O App reconhece o lugar pelos contornos da imagem. Eles ficam só na memória, e nenhuma imagem é guardada.
+
 ## 1.4.8
 
 - **Cor de cada pessoa:** fica guardada no cadastro. Não muda ao renomear, e quem for cadastrado recebe uma cor diferente das que já existem.
