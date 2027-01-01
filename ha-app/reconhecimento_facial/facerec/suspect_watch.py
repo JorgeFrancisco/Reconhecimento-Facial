@@ -18,6 +18,7 @@ from functools import partial
 from pathlib import Path
 
 from .gallery import Gallery
+from .gallery.checks import Checks
 from .gallery.crowd import DARK, NORMAL, Crowd
 from .gallery.suspects import (
     ENTRY, OTHER_PERSON, Checked, Pair, Strong, Suspicion, alike_pairs, entry_evidence, fingerprint, inspect, plan_suspensions,
@@ -26,8 +27,8 @@ from .gallery.suspended import FROM_GALLERY, SuspendedSample
 from .log import error_text, log, note
 
 CHECK_INTERVAL = 60.0  # s entre conferências, e só se alguma amostra mudou
-LARGE = 10_000  # amostras a partir das quais a conferência roda fora do laço principal: uma pessoa só já o atrasaria
 MAX_REST = 0.5  # s de pausa, no máximo, depois de cada pessoa: metade do tempo fica para o reconhecimento
+SAVE_EVERY = 30.0  # s entre gravações do que já foi conferido: é o que se perde se o App parar no meio
 THREAD_NAME = 'suspeitas'
 MAX_HISTORY = 200  # alertas encerrados que ficam no registro
 MIXED = 1 / 3  # com essa parte do cadastro sob suspeita, não dá para saber qual é a pessoa certa
@@ -39,8 +40,9 @@ LEGEND = 'As suspeitas permanecem em uso; as suspensas ficam guardadas, fora do 
 class Round:
     """Uma conferência: só de quem mudou desde a anterior e de quem isso pode afetar. Não muda nada na galeria."""
 
-    def __init__(self, gallery: Gallery, crowd: Crowd, before: Round | None) -> None:
-        self.gallery, self.crowd = gallery, crowd
+    def __init__(self, gallery: Gallery, crowd: Crowd, before: Round | None, kept: Checks) -> None:
+        """`kept`: onde guardar o resultado."""
+        self.gallery, self.crowd, self.kept, self.first = gallery, crowd, kept, before is None
         self.changed = crowd.changed_since(before.crowd if before is not None else None)
         self.gone = before is not None and any(name not in crowd.at for name in before.crowd.names)
         self.known: dict[str, Checked] = {k: c for k, c in before.known.items() if k in crowd.at} if before is not None else {}
@@ -53,18 +55,44 @@ class Round:
         self._thread: threading.Thread | None = None
 
     def _inspection(self) -> Iterator[bool]:
+        unpaired = self._recall()
         fresh: dict[str, Checked] = {}
         if self.changed or self.gone:
-            for part in inspect(self.crowd, self.changed, self.known):
+            for part in self._keeping(inspect(self.crowd, self.changed, again := {k for k, c in self.known.items() if c.near}), again):
                 fresh |= part
                 yield True
-        names = {*self.changed, *(k for k, c in fresh.items() if k not in self.known or self.known[k].found != c.found)}
+        names = {*unpaired, *self.changed, *(k for k, c in fresh.items() if k not in self.known or self.known[k].found != c.found)}
         self.known |= fresh
         self.pairs = {k: p for k, p in self.pairs.items() if all(name in self.crowd.at and name not in names for name in k)}
         for pairs in alike_pairs(self.crowd, self.known, names):
             self.pairs |= pairs
             yield True
+        if names or fresh:
+            self.kept.save_pairs({*names, *fresh}, self.pairs)
         self._conclude()
+
+    def _recall(self) -> set[str]:
+        """Na primeira conferência, aproveita o que ficou guardado. Devolve quem ficou sem a comparação dos pares."""
+        if not self.first:
+            return set()
+        self.known, self.pairs, unpaired, self.gone = self.kept.load(self.crowd)
+        self.changed = [name for name in self.crowd.names if name not in self.known]
+        return unpaired
+
+    def _keeping(self, parts: Iterator[dict[str, Checked]], again: set[str]) -> Iterator[dict[str, Checked]]:
+        """Repassa cada resultado e grava de tempos em tempos."""
+        self.kept.keep_only(self.crowd)
+        self.kept.save(self.crowd, {}, [*self.changed, *again])
+        waiting: dict[str, Checked] = {}
+        done, saved_at = set(self.changed), time.monotonic()
+        for part in parts:
+            waiting |= part
+            done |= part.keys()
+            if time.monotonic() - saved_at >= SAVE_EVERY:
+                self.kept.save(self.crowd, waiting, again - done)
+                waiting, saved_at = {}, time.monotonic()
+            yield part
+        self.kept.save(self.crowd, waiting, again - done)
 
     def _conclude(self) -> None:
         """O que há de suspeito, sem as que o usuário já liberou, e o que pode ser suspenso."""
@@ -83,9 +111,7 @@ class Round:
         return more
 
     def advance(self) -> bool:
-        """Uma volta do laço principal. Falso: terminou."""
-        if self.crowd.total <= LARGE:
-            return self.step()
+        """Uma volta do laço principal, que só espera: a conferência roda em outra linha de execução. Falso: terminou."""
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
             self._thread.start()
@@ -126,7 +152,7 @@ class SuspectWatch:
 
     # --------------------------------------------------------- andamento ---
     def tick(self) -> str:
-        """Uma volta do laço: confere no máximo uma pessoa (a imagem não espera). Devolve o aviso de uma
+        """Uma volta do laço: começa uma conferência, se algo mudou, e recolhe a que terminou (a imagem não espera). Devolve o aviso de uma
         entrada que não combina ('' se não houver). Um erro aqui nunca para o cadastro nem o reconhecimento."""
         try:
             warning = self.take_entries()
@@ -153,6 +179,7 @@ class SuspectWatch:
     def _stop(self) -> None:
         if self._work is not None:
             self._work.cancelled = True
+            self._work.kept.close()
             self._work = None
 
     def _recheck(self) -> None:
@@ -164,7 +191,7 @@ class SuspectWatch:
         before = self._last.crowd if self._last is not None else None
         if before is not None and before.stamp == self.gallery.index.stamp and not self._again:
             return
-        work = Round(self.gallery, Crowd(self.gallery, before), self._last)
+        work = Round(self.gallery, Crowd(self.gallery, before), self._last, Checks(self.gallery.checks_path))
         if before is None or work.changed or work.gone or self._again:
             self._work = work
 
@@ -265,6 +292,7 @@ class SuspectWatch:
         self.alerts = {k: a for k, a in self.alerts.items() if identity_id not in (a['id'], a.get('parece_id'))}
         self.history = [a for a in self.history if a['id'] != identity_id]
         self._recheck()
+        Checks(self.gallery.checks_path).forget(identity_id)  # de novo: a que foi cancelada agora podia ter gravado
         self.version += 1
         self._save()
 

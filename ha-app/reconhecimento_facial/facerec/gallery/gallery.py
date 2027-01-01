@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from operator import is_
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
@@ -15,6 +16,7 @@ import numpy as np
 from ..config import clean_name
 from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
+from .checks import NAME, Checks
 from .crowd import Crowd
 from .matrix import SampleMatrix
 from .people_store import ACTIVITY, PeopleStore
@@ -303,6 +305,11 @@ class Gallery:
             self._lookup = now, index
         return index
 
+    @property
+    def checks_path(self) -> Path:
+        """O banco com o resultado da conferência das suspeitas."""
+        return self.store.database.path.with_name(NAME)
+
     def display_name(self, identity: Identity) -> str:
         return self.fixed_names.get(identity.id) or identity.name or unknown_label(identity.id)
 
@@ -549,6 +556,7 @@ class Gallery:
             self.store.forget(identity.id)
             self.identities.remove(identity)
             self.quarantine.forget(identity.id)
+            Checks(self.checks_path).forget(identity.id)
             self._dirty = True
             note(f'ID apagado: {identity.id} ({self.display_name(identity)})')
         self.save(force=True)
@@ -573,6 +581,7 @@ class Gallery:
                 existing.photo_score = identity.photo_score
             self.identities.remove(identity)  # a pasta dele só sai depois de tudo gravado na da pessoa
             self.quarantine.move(identity.id, existing.id)
+            Checks(self.checks_path).forget(identity.id)
             target = existing
         self._dirty = True
         self.save(force=True)

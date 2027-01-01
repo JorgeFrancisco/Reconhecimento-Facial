@@ -220,13 +220,13 @@ def check(crowd: Crowd, name: str) -> tuple[Checked, list[str]]:
     return result, [crowd.names[n] for n in np.flatnonzero(touched)]
 
 
-def inspect(crowd: Crowd, changed: list[str], known: dict[str, Checked]) -> Iterator[dict[str, Checked]]:
+def inspect(crowd: Crowd, changed: list[str], again: set[str]) -> Iterator[dict[str, Checked]]:
     """Confere quem mudou e, depois, só as pessoas em quem isso pode fazer diferença. Uma por vez (quem chama pode espalhar o trabalho).
 
     O julgamento de uma amostra só muda se mudar o cadastro dela, se ela já chegava perto de ser de outra pessoa ou se alguma amostra nova
-    se parecer com ela: sem isso, falta a evidência obrigatória.
+    se parecer com ela: sem isso, falta a evidência obrigatória. `again`: as que já chegavam perto; recebe as outras a rever.
     """
-    done, again = set(changed), {name for name, c in known.items() if c.near}
+    done = set(changed)
     for name in changed:
         result, touched = check(crowd, name)
         again.update(touched)
@@ -239,7 +239,7 @@ def inspect(crowd: Crowd, changed: list[str], known: dict[str, Checked]) -> Iter
 def find_suspects(gallery: Gallery) -> list[Suspicion]:
     """Todas as amostras suspeitas da galeria."""
     crowd = Crowd(gallery)
-    return [s for part in inspect(crowd, crowd.names, {}) for c in part.values() for s in c.found]
+    return [s for part in inspect(crowd, crowd.names, set()) for c in part.values() for s in c.found]
 
 
 def entry_evidence(new: list[np.ndarray], own: list[np.ndarray],

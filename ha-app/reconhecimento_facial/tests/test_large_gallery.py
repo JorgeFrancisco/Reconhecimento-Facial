@@ -17,6 +17,7 @@ from facerec.gallery.gallery import CLOSEST
 from facerec.gallery.sample import with_info
 from facerec.gallery.tracked import latest
 from facerec.suspect_watch import SuspectWatch
+from tests import in_background
 from tests import suspects_reference as reference
 
 MODEL = EmbeddingModel('modelo', 32)
@@ -278,6 +279,69 @@ class SameAsTheWholeCheckTest(unittest.TestCase):
                     self.compare(watch)
         self.assertGreater(min(self.seen['suspeitas'], self.seen['pares'], self.seen['suspensas']), 100, self.seen)  # houve o que comparar
 
+    def test_kept_between_runs_even_if_stopped_halfway(self):
+        self.gallery.protect, kept = True, self.gallery.checks_path
+        for seed in range(6):
+            with (self.subTest(seed=seed), mock.patch.object(self.gallery, 'suspend', return_value=[]),
+                  mock.patch.object(suspect_watch, 'SAVE_EVERY', 0.0)):
+                self.rng, self.centers = np.random.default_rng(seed), []
+                self.gallery.identities = [self.newcomer() for _ in range(14)]
+                watch = SuspectWatch(self.gallery)
+                for _ in range(40):
+                    for _ in range(self.rng.integers(0, 3)):
+                        self.change()
+                    if self.rng.random() < 0.6:  # o App parou no meio de uma conferência
+                        watch._recheck()
+                        watch._start()
+                        for _ in range(self.rng.integers(1, 12)):
+                            watch._work.step()
+                        watch._stop()
+                        for _ in range(self.rng.integers(0, 3)):
+                            self.change()
+                    if self.rng.random() < 0.7:
+                        watch = SuspectWatch(self.gallery)
+                    self.compare(watch)
+                    self.assertTrue(kept.exists())
+        self.assertGreater(min(self.seen['suspeitas'], self.seen['pares'], self.seen['suspensas']), 100, self.seen)
+
+    def test_a_new_run_checks_only_what_is_missing(self):
+        self.rng, self.centers = np.random.default_rng(1), []
+        self.gallery.identities = [Identity(f'FACE-{n:08X}', [self.face(np.eye(self.SIZE)[n], 0.3) for _ in range(5)], name=f'Pessoa {n}') for n in range(20)]
+        kept, check = self.gallery.checks_path, suspects.check
+
+        def asked() -> list[str]:
+            names: list[str] = []
+            with mock.patch.object(suspects, 'check', side_effect=lambda crowd, name: names.append(name) or check(crowd, name)):
+                SuspectWatch(self.gallery).check_now()
+            return names
+        self.assertEqual((len(asked()), asked()), (20, []))
+        self.gallery.identities[3].prototypes.append(self.face(np.eye(self.SIZE)[3], 0.3))
+        self.assertEqual(asked(), ['Pessoa 3'])
+        self.gallery.identities.pop(7)
+        self.assertEqual(asked(), [])
+        self.assertNotIn(b'Pessoa 7', kept.read_bytes())  # apagada: o nome não fica no arquivo
+        with mock.patch('facerec.gallery.checks.rules', lambda: 'outras'):
+            self.assertEqual(len(asked()), 19)
+        self.assertEqual(len(asked()), 19)
+        kept.write_bytes(b'estragado' * 1000)
+        self.assertEqual((len(asked()), asked()), (19, []))  # o estragado sai e é refeito
+
+    def test_a_cancelled_check_writes_nothing_more(self):
+        self.rng, self.centers = np.random.default_rng(1), []
+        self.gallery.identities = [self.newcomer() for _ in range(20)]
+        kept = self.gallery.checks_path
+        with mock.patch.object(suspect_watch, 'SAVE_EVERY', 0.0):
+            watch = SuspectWatch(self.gallery)
+            watch._start()
+            old = watch._work
+            for _ in range(3):
+                old.step()
+            watch._stop()
+            before = kept.read_bytes()
+            while old.step():  # a linha de execução antiga ainda estava no meio de uma volta
+                pass
+            self.assertEqual(kept.read_bytes(), before)
+
     def test_only_who_changed_is_checked(self):
         self.rng, self.centers = np.random.default_rng(1), []
         self.gallery.identities = [Identity(f'FACE-{n:08X}', [self.face(np.eye(self.SIZE)[n], 0.3) for _ in range(5)], name=f'Pessoa {n}') for n in range(20)]
@@ -291,12 +355,13 @@ class SameAsTheWholeCheckTest(unittest.TestCase):
             watch.check_now()
             self.assertEqual(asked, ['Pessoa 3'])
 
-    def test_large_gallery_is_checked_outside_the_main_loop(self):
+    def test_it_runs_outside_the_main_loop(self):
         self.rng, self.centers = np.random.default_rng(2), []
         self.gallery.identities = [self.newcomer() for _ in range(20)]
         for fails in (False, True):
-            with self.subTest(fails=fails), mock.patch.object(suspect_watch, 'LARGE', 10), mock.patch.object(
+            with self.subTest(fails=fails), mock.patch.object(suspect_watch.Round, 'advance', in_background), mock.patch.object(
                     suspect_watch, 'inspect', side_effect=RuntimeError('x') if fails else suspects.inspect):
+                self.gallery.checks_path.unlink(missing_ok=True)
                 watch = SuspectWatch(self.gallery)
                 watch.tick()
                 self.assertIsNotNone(watch._work)

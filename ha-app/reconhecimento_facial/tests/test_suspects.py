@@ -56,9 +56,9 @@ class SuspectsTest(unittest.TestCase):
         return identity
 
     def files(self) -> dict[str, bytes]:
-        """O cadastro e os arquivos das amostras no disco (os alertas ficam de fora)."""
+        """O cadastro e os arquivos das amostras no disco (os alertas e o resultado da conferência ficam de fora)."""
         return {'cadastro': json.dumps(on_disk(self.dir / 'gallery.json')).encode(),
-                **{str(p): p.read_bytes() for p in self.dir.rglob('*') if p.is_file() and not p.name.startswith('app.db')}}
+                **{str(p): p.read_bytes() for p in self.dir.rglob('*') if p.is_file() and not p.name.startswith(('app.db', 'suspects.db'))}}
 
 
 class RuleTest(SuspectsTest):

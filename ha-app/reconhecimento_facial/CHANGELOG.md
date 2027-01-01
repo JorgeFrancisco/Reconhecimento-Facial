@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.2
+
+- **Conferência de suspeitas guardada:** o resultado fica em `suspects.db`. Depois de reiniciar, o App só
+  confere quem mudou e, se parou no meio, continua de onde estava. O arquivo pode ser apagado: é refeito, e não entra no backup.
+- A conferência roda sempre em segundo plano, com pausas, em qualquer tamanho de cadastro.
+
 ## 1.12.1
 
 - **Menos memória em cadastros grandes:** a comparação usa as amostras como vieram do banco, sem outra cópia dos números, e os dados de cada uma ocupam

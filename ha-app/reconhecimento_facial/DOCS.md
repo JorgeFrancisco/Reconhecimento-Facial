@@ -25,7 +25,8 @@ amostras, e de onde cada uma veio, no `/data/samples.db`; o histórico, no `/dat
 
 Cada amostra é gravada uma vez e não muda mais. Os bancos são gravados de forma segura: ou a mudança entra inteira, ou nada muda. Cada um
 tem uma cópia ao lado (`app.db.bak` e `samples.db.bak`), usada se o principal estiver estragado. O estragado é renomeado e guardado; o das
-amostras sai depois de 30 dias, ou quando alguém é apagado. Se o `app.db` e a cópia dele se perderem, as pessoas voltam pelas amostras, e só
+amostras sai depois de 30 dias, ou quando alguém é apagado. O `suspects.db` guarda o resultado da
+conferência das suspeitas: pode ser apagado, é refeito. Se o `app.db` e a cópia dele se perderem, as pessoas voltam pelas amostras, e só
 os nomes e as configurações precisam ser informados de novo. Se uma amostra estiver estragada, ela volta da cópia; sem cópia, só ela sai do
 reconhecimento. Com o disco cheio, o App continua funcionando e tenta gravar de
 novo a cada minuto.
