@@ -7,7 +7,7 @@ import time
 from facerec.config import CameraConfig
 from facerec.history import LIGHT, MAX_ROWS, PASSAGE, PRESENCE, History
 from facerec.render import hex_color, name_color
-from facerec.stats import NAMELESS, who_is_in
+from facerec.presence import NAMELESS, who_is_in
 from facerec.vision.light import INFRARED, LOW, NORMAL
 
 KINDS = {PRESENCE: 'Quem está no ambiente', PASSAGE: 'Passagens', LIGHT: 'Luminosidade'}

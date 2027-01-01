@@ -490,13 +490,20 @@ só com texto e números. Cada linha tem a hora (`at`, em segundos desde 1970) e
 |---|---|
 | `minutes` | O resumo de cada minuto de um ambiente: procuras, rostos, tempos, luz e aprendizado |
 | `cpu` e `delays` | Uso do processador por parte do App e por vídeo, e o atraso de cada vídeo, a cada minuto |
-| `passages`, `similarities` e `readings` | Cada passagem, a semelhança com cada pessoa e cada leitura do rosto, ligadas pela hora de início |
+| `people` | O ID e o nome de cada pessoa do cadastro. Não vence com os **Dias guardados** |
+| `passages`, `passage_people` e `readings` | Cada passagem, a semelhança com cada pessoa e cada leitura do rosto, ligadas pelo número da passagem |
 | `ignored` | Rostos ignorados, objetos confundidos com rosto e rostos na região de exclusão |
 | `second_model`, `lights` e `refusals` | Nomes dados pelo segundo modelo, trocas de luminosidade e recusas da confirmação |
 | `messages` | Os outros acontecimentos, por extenso |
 
 Para consultar, a página responde em `api/records?table=passages&room=sala&limit=100`, com o mesmo acesso dela (`start` e `end` limitam o período).
 Se o banco falhar, os registros voltam a sair no log.
+
+Os registros são ligados à pessoa pelo ID: ao renomear alguém, as estatísticas continuam somando tudo na mesma pessoa. Ao apagar um ID, os
+registros antigos ficam só com o nome da época. O cadastro, com as amostras, continua em `gallery.json`, com a versão anterior ao lado.
+
+Quando uma versão nova muda as tabelas, o App converte o banco na partida, tudo ou nada, e guarda o de antes por 7 dias em
+`history.db.antes`.
 
 ### Desligar o reconhecimento
 

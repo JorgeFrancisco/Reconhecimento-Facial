@@ -15,15 +15,17 @@ from adapters.homeassistant.stats_page import Person, StatsPage
 from facerec import room as room_module
 from facerec import stats as st
 from facerec.gallery.sample import SampleInfo, with_info
-from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History
+from facerec.history import LIGHT, PRESENCE, Event, History, Person as Someone
 from facerec.vision import card_time
 from facerec.vision.light import INFRARED, NORMAL
-from tests.helpers import FakeFace
+from facerec.records import PASSAGES
+from tests.helpers import FakeFace, passage
 from tests.test_robustness import AppTest
 
 NOW = time.mktime((2026, 12, 31, 12, 30, 0, 0, 0, -1))
 HOUR = 3600.0
-ENDING = 'Duração: 4 s · Maior rosto: 40 px · ' + NORMAL
+ANA, SILVA = ('Ana', 'FACE-1', 0.7, 1), ('Ana e Silva', 'FACE-2', 0.7, 1)
+PEOPLE = {'FACE-1': 'Ana', 'FACE-2': 'Ana e Silva'}
 
 
 class StatsTest(unittest.TestCase):
@@ -33,15 +35,18 @@ class StatsTest(unittest.TestCase):
         self.history = History(Path(folder.name) / 'history.db')
         self.addCleanup(self.history.close)
         self.statistics = st.Statistics(self.history)
-        self.people = [Person('Ana', '#111111', NOW - 600, 'Sala', [with_info(np.zeros(3), SampleInfo(at=NOW - 60)), np.zeros(3)]),
-                       Person('Ana e Silva', '#222222', None, '', [])]
+        self.people = [Person('Ana', '#111111', NOW - 600, 'Sala', [with_info(np.zeros(3), SampleInfo(at=NOW - 60)), np.zeros(3)], 'FACE-1'),
+                       Person('Ana e Silva', '#222222', None, '', [], 'FACE-2')]
         self.page = StatsPage(self.statistics, {'sala': 'Sala', 'quarto': 'Quarto'}, {'sala'}, lambda: self.people, cores=4)
         clock = mock.patch.object(stats_page.time, 'time', lambda: NOW)
         clock.start()
         self.addCleanup(clock.stop)
 
-    def passage(self, at, title, *lines, room='sala'):
-        self.history.add(Event(at, room, PASSAGE, title, [*lines, ENDING]))
+    def passage(self, at, title, *people, room='sala', **columns):
+        self.assertTrue(self.history.record(PASSAGES, [passage(at, room, title, *people, light=NORMAL, **columns)]))
+
+    def state(self, at, title, *people, kind=PRESENCE):
+        self.history.add(Event(at, 'sala', kind, title, people=[Someone(name, ident) for name, ident, *_ in people]))
 
     def show(self, part, period='today', room=''):
         shown = json.loads(json.dumps(self.page.show(part, period, room)))
@@ -59,13 +64,13 @@ class StatsTest(unittest.TestCase):
 
     def test_time_with_someone_goes_by_hour_and_starts_before_the_day(self):
         midnight = st.day_start(NOW)
-        self.history.add(Event(midnight - HOUR, 'sala', PRESENCE, 'Ana'))  # já estava desde ontem
-        self.history.add(Event(midnight + 1800, 'sala', PRESENCE, 'Ninguém'))
-        self.history.add(Event(NOW - HOUR, 'sala', PRESENCE, 'Ana e Silva e Desconhecido'))
+        self.state(midnight - HOUR, 'Ana', ANA)  # já estava desde ontem
+        self.state(midnight + 1800, 'Ninguém')
+        self.state(NOW - HOUR, 'Ana e Silva e Desconhecido', SILVA)
         self.history.add(Event(NOW - 1800, 'sala', PRESENCE, 'Alguém não identificado'))
         self.history.add(Event(NOW - 900, 'sala', PRESENCE, 'Câmera desconectada'))
         self.history.add(Event(NOW - 600, 'sala', LIGHT, INFRARED))
-        today, = self.statistics.days(1, ['Ana', 'Ana e Silva'], [NORMAL, INFRARED], NOW)
+        today, = self.statistics.days(1, PEOPLE, [NORMAL, INFRARED], NOW)
         self.assertEqual(dict(today.occupied), {(0, 'sala'): 1800, (11, 'sala'): 1800, (12, 'sala'): 900})
         self.assertEqual(dict(today.stays), {('sala', 'Ana'): 1800, ('sala', 'Ana e Silva'): 1800})
         self.assertEqual((today.lost['sala'], today.lights['sala', INFRARED]), (900, 600))
@@ -73,19 +78,28 @@ class StatsTest(unittest.TestCase):
     def test_a_finished_day_is_read_once_and_today_always(self):
         with mock.patch.object(self.statistics, '_read', wraps=self.statistics._read) as read:
             for _ in range(2):
-                self.assertEqual(len(self.statistics.days(3, ['Ana'], [], NOW)), 3)
+                self.assertEqual(len(self.statistics.days(3, {'FACE-1': 'Ana'}, [], NOW)), 3)
             self.assertEqual(read.call_count, 4)  # dois dias prontos e hoje, e depois só hoje
-            self.statistics.days(3, ['Bia'], [], NOW)  # os nomes do cadastro mudaram: lê de novo
+            self.statistics.days(3, {'FACE-1': 'Bia'}, [], NOW)  # os nomes do cadastro mudaram: lê de novo
             self.assertEqual(read.call_count, 7)
 
     def test_a_nameless_passage_has_a_reason_and_goes_to_the_closest_person(self):
-        self.passage(NOW - 60, 'Desconhecido', 'Rosto pequeno, borrado ou de lado em 3 de 3 quadros', 'Semelhança: Ana e Silva 0,30, Ana 0,10')
-        self.passage(NOW - 50, 'Visitante FACE-00000001', 'Algo que não existe mais')
-        self.passage(NOW - 40, 'Desconhecido', 'Parecido com Ana, sem semelhança suficiente para dar o nome', 'Semelhança: Zeca 0,30')
-        today, = self.statistics.days(1, ['Ana', 'Ana e Silva'], [NORMAL], NOW)
+        self.passage(NOW - 60, 'Desconhecido', ('Ana', 'FACE-1', 0.1, 0), ('Ana e Silva', 'FACE-2', 0.3, 0), cause='rosto_ruim')
+        self.passage(NOW - 50, 'Visitante FACE-3', ('Visitante FACE-3', 'FACE-3', None, 1), cause='não existe mais')
+        self.passage(NOW - 40, 'Desconhecido', ('Zeca', None, 0.3, 0), cause='parecido')
+        today, = self.statistics.days(1, PEOPLE, [NORMAL], NOW)
         self.assertEqual({r for _room, r in today.reasons}, {'Rosto pequeno, borrado ou de lado', st.OTHER_REASON, 'Semelhança baixa'})
         self.assertEqual(dict(today.guesses), {('sala', 'Ana e Silva'): 1})
         self.assertEqual(dict(today.passages), {(12, 'sala', '', NORMAL): 3})
+
+    def test_who_was_renamed_is_one_person_and_a_visitor_gets_the_name(self):
+        self.passage(NOW - 60, 'Ana', ANA)
+        self.passage(NOW - 50, 'Visitante FACE-3', ('Visitante FACE-3', 'FACE-3', 0.9, 1))
+        self.passage(NOW - 40, 'Caio', ('Caio', None, 0.9, 1))  # saiu do cadastro
+        self.state(NOW - HOUR, 'Ana', ANA)
+        today, = self.statistics.days(1, {'FACE-1': 'Bia', 'FACE-3': 'Davi'}, [NORMAL], NOW)
+        self.assertEqual({who for _h, _r, who, _l in today.passages}, {'Bia', 'Davi', 'Caio'})
+        self.assertEqual(dict(today.stays), {('sala', 'Bia'): HOUR})
 
     def test_every_part_opens_without_any_data(self):
         for part in stats_page.PARTS:
@@ -96,8 +110,8 @@ class StatsTest(unittest.TestCase):
         self.assertIn('desde agora', shown['note'])
 
     def test_summary(self):
-        self.passage(NOW - 60, 'Ana')
-        self.passage(NOW - 2 * HOUR, 'Ana', room='quarto')
+        self.passage(NOW - 60, 'Ana', ANA)
+        self.passage(NOW - 2 * HOUR, 'Ana', ANA, room='quarto')
         self.passage(NOW - 60, 'Desconhecido')
         self.history.count({('sala', st.FOUND): 1300, ('sala', st.READ): 10, ('sala', st.REJECTED + 'De lado'): 4}, NOW)
         blocks, _ = self.show('summary')
@@ -114,10 +128,10 @@ class StatsTest(unittest.TestCase):
         self.assertEqual((len(week['Passagens por dia']['names']), week['Passagens por dia']['names'][-1]), (7, 'Qui, 31/12'))
 
     def test_rooms(self):
-        self.history.add(Event(NOW - 2 * HOUR, 'sala', PRESENCE, 'Ana'))
+        self.state(NOW - 2 * HOUR, 'Ana', ANA)
         self.history.add(Event(NOW - HOUR, 'sala', PRESENCE, 'Ninguém'))
         self.history.add(Event(NOW - HOUR, 'sala', LIGHT, NORMAL))
-        self.passage(NOW - 30, 'Ana')
+        self.passage(NOW - 30, 'Ana', ANA)
         blocks, _ = self.show('rooms')
         facts = {row[0]: row[1:] for row in blocks['Comparação dos ambientes']['rows']}
         self.assertEqual(facts['Tempo com alguém'], ['1 h (8%)', '-'])
@@ -130,8 +144,8 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(month['Sala: tempo com alguém']['scale'], ['1 h', '30 min', '0'])
 
     def test_recognition(self):
-        self.passage(NOW - 60, 'Ana')
-        self.passage(NOW - 60, 'Desconhecido', 'Incerto entre Ana ou Bia', 'Semelhança: Ana 0,30')
+        self.passage(NOW - 60, 'Ana', ANA)
+        self.passage(NOW - 60, 'Desconhecido', ('Ana', 'FACE-1', 0.3, 0), cause='incerto')
         self.history.count({('sala', st.REJECTED + 'De lado'): 3, ('quarto', st.REJECTED + 'Pequeno'): 1}, NOW)
         blocks, _ = self.show('recognition')
         self.assertEqual(blocks['Passagens reconhecidas de cada pessoa']['items'], [{'name': 'Ana', 'text': '50% de 2', 'width': 50}])

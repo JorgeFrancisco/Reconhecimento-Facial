@@ -111,3 +111,15 @@ class FakeQuality:
     def learn_check(self, _frame, _face, _min_quality=0.35):
         self.learn_checks += 1
         return (True, '') if self.learn_ok else (False, 'qualidade 0.30')
+
+
+def taken(engine) -> list[dict]:
+    """Os resumos das passagens terminadas desde a última vez."""
+    passages, engine.passages = engine.passages, []
+    return passages
+
+
+def passage(at: float, room: str, result: str, *people: tuple, seconds: float = 4, **columns) -> dict:
+    """Uma passagem para o banco; cada pessoa é (nome, ID, semelhança, reconhecida)."""
+    return {'at': at, 'room': room, 'ended': at + seconds, 'result': result, 'side': 40, **columns,
+            'people': [dict(zip(('name', 'person_id', 'similarity', 'recognized'), person)) for person in people]}

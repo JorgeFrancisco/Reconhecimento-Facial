@@ -66,11 +66,11 @@ class _Visit:
 class Confirmer:
     """As sequências em andamento de uma câmera."""
 
-    def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, room: str) -> None:
+    def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, room: str, slug: str = '') -> None:
         self.settings, self.gallery, self.quality, self.room = settings, gallery, quality, room
         self.enabled = True  # desliga só esta câmera (`confirm_people` desliga todas)
         self.refused: Counter = Counter()  # por que os quadros não serviram (log de minuto)
-        self._refusals = RefusalLog(quality, room)
+        self._refusals = RefusalLog(quality, room, slug)
         self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
         self._confirmed: dict[str, _Visit] = {}  # ID já confirmado nesta visita
         self.last: Confirmation | None = None  # a mais recente, mesmo depois de a pessoa sair

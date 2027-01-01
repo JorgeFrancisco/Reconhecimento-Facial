@@ -195,7 +195,7 @@ class PeoplePage:
 
     def for_stats(self) -> list[Person]:
         """Quem tem nome, para a aba Estatísticas. Cópia das listas: a página lê fora do laço principal."""
-        return [Person(self.gallery.display_name(i), hex_color(self.gallery.color(i)), i.last_seen, i.last_room or '', list(i.prototypes))
+        return [Person(self.gallery.display_name(i), hex_color(self.gallery.color(i)), i.last_seen, i.last_room or '', list(i.prototypes), i.id)
                 for i in list(self.gallery.identities) if self.gallery.has_name(i)]
 
     def _card(self, identity: Identity) -> dict:

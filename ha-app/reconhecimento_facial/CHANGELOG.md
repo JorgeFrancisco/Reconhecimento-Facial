@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+- **Estatísticas pelo ID da pessoa:** ao renomear alguém, tudo continua somado na mesma pessoa. Antes, o nome antigo e o novo apareciam separados.
+- **Banco reorganizado:** cada passagem tem um número, e as semelhanças e leituras dela ficam ligadas a ele. A tabela de pessoas segue o cadastro
+  e não vence com os **Dias guardados**. O banco recusa valores sem sentido, como uma quantidade negativa.
+- **Conversão automática:** na primeira partida, o App converte o histórico existente e guarda o banco de antes por 7 dias. Se algo der errado,
+  nada muda.
+- **Log das versões anteriores:** na cópia para o banco, duas passagens que começaram no mesmo segundo não se misturam mais.
+- **Consumo:** com mais de um ambiente, o processador podia ser medido duas vezes no mesmo minuto. Agora a medida é uma só.
+
 ## 1.6.0
 
 - **Registros no banco, e não mais no log:** o resumo de cada minuto, as passagens com todas as leituras, os rostos ignorados, a luminosidade e os

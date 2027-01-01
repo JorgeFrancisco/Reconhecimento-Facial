@@ -30,7 +30,7 @@ from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
 from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
-from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
+from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
 from facerec.log import error_text, keep_records, log  # noqa: E402
@@ -217,7 +217,7 @@ class HomeAssistantApp:
             motor.start()
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
-        self.history = self.panel.history = History(storage.HISTORY, s.history_days)
+        self.history = self.panel.history = History(storage.HISTORY, s.history_days, self.names_by_id())
         keep_records(self.history.record)
         self.panel.stats = open_stats(self.history, s, self.panel.gallery)
         self.panel.config = ConfigPage(self)
@@ -234,6 +234,9 @@ class HomeAssistantApp:
         self.mesher: Any = None
         self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
+
+    def names_by_id(self) -> dict[str, str]:
+        return {i.id: self.gallery.display_name(i) for i in self.gallery.identities}
 
     def bring_old_log(self) -> None:
         """Passa para o banco, uma vez, o que as versões antigas escreveram no log e o HA ainda guarda."""
@@ -282,7 +285,6 @@ class HomeAssistantApp:
             self.together.run([functools.partial(self.guarded, f'análise {room.camera.of_room}', self.process_room, room)
                                for room in self.rooms])
             for room in self.rooms:
-                self.guarded(f'passagens {room.camera.of_room}', self.publish_passages, room)
                 self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
                 self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
                 self.guarded(f'região de exclusão {room.camera.of_room}', self.publish_region, room)
@@ -297,6 +299,7 @@ class HomeAssistantApp:
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
             self.guarded('cópia da galeria', self.backup.tick)
+            self.guarded('pessoas no banco', lambda: self.history.sync_people(self.names_by_id()))
             self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
@@ -321,10 +324,6 @@ class HomeAssistantApp:
             moving = self.motion.moving(room.camera.motion_entity) if room.entities.motion_on else None
             room.engine.set_camera_motion(moving)
         room.sync_detail()
-
-    def publish_passages(self, room: RoomRuntime) -> None:
-        for passage in room.engine.take_passages():
-            self.history.add(Event(time.time() - passage['duracao_s'], room.camera.slug, PASSAGE, passage['resultado'], passage_lines(passage)))
 
     @staticmethod
     def publish_angle(room: RoomRuntime) -> None:
@@ -400,8 +399,11 @@ class HomeAssistantApp:
         if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
             storage.save_light_days(light_days)
 
-    def keep_minute(self, numbers: dict[tuple[str, str], float], seconds: float) -> None:
-        """Guarda os números do último minuto, para a aba Estatísticas."""
+    def keep_minute(self, numbers: dict[tuple[str, str], float], seconds: float | None) -> None:
+        """Guarda os números do último minuto, para a aba Estatísticas. `seconds`: None se o processador não foi medido agora."""
+        if seconds is None:
+            self.history.count(numbers, time.time())
+            return
         pids: list[int | str] = ['self', *(video.pid for room in self.rooms for _name, video in room.videos() if video.pid is not None)]
         used = {stats.CARD + part: spent for part, spent in self.card.take(pids).items()}
         if seconds:
@@ -506,6 +508,11 @@ class HomeAssistantApp:
     def publish_enrollment(self) -> None:
         self.pub.new_person(self.hub.enrollment.active)
 
+    def in_the_room(self, presence: PresenceState) -> list[Person]:
+        """Quem está no ambiente e tem cadastro, com o ID."""
+        found = ((name, self.gallery.by_name(name)) for name in presence.known + presence.unknown)
+        return [Person(name, identity.id) for name, identity in found if identity is not None]
+
     def publish_presence(self, room: RoomRuntime) -> PresenceState | None:
         """Quem está no ambiente. Com a análise falhando, "Ninguém" seria mentira: numa falha que pode ser
         isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro.
@@ -530,7 +537,8 @@ class HomeAssistantApp:
         if engine.light and connected and not error:
             self.history.changed(LIGHT, room.camera.slug, engine.light, time.time())
         if not room.just_opening():
-            self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time())
+            self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time(),
+                                 [] if off else self.in_the_room(presence))
         entities.state(
             'Desligado' if off else presence.text,
             {

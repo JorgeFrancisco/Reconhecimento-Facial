@@ -12,9 +12,11 @@ from adapters.homeassistant import history_page, storage
 from adapters.homeassistant.people import Refused
 from facerec import history
 from facerec.config import CameraConfig
-from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines
+from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, Person, passage_lines
+from facerec.log import keep_records
+from facerec.records import PASSAGES
 from facerec.render import hex_color, name_color
-from tests.helpers import FakeFace
+from tests.helpers import FakeFace, passage
 from tests.test_robustness import AppTest
 
 NOW = time.mktime((2026, 12, 31, 12, 0, 0, 0, 0, -1))
@@ -44,17 +46,18 @@ class HistoryTest(unittest.TestCase):
         again.changed(PRESENCE, 'sala', 'Ana', NOW + 1)
         self.assertEqual([(e.room, e.title) for e in again.find()], [('quarto', 'Ana'), ('sala', 'Ana'), ('sala', 'Ninguém')])
 
-    def test_the_old_light_texts_are_updated(self):
-        self.history.add(Event(NOW, 'sala', LIGHT, 'Baixa ' + 'luminosidade'))
-        self.history.close()
-        self.assertEqual(self.open().find()[0].title, 'Luminosidade baixa')
-
     def test_filters_and_limit(self):
         for n in range(5):
-            self.history.add(Event(NOW + n, 'sala' if n % 2 else 'quarto', PASSAGE if n < 3 else LIGHT, str(n), ['x']))
+            room = 'sala' if n % 2 else 'quarto'
+            if n < 3:
+                self.history.record(PASSAGES, [passage(NOW + n, room, str(n), ('Ana', None, 0.4, 0), reason='x')])
+            else:
+                self.history.add(Event(NOW + n, room, LIGHT, str(n)))
         self.assertEqual([e.title for e in self.history.find(room='sala')], ['3', '1'])
         self.assertEqual([e.title for e in self.history.find(kind=PASSAGE, limit=2)], ['2', '1'])
-        self.assertEqual(self.history.find()[0].lines, ['x'])
+        self.assertEqual([e.title for e in self.history.find(limit=3)], ['4', '3', '2'])
+        self.assertEqual(self.history.find(kind=PASSAGE)[0].lines, ['X', 'Semelhança: Ana 0,40', 'Duração: 4 s · Maior rosto: 40 px'])
+        self.assertEqual([e.title for e in self.history.between(NOW + 1, NOW + 4)], ['1', '2', '3'])
 
     def test_what_expired_is_deleted(self):
         for days in (40, 10, 0):
@@ -109,21 +112,26 @@ class HistoryInTheAppTest(AppTest):
     def test_presence_light_and_passages_are_kept_without_images(self):
         self.detector.faces = [FakeFace(100, 100)]
         self.turns(4)
-        kept = History(storage.HISTORY)
+        kept = History(storage.HISTORY)  # o do App foi fechado ao encerrar
         self.addCleanup(kept.close)
+        self.addCleanup(keep_records, None)
+        keep_records(kept.record)
+        engine = self.app.rooms[0].engine
+        for track in engine.tracker.tracks:  # saiu de vista
+            engine._finish_passage(track)
         kinds = {(e.kind, e.title) for e in kept.find(room='sala')}
         self.assertIn((LIGHT, 'Luminosidade normal'), kinds)
         self.assertIn((PRESENCE, 'Ana'), {(k, t.split(' (')[0]) for k, t in kinds})
-        room = self.app.rooms[0]
-        passage = {'resultado': 'Desconhecido', 'motivo': 'rosto ruim em 3 de 4 quadros', 'duracao_s': 4.2, 'maior_rosto_px': 40,
-                   'semelhanca': {'Ana': 0.41}, 'cadastro_guiado': 'Ana', 'angulo_rosto': {'lateral': 40}, 'luz_rosto': {'luz': 'Infravermelho ligado'}}
-        self.assertEqual(passage_lines(passage), ['Rosto ruim em 3 de 4 quadros', 'Juntar amostras de Ana', 'Semelhança: Ana 0,41',
-                                                  'Duração: 4 s · Maior rosto: 40 px · Virado · Infravermelho ligado'])
+        seen = next(e for e in kept.find(room='sala', kind=PASSAGE))
+        ident = self.app.gallery.by_name('Ana').id
+        self.assertEqual([(p.name, p.id, p.recognized) for p in seen.people][0], ('Ana', ident, True))
+        self.assertEqual({p.id for e in kept.find(room='sala', kind=PRESENCE) for p in e.people}, {ident})
+        row = {'reason': 'rosto ruim em 3 de 4 quadros', 'at': 0, 'ended': 4.2, 'side': 40, 'guided': 'Ana', 'facing': 'virado', 'light': 'Infravermelho ligado'}
+        self.assertEqual(passage_lines(row, [Person('Ana', None, 0.41)]), ['Rosto ruim em 3 de 4 quadros', 'Juntar amostras de Ana', 'Semelhança: Ana 0,41',
+                                                                          'Duração: 4 s · Maior rosto: 40 px · Virado · Infravermelho ligado'])
         self.app.history = self.app.panel.history = kept
-        with mock.patch.object(room.engine, 'take_passages', return_value=[passage]):
-            self.app.publish_passages(room)
         shown = json.loads(json.dumps(self.app.panel.past('sala', PASSAGE, '')))
-        self.assertEqual(shown['days'][0]['rows'][0]['title'], 'Desconhecido')
+        self.assertEqual(shown['days'][0]['rows'][0]['title'], 'Ana')
         self.app.panel.history = None
         with self.assertRaises(Refused):
             self.app.panel.past('', '', '')

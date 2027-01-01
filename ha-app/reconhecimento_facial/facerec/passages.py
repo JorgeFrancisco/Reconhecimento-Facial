@@ -29,6 +29,19 @@ NOT_LIVE = 'não passou na prova de vida (foto, tela ou rosto sem detalhe)'
 TOO_CLOSE = 'rosto perto demais da câmera'
 
 
+# por que a passagem ficou sem nome, sem o texto: o que as estatísticas contam
+CAUSES = {BAD_FACE: 'rosto_ruim', NOT_LIVE: 'prova_de_vida', TOO_CLOSE: 'perto', LOOKALIKE: 'parecido', UNCERTAIN: 'incerto', GOOD_UNKNOWN: 'pouco_tempo'}
+OTHER_CAUSE = 'outro'
+
+
+def cause_of(reason: str | None) -> str | None:
+    """A causa pelo texto do motivo, nos registros até a 1.6.0, que só tinham o texto."""
+    if not reason:
+        return None
+    starts = {BAD_FACE: BAD_FACE, NOT_LIVE[:22]: NOT_LIVE, TOO_CLOSE: TOO_CLOSE, LOOKALIKE: LOOKALIKE, UNCERTAIN: UNCERTAIN, 'rosto bom': GOOD_UNKNOWN}
+    return next((CAUSES[outcome] for start, outcome in starts.items() if reason.lower().startswith(start)), OTHER_CAUSE)
+
+
 def short_name(name: str) -> str:
     """"Desconhecido (FACE-XXXX)" -> "Visitante FACE-XXXX"; nomes comuns ficam como estão."""
     if name.startswith('Desconhecido (') and name.endswith(')'):
@@ -182,13 +195,13 @@ def summarize(log: PassageLog, room: str, start: float, end: float, min_samples:
     """Resumo da passagem: `texto` (uma linha, para o estado do sensor) e os detalhes."""
     if log.recognized:
         result = ' e '.join(short_name(n) for n, _ in log.recognized.most_common())
-        reason = None
+        reason = cause = None
     elif log.new_person:
         result = 'Pessoa nova'
-        reason = log.new_person
+        reason, cause = log.new_person, OTHER_CAUSE
     else:
         result = 'Desconhecido'
-        reason = _why_unknown(log, min_samples)
+        reason, cause = _why_unknown(log, min_samples), OTHER_CAUSE if log.id_deleted else CAUSES.get(log.outcomes.most_common(1)[0][0], OTHER_CAUSE)
     best = sorted(log.best.items(), key=lambda kv: kv[1], reverse=True)[:3]
     similarity = ', '.join(f'{short_name(n)} {s:.2f}' for n, s in best)
     when = time.strftime('%H:%M:%S', time.localtime(start))
@@ -207,6 +220,7 @@ def summarize(log: PassageLog, room: str, start: float, end: float, min_samples:
         'duracao_s': round(end - start, 1),
         'resultado': result,
         'motivo': reason,
+        'causa': cause,
         'semelhanca': {short_name(n): round(s, 3) for n, s in best},
         'quadros': log.frames,
         'quadros_bons': log.good_frames,
@@ -267,15 +281,16 @@ def counted(numbers: dict | None) -> str | None:
 def passage_row(passage: dict, ended: float) -> dict:
     """O resumo da passagem em colunas (ver records.py)."""
     light, angle, place = passage['luz_rosto'] or {}, passage['angulo_rosto'] or {}, passage['posicao'] or {}
-    frontal, light_frames = light['de_frente'].split('/') if light else (None, None)
+    frontal, light_frames = (int(n) for n in light['de_frente'].split('/')) if light else (None, None)
     return {
-        'ended': ended, 'result': passage['resultado'], 'reason': passage['motivo'], 'guided': passage['cadastro_guiado'],
+        'ended': ended, 'result': passage['resultado'], 'reason': passage['motivo'], 'cause': passage['causa'], 'guided': passage['cadastro_guiado'],
         'frames': passage['quadros'], 'good_frames': passage['quadros_bons'], 'side': passage['maior_rosto_px'],
         'photo_score': passage['melhor_nota_foto'], 'outcomes': counted(passage['classificacao_dos_quadros']),
         'learning': str(passage['aprendizado']) if passage['aprendizado'] else None,
         'brightness': light.get('brilho'), 'sides': light.get('lados'), 'frontal': frontal, 'light_frames': light_frames,
         'contrast': light.get('contraste'), 'quality': light.get('qualidade'), 'light': light.get('luz'), 'by_face': light.get('pelo_rosto'),
         'yaw': angle.get('lateral'), 'yaw_min': angle.get('lateral_min'), 'yaw_max': angle.get('lateral_max'),
+        'facing': angle_label(angle['lateral']) if angle else None,
         'pitch': angle.get('vertical'), 'pitch_min': angle.get('vertical_min'), 'pitch_max': angle.get('vertical_max'),
         'front': angle.get('ate_25'), 'turned': angle.get('de_25_a_50'), 'profile': angle.get('mais_de_50'),
         'x': place.get('x'), 'y': place.get('y'), 'x_end': place.get('x_final'), 'y_end': place.get('y_final'), 'moved': place.get('andou_rostos'),

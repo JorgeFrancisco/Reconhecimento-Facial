@@ -29,13 +29,13 @@ from .guided import UNCLEAR, Guided, side_flaw
 from .log import error_text, log, note, record
 from .models import face_crop, face_embedding
 from .passages import (
-    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, TOO_CLOSE, UNCERTAIN, Reading, angle_label, angle_text,
+    BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, TOO_CLOSE, UNCERTAIN, PassageLog, Reading, angle_label, angle_text,
     counted, light_text, passage_row, place_text, reading_rows, readings_text, short_name, signed, summarize,
 )
 from .pace import ACTIVE_AFTER_TRIGGER, DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
-from .records import IGNORED, PASSAGES, READINGS, SECOND, SIMILARITIES
+from .records import IGNORED, PASSAGES, SECOND
 from .room_light import RoomLight
 from .second_opinion import SecondOpinion
 from .still_photo import PHOTO_AFTER, PHOTO_AGAIN, PhotoPlaces
@@ -59,7 +59,7 @@ MIN_DETECTION_CONFIDENCE = 0.7
 MIN_FACE_SIDE = 24  # px
 MIN_ENROLL_CONFIDENCE = 0.8
 SURE_FRAMES = 8  # leituras da mesma trilha para um rosto valer mesmo tendo aparecido com a imagem parada
-MAX_PASSAGES = 50  # passagens esperando a saída (MQTT) ler
+MAX_PASSAGES = 50  # resumos de passagem guardados na memória
 ANGLE_EVERY = 0.5  # s entre medidas do ângulo do mesmo rosto (só registro, para o log e o histórico)
 ANGLE_RETRY = 600.0  # s até medir o ângulo de novo depois de um erro (ex.: sem internet para baixar o modelo)
 ANGLE_IN_VIEW = 5.0  # s sem ver o rosto ou sem medir até o ângulo dele deixar de valer como o de agora
@@ -145,7 +145,7 @@ class Engine:
         self._light_at = float('-inf')  # última medida da luz
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
         self.detector, self.recognizer, self.quality = detector, recognizer, quality
-        self.confirmer = Confirmer(settings, gallery, quality, camera.room)  # pessoa confirmada (desligado por padrão)
+        self.confirmer = Confirmer(settings, gallery, quality, camera.room, camera.slug)  # pessoa confirmada (desligado por padrão)
         self.tracker = Tracker()
         self.presence = Presence(settings.presence_timeout)
         self.motion = MotionGate(settings.motion_sensitivity)
@@ -159,7 +159,7 @@ class Engine:
         self.measure_angle = False  # interruptor "Medir ângulo do rosto": roda um modelo a mais, só para o registro
         self._angle_retry_at = 0.0  # até lá o ângulo não é medido (deu erro)
         self._learn_note = ''  # em que luz a última amostra aprendida foi guardada e por quê (passagem)
-        self.passages: list[dict] = []  # passagens terminadas, para o histórico (a saída lê e limpa)
+        self.passages: list[dict] = []  # o resumo das últimas passagens terminadas
         self.photo_places = PhotoPlaces()
         self.exclusion = Exclusion()  # região marcada na página do App, onde rosto pequeno não conta
         self.hidden = IgnoredFaces()  # os que ela ignorou, para o log
@@ -370,7 +370,7 @@ class Engine:
             track.passage.outcomes[RECOGNIZED] += 1
             self.stats['second_named'] += 1
             record(SECOND, self.camera.slug, f'[{self.camera.room}] Segundo modelo: {name} (semelhança {sim:.2f})',
-                   [{'name': name, 'similarity': round(sim, 2)}])
+                   [{'name': name, 'person_id': identity.id, 'similarity': round(float(sim), 2)}])
 
     def _keep_crop(self, emb, frame, face, reliable: bool) -> None:
         """Guarda o rosto junto: se virar amostra da galeria, o segundo modelo faz o par dela."""
@@ -658,10 +658,6 @@ class Engine:
         self.confirmer.reset()
         self.seen = None
 
-    def take_passages(self) -> list[dict]:
-        passages, self.passages = self.passages, []
-        return passages
-
     def _finish_passage(self, track: Track) -> None:
         """A trilha saiu de vista: resume o que aconteceu com ela (histórico e log)."""
         p = track.passage
@@ -683,12 +679,20 @@ class Engine:
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
         room, slug = self.camera.room, self.camera.slug
-        record(PASSAGES, slug, f'[{room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}{place_text(passage)}',
-               [{**passage_row(passage, track.seen), 'started': p.started or None}], at=track.created)
-        record(SIMILARITIES, slug, '', [{'name': name, 'value': value} for name, value in passage['semelhanca'].items()], at=track.created)
-        if p.readings:
-            record(READINGS, slug, f'[{room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}',
-                   reading_rows(p, track.created), at=track.created)
+        record(PASSAGES, slug, f'[{room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}{place_text(passage)}'
+               + (f'\n[{room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}' if p.readings else ''),
+               [{**passage_row(passage, max(track.created, track.seen)), 'started': p.started or None, 'people': self._people_of(p, passage),
+                 'readings': reading_rows(p, track.created)}], at=track.created)
+
+    def _people_of(self, p: PassageLog, passage: dict) -> list[dict]:
+        """As pessoas da passagem, com o ID: as reconhecidas e as mais parecidas."""
+        names = {short_name(name): name for name in (*p.best, *p.recognized)}
+        people = []
+        for short in dict.fromkeys((*passage['semelhanca'], *map(short_name, p.recognized))):
+            identity, similarity = self._identity_by_name(names[short]), p.best.get(names[short])
+            people.append({'name': short, 'person_id': identity.id if identity else None, 'recognized': int(names[short] in p.recognized),
+                           'similarity': None if similarity is None else round(float(similarity), 3)})
+        return people
 
     def _process_face(self, frame, face, now: float, exposure_stable: bool,
                       faces_in_frame: int, synced: bool) -> tuple[FaceView, Track]:

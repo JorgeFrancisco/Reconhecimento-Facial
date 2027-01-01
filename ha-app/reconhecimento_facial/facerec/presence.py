@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 NEW_PERSON = 'Desconhecido (pessoa nova)'
 UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no ambiente
+
+
+NAMELESS = ('Desconhecido', 'Visitante', 'Pessoa nova', UNIDENTIFIED)  # começo do texto de quem não tem nome
+EMPTY = ('', 'Ninguém')
+LOST = 'Câmera desconectada'
+NOT_SEEING = (LOST, 'Reconhecimento desligado', 'Erro na análise')  # o App não sabia se havia alguém
+NO_PERSON = (*EMPTY, *NOT_SEEING)
+
+
+def who_is_in(title: str, names: Collection[str]) -> list[str]:
+    """Cada um de um texto como "Ana, Bia e Desconhecido"; um nome do cadastro pode ter " e " no meio."""
+    known = ''.join(re.escape(name) + '|' for name in sorted(names, key=len, reverse=True))
+    return re.findall(rf'({known}.+?)(?:, | e |$)', title)
 
 
 def is_unknown(name: str) -> bool:

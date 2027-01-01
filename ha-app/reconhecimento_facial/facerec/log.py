@@ -32,8 +32,8 @@ def record(table: str, room: str, text: str, rows: list[dict], at: float | None 
         moment = time.time() if at is None else at
         if _Store.keep(table, [{'at': moment, 'room': room, **row} for row in rows]):
             return
-    if text:
-        log(text)
+    for line in text.splitlines():
+        log(line)
 
 
 def note(text: str, room: str = '') -> None:

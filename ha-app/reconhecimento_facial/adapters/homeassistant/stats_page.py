@@ -30,6 +30,7 @@ class Person:
     last_seen: float | None
     last_room: str
     samples: Sequence
+    id: str = ''
 
 
 # ------------------------------------------------------------ textos ---
@@ -107,7 +108,7 @@ class _View:
         self.page, self.rooms, self.now = page, rooms, time.time()
         self.people = page.people()
         self.history = page.statistics.history
-        self.days = page.statistics.days(PERIODS[period][1], [p.name for p in self.people], LIGHTS, self.now)
+        self.days = page.statistics.days(PERIODS[period][1], {p.id: p.name for p in self.people}, LIGHTS, self.now)
         self.today = len(self.days) == 1
 
     # -------------------------------------------------------- somas ---

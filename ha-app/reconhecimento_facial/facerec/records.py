@@ -1,60 +1,129 @@
-"""As tabelas dos registros do App: o que antes saía só no log, em colunas, para consultar depois. Só texto e números.
+"""As tabelas do banco do App: pessoas, histórico, registros e contadores. Só texto e números.
 
-Cada registro tem a hora (`at`) e o ambiente (`room`: o nome, ou '' para o App inteiro). Uma coluna nova aqui é criada
-sozinha no banco que já existe (ver `create`).
+Quase todo registro tem a hora (`at`, em segundos desde 1970) e o ambiente (`room`: o nome, ou '' para o App inteiro).
+`passage_people` e `readings` pertencem a uma passagem, e `event_people`, a um registro do histórico: saem junto com ele.
+`people` não vence com o histórico. Ela é o espelho do cadastro, que continua em gallery.json, e liga cada registro ao ID da
+pessoa: o nome pode mudar, e o ID não.
+
+Ao mudar uma tabela: some 1 a VERSION e escreva a conversão em old_history.py.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 
-TEXT, NUMBER = 'TEXT', 'REAL'
+VERSION = 2  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0)
 
 MINUTES, CPU, DELAYS = 'minutes', 'cpu', 'delays'
-PASSAGES, SIMILARITIES, READINGS = 'passages', 'similarities', 'readings'
+PASSAGES, PASSAGE_PEOPLE, READINGS = 'passages', 'passage_people', 'readings'
 IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES = 'ignored', 'second_model', 'lights', 'refusals', 'messages'
+EVENTS, EVENT_PEOPLE, COUNTS, PEOPLE, META = 'events', 'event_people', 'counts', 'people', 'meta'
+
+WHEN = 'at REAL NOT NULL, room TEXT NOT NULL'
+PERSON = f'person_id TEXT REFERENCES {PEOPLE}(id) ON DELETE SET NULL'
 
 
-def _columns(numbers: str = '', texts: str = '') -> dict[str, str]:
-    return {name: TEXT for name in texts.split()} | {name: NUMBER for name in numbers.split()}
+def _amounts(names: str) -> str:
+    """Colunas de quantidade: inteiras e nunca negativas."""
+    return ', '.join(f'{name} INTEGER CHECK ({name} >= 0)' for name in names.split())
 
 
-TABLES: dict[str, dict[str, str]] = {
+def _numbers(names: str, kind: str = 'REAL') -> str:
+    return ', '.join(f'{name} {kind}' for name in names.split())
+
+
+SCHEMA = {
+    PEOPLE: 'id TEXT PRIMARY KEY, name TEXT NOT NULL',
+    EVENTS: f"id INTEGER PRIMARY KEY, {WHEN}, kind TEXT NOT NULL CHECK (kind IN ('presence', 'light')), title TEXT NOT NULL",
+    EVENT_PEOPLE: f'event_id INTEGER NOT NULL REFERENCES {EVENTS}(id) ON DELETE CASCADE, name TEXT NOT NULL, {PERSON}, PRIMARY KEY (event_id, name)',
+    COUNTS: 'at INTEGER NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (at, room, name)',
     # o resumo de cada minuto de um ambiente; os *_ms são o tempo médio de cada vez
-    MINUTES: _columns('frames detections detection_ms faces face_ms followed waited ignored uncertain learned learn_refused motion color brightness '
-                      'bright_part face_brightness day_reference low_light camera_motion saved unsynced crop_missed no_main excluded second_named',
-                      'learn_reasons region not_confirmed not_followed'),
-    CPU: _columns('percent', 'kind name'),  # % de um núcleo no minuto; kind: App, Vídeo ou Parte do App
-    DELAYS: _columns('average longest', 'name'),  # s de atraso de cada vídeo no minuto
-    # at: o começo da passagem, que liga as três tabelas
-    PASSAGES: _columns('ended frames good_frames side photo_score brightness sides frontal light_frames contrast quality yaw yaw_min yaw_max '
-                       'pitch pitch_min pitch_max front turned profile x y x_end y_end moved',
-                       'result reason guided light by_face outcomes learning started'),
-    SIMILARITIES: _columns('value', 'name'),
-    READINGS: _columns('second side sharpness norm speed similarity'),
-    IGNORED: _columns('frames similarity seconds side side_max x y x_end y_end moved', 'event reason'),
-    SECOND: _columns('similarity', 'name'),
-    LIGHTS: _columns('color bright_part day_reference', 'light'),
-    REFUSALS: _columns('similarity live side x y yaw pitch brightness', 'reason'),  # x e y: de 0 a 1 na imagem
-    MESSAGES: _columns('', 'text'),  # tudo o que não tem tabela própria
+    MINUTES: f"""{WHEN}, {_amounts('frames detections faces followed waited ignored uncertain learned learn_refused low_light camera_motion saved unsynced '
+                                   'crop_missed no_main excluded second_named')}, {_numbers('detection_ms face_ms motion color brightness bright_part face_brightness day_reference')},
+        learn_reasons TEXT, region TEXT, not_confirmed TEXT, not_followed TEXT, PRIMARY KEY (at, room)""",
+    # % de um núcleo no minuto
+    CPU: f"{WHEN}, kind TEXT NOT NULL CHECK (kind IN ('App', 'Vídeo', 'Parte do App')), name TEXT NOT NULL, percent REAL NOT NULL CHECK (percent >= 0), "
+         'PRIMARY KEY (at, kind, name)',
+    DELAYS: f'{WHEN}, name TEXT NOT NULL, average REAL NOT NULL, longest REAL NOT NULL, PRIMARY KEY (at, name)',  # s de atraso de cada vídeo
+    # at e ended: quando o rosto apareceu e quando foi visto pela última vez; cause: o motivo sem o texto (ver CAUSES em passages.py)
+    PASSAGES: f"""id INTEGER PRIMARY KEY, {WHEN}, ended REAL NOT NULL CHECK (ended >= at), result TEXT NOT NULL, reason TEXT, cause TEXT, guided TEXT,
+        light TEXT, by_face TEXT, facing TEXT, outcomes TEXT, learning TEXT, started TEXT, {_amounts('frames good_frames side frontal light_frames front turned profile')},
+        {_numbers('photo_score brightness sides contrast quality moved')}, {_numbers('yaw yaw_min yaw_max pitch pitch_min pitch_max x y x_end y_end', 'INTEGER')}""",
+    PASSAGE_PEOPLE: f"""passage_id INTEGER NOT NULL REFERENCES {PASSAGES}(id) ON DELETE CASCADE, name TEXT NOT NULL, {PERSON},
+        similarity REAL, recognized INTEGER NOT NULL DEFAULT 0 CHECK (recognized IN (0, 1)), PRIMARY KEY (passage_id, name)""",
+    READINGS: f"""passage_id INTEGER NOT NULL REFERENCES {PASSAGES}(id) ON DELETE CASCADE, number INTEGER NOT NULL, second REAL NOT NULL,
+        {_numbers('side sharpness norm speed similarity')}, PRIMARY KEY (passage_id, number)""",
+    IGNORED: f"{WHEN}, event TEXT NOT NULL, reason TEXT, {_amounts('frames')}, {_numbers('similarity seconds side side_max x y x_end y_end moved')}",
+    SECOND: f'{WHEN}, name TEXT NOT NULL, {PERSON}, similarity REAL NOT NULL',
+    LIGHTS: f"{WHEN}, light TEXT NOT NULL, {_numbers('color bright_part day_reference')}",
+    REFUSALS: f"{WHEN}, reason TEXT NOT NULL, {_numbers('similarity live side x y yaw pitch brightness')}",  # x e y: de 0 a 1 na imagem
+    MESSAGES: f'{WHEN}, text TEXT NOT NULL',  # tudo o que não tem tabela própria
+    META: 'name TEXT PRIMARY KEY, value REAL',
 }
+KEYED = {EVENT_PEOPLE, COUNTS, MINUTES, CPU, DELAYS, PASSAGE_PEOPLE, READINGS}  # guardadas na ordem da chave, sem um índice à parte
+DATED = (EVENTS, PASSAGES, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES)  # com índice pela hora
+EXPIRES = (*DATED, COUNTS, MINUTES, CPU, DELAYS)  # o que vence com "Dias guardados"; o que pertence a elas sai junto
+OF_A_PASSAGE = (PASSAGE_PEOPLE, READINGS)
+TABLES = (MINUTES, CPU, DELAYS, PASSAGES, PASSAGE_PEOPLE, READINGS, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES)  # os registros que a página consulta
 
 
 def create(db: sqlite3.Connection) -> None:
-    """Cria as tabelas e as colunas que faltam."""
-    for table, columns in TABLES.items():
-        db.execute(f'CREATE TABLE IF NOT EXISTS {table} (at REAL NOT NULL, room TEXT NOT NULL)')
-        have = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
-        for name, kind in columns.items():
-            if name not in have:
-                db.execute(f'ALTER TABLE {table} ADD COLUMN {name} {kind}')
+    for table, columns in SCHEMA.items():
+        db.execute(f'CREATE TABLE IF NOT EXISTS {table} ({columns}){" WITHOUT ROWID" if table in KEYED else ""}')
+    for table in DATED:
         db.execute(f'CREATE INDEX IF NOT EXISTS {table}_at ON {table} (at)')
+    for table in (EVENT_PEOPLE, PASSAGE_PEOPLE, SECOND):  # para apagar uma pessoa sem ler a tabela inteira
+        db.execute(f'CREATE INDEX IF NOT EXISTS {table}_person ON {table} (person_id) WHERE person_id IS NOT NULL')
 
 
-def insert(table: str, rows: list[dict]) -> tuple[str, tuple]:
-    """O comando que grava as linhas de uma vez; todas com `at`, `room` e as mesmas colunas."""
-    names = list(rows[0])
-    if unknown := set(names) - {'at', 'room', *TABLES[table]}:
-        raise ValueError(f'coluna sem lugar em {table}: {", ".join(sorted(unknown))}')
-    one = f'({", ".join("?" * len(names))})'
-    return f'INSERT INTO {table} ({", ".join(names)}) VALUES {", ".join([one] * len(rows))}', tuple(row[name] for row in rows for name in names)
+def _columns() -> dict[str, list[str]]:
+    db = sqlite3.connect(':memory:')
+    try:
+        create(db)
+        return {table: [row[1] for row in db.execute(f'PRAGMA table_info({table})')] for table in SCHEMA}
+    finally:
+        db.close()
+
+
+COLUMNS = _columns()
+
+
+def write(db: sqlite3.Connection, table: str, rows: Iterable[dict]) -> None:
+    """Grava as linhas. A mesma chave de novo não repete. Uma passagem leva junto `people` e `readings`."""
+    for row in rows:
+        if table == PASSAGES:
+            add_passage(db, row)
+            continue
+        if unknown := set(row) - set(COLUMNS[table]):
+            raise ValueError(f'coluna sem lugar em {table}: {", ".join(sorted(unknown))}')
+        know_person(db, row)
+        db.execute(f'INSERT INTO {table} ({", ".join(row)}) VALUES ({", ".join("?" * len(row))}) ON CONFLICT DO NOTHING', tuple(row.values()))
+
+
+def know_person(db: sqlite3.Connection, row: dict) -> None:
+    """A pessoa precisa existir em `people` antes do que aponta para ela; o nome certo vem do cadastro (ver History.sync_people)."""
+    if row.get('person_id'):
+        db.execute(f'INSERT INTO {PEOPLE} (id, name) VALUES (?, ?) ON CONFLICT DO NOTHING', (row['person_id'], row['name']))
+
+
+def add_passage(db: sqlite3.Connection, row: dict) -> int:
+    own = {name: value for name, value in row.items() if name not in ('people', 'readings')}
+    if unknown := set(own) - set(COLUMNS[PASSAGES]):
+        raise ValueError(f'coluna sem lugar em {PASSAGES}: {", ".join(sorted(unknown))}')
+    added = db.execute(f'INSERT INTO {PASSAGES} ({", ".join(own)}) VALUES ({", ".join("?" * len(own))})', tuple(own.values())).lastrowid
+    add_details(db, added or 0, row)
+    return added or 0
+
+
+def add_details(db: sqlite3.Connection, passage: int, row: dict) -> None:
+    write(db, PASSAGE_PEOPLE, ({'passage_id': passage, **person} for person in row.get('people', ())))
+    write(db, READINGS, ({'passage_id': passage, 'number': n, **reading} for n, reading in enumerate(row.get('readings', ()), 1)))
+
+
+def identify(db: sqlite3.Connection, ids: dict[str, str]) -> None:
+    """Liga à pessoa o que só tem o nome dela. `ids`: nome -> ID."""
+    for name, ident in ids.items():
+        know_person(db, {'person_id': ident, 'name': name})
+        for table in (EVENT_PEOPLE, PASSAGE_PEOPLE, SECOND):
+            db.execute(f'UPDATE {table} SET person_id = ? WHERE person_id IS NULL AND name = ?', (ident, name))

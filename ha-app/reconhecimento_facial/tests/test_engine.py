@@ -21,6 +21,7 @@ from facerec.tracking import Tracker
 from tests.helpers import (
     FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity,
 )
+from tests.helpers import taken
 
 FRAME = np.zeros((480, 640, 3), np.uint8)
 FRAME[:] = (90, 140, 200)  # imagem colorida e clara: luz normal
@@ -108,7 +109,7 @@ class EngineTest(unittest.TestCase):
                 self.step(FakeFace(100, 100, frontal=False), random_person())
         with mock.patch('facerec.log.log') as log:
             self.engine.pause()
-        passage = self.engine.take_passages()[0]
+        passage = taken(self.engine)[0]
         self.assertEqual(passage['angulo_rosto'], {
             'lateral': -40, 'lateral_min': -70, 'lateral_max': 80, 'vertical': 12, 'vertical_min': -5, 'vertical_max': 20,
             'ate_25': 1, 'de_25_a_50': 2, 'mais_de_50': 2})
@@ -164,7 +165,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(view.title, 'Ana')
         self.assertEqual(angles.call_count, 1)  # só tenta de novo depois de 10 min
         self.engine.pause()
-        self.assertIsNone(self.engine.take_passages()[0]['angulo_rosto'])
+        self.assertIsNone(taken(self.engine)[0]['angulo_rosto'])
 
     def test_last_recognition_is_kept_in_the_gallery(self):
         self.step(FakeFace(100, 100), sample_of(self.ana))
@@ -557,7 +558,7 @@ class EngineTest(unittest.TestCase):
         self.now += 6
         self.detector.faces = []
         self.engine.process(FRAME, self.now)
-        return self.engine.take_passages()
+        return taken(self.engine)
 
     def test_recognized_passage_tells_who_and_how_similar(self):
         for _ in range(6):
@@ -589,7 +590,7 @@ class EngineTest(unittest.TestCase):
         for _ in range(6):
             self.step(FakeFace(100, 100), sample_of(self.ana))
         self.engine.pause()  # câmera desligada com a Ana ainda na imagem
-        [passage] = self.engine.take_passages()
+        [passage] = taken(self.engine)
         self.assertEqual(passage['resultado'], 'Ana')
         self.assertEqual(self.engine.presence.update(self.now).text, 'Ninguém')
         self.assertEqual(self.engine.tracker.tracks, [])
@@ -965,7 +966,7 @@ class EngineTest(unittest.TestCase):
         for _ in range(4):
             self.now += 0.25
             self.engine.process(FRAME, self.now)
-        [passage] = self.engine.take_passages()
+        [passage] = taken(self.engine)
         light = passage['luz_rosto']
         self.assertEqual(light['brilho'], round(FRAME.mean()))
         self.assertEqual((light['lados'], light['contraste']), (0.0, 0.0))  # imagem lisa
@@ -1230,7 +1231,7 @@ class EngineTest(unittest.TestCase):
                 self.step(FakeFace(100, 100), near)
         self.assertFalse(any(p is old for p in ana.prototypes))
         self.engine.pause()
-        self.assertIn('no lugar de 1 de formato antigo', str(self.engine.take_passages()))
+        self.assertIn('no lugar de 1 de formato antigo', str(taken(self.engine)))
 
     def test_guided_capture_takes_any_quality_when_there_are_few_samples(self):
         person, message = self.guided_with([0.0, 0.01, 0.02, 0.09], ENOUGH_SAMPLES - 1)

@@ -242,29 +242,36 @@ class RoomVideo:
         return small, [dataclasses.replace(v, face=scale_face(v.face, sx, sy)) for v in faces]
 
 
+SHORTEST_MINUTE = 50.0  # s desde a última medida do processador: cada ambiente conta o próprio minuto, e a medida é uma só para todos
+
+
 class MinuteReport:
     """Resumo de cada minuto no log: o do motor de cada ambiente, a CPU e o atraso de cada stream.
 
     `keep` recebe os mesmos números, para as estatísticas: (ambiente, ou '' para o App; contador) -> valor, e os
-    segundos medidos (0 se não deu para medir o processador).
+    segundos medidos (0 se não deu para medir o processador; None se ainda não era hora de medir).
     """
 
-    def __init__(self, cpu_parts: CpuParts | None = None, keep: Callable[[dict[tuple[str, str], float], float], None] | None = None) -> None:
+    def __init__(self, cpu_parts: CpuParts | None = None, keep: Callable[[dict[tuple[str, str], float], float | None], None] | None = None) -> None:
         self._cpu_mark: tuple | None = None
         self.cpu_parts, self.keep = cpu_parts, keep
 
     def run(self, rooms: Sequence[RoomVideo]) -> None:
         numbers: dict[tuple[str, str], float] = {}
-        reported = False
+        reported, now = False, 0.0
         for room in rooms:
-            report = room.engine.stats_report(time.time())
+            now = time.time()
+            report = room.engine.stats_report(now)
             if report and room.on:  # desligado: sem resumo de minuto zerado
                 record(MINUTES, room.camera.slug, report, [room.engine.minute_row])
                 reported = True
                 if self.keep is not None:
                     numbers.update(room_numbers(room))
         if reported:
-            spent, seconds = self.log_cpu(rooms)
+            spent: dict[tuple[str, str], float] = {}
+            seconds: float | None = None
+            if self._cpu_mark is None or not 0 <= now - self._cpu_mark[1] < SHORTEST_MINUTE:
+                spent, seconds = self.log_cpu(rooms)
             if self.keep is not None:
                 self.keep({**numbers, **spent}, seconds)
 

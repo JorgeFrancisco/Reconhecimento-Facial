@@ -12,6 +12,9 @@ from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timedelta
 
 from . import records
+from .old_history import people_of
+from .passages import angle_label, cause_of
+from .tracking import TRACK_FORGET
 
 WHEN = re.compile(r'(?:(\d\d/\d\d/\d{4}) )?(\d\d:\d\d:\d\d) (.*)')
 ROOM = re.compile(r'\[([^\]]+)\] (.*)')
@@ -27,36 +30,28 @@ MINUTE_NAMES = {
 MINUTE_NOTES = {'detecções': 'detection_ms', 'rostos': 'face_ms', 'recusou_aprender': 'learn_reasons', 'na_exclusao': 'region'}
 MINUTE_TEXTS = {'nao_confirmou': 'not_confirmed', 'nao_acompanhou': 'not_followed'}
 
-SUPERVISOR_LINE = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\S* \S+ [^:]*?: (.*)')  # como o HA entrega: quando, máquina, App[processo]: texto
+SUPERVISOR_LINE = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)\S* \S+ [^:]*?: (.*)')  # como o HA entrega: quando, máquina, App[processo]: texto
 COLORS = re.compile(r'\x1b\[[0-9;]*m')
-BATCH = 50  # linhas gravadas de cada vez
-PAUSE = 0.01  # s entre as gravações: o reconhecimento divide o banco e o processador com elas
+REST = 100  # linhas lidas entre uma pausa e outra
+PAUSE = 0.01  # s de pausa: o reconhecimento divide o processador com a leitura
 
 Row = tuple[str, dict]  # tabela e colunas
 
 
-def bring(lines: Iterable[str], slugs: dict[str, str], before: float, keep: Callable[[str, list[dict]], bool]) -> int:
-    """Grava o log antigo nas tabelas, em partes; devolve quantos registros entraram. Dá erro se alguma parte não entrar."""
-    dated = ((datetime.fromisoformat(found[1]), COLORS.sub('', found[2])) for line in lines if (found := SUPERVISOR_LINE.fullmatch(line)))
-    waiting: dict[tuple, list[dict]] = {}
-    total = 0
+def read(lines: Iterable[str], slugs: dict[str, str], before: float, names: list[str]) -> dict[str, list[dict]]:
+    """O log antigo em registros, por tabela. Não grava nada."""
+    found: dict[str, list[dict]] = {}
+    for table, row in rows(_dated(lines), slugs, before, names):
+        found.setdefault(table, []).append(row)
+    return found
 
-    def write(key: tuple) -> None:
-        nonlocal total
-        batch = waiting.pop(key)
-        if not keep(key[0], batch):
-            raise OSError('o banco não gravou')
-        total += len(batch)
-        time.sleep(PAUSE)
 
-    for table, row in rows(dated, slugs, before):
-        key = table, *row  # só as de mesmas colunas vão juntas
-        waiting.setdefault(key, []).append(row)
-        if len(waiting[key]) >= BATCH:
-            write(key)
-    for key in list(waiting):
-        write(key)
-    return total
+def _dated(lines: Iterable[str]) -> Iterator[tuple[datetime, str]]:
+    for n, line in enumerate(lines, 1):
+        if found := SUPERVISOR_LINE.fullmatch(line):
+            yield datetime.fromisoformat(found[1]), COLORS.sub('', found[2])
+        if n % REST == 0:
+            time.sleep(PAUSE)
 
 
 def number(text: str | None) -> float | None:
@@ -65,11 +60,15 @@ def number(text: str | None) -> float | None:
 
 
 def moment_of(outer: datetime, day: str | None, hour: str) -> float:
-    """A hora da linha. Sem a data (até a 1.4.10), vale o dia que a deixa mais perto de quando o HA a recebeu."""
+    """A hora da linha. Sem a data (até a 1.4.10), vale o dia que a deixa mais perto de quando o HA a recebeu.
+
+    Os milésimos são os do HA: duas medidas no mesmo segundo continuam separadas.
+    """
+    part = outer.microsecond / 1e6
     if day:
-        return time.mktime(time.strptime(f'{day} {hour}', '%d/%m/%Y %H:%M:%S'))
+        return time.mktime(time.strptime(f'{day} {hour}', '%d/%m/%Y %H:%M:%S')) + part
     inside = datetime.combine(outer.date(), datetime.strptime(hour, '%H:%M:%S').time())
-    return min((inside + timedelta(days=d) for d in (-1, 0, 1)), key=lambda t: abs(t - outer)).timestamp()
+    return min((inside + timedelta(days=d) for d in (-1, 0, 1)), key=lambda t: abs(t - outer)).timestamp() + part
 
 
 def _started(at: float, hour: str) -> float:
@@ -110,15 +109,15 @@ def _delays(found: re.Match, at: float) -> Iterator[Row]:
 def _passage(found: re.Match, at: float) -> Iterator[Row]:
     start, text = _started(at, found[1]), found[2]
     head, *details = text.split(' | ')
-    row: dict = {'at': start, 'ended': at}
+    row: dict = {'at': start, 'ended': max(start, at - TRACK_FORGET), 'similar': {}}  # a linha só saía depois de o rosto ser esquecido
     if similar := re.search(r' \(semelhança: (.*)\)$', head):
         head = head[:similar.start()]
         for name, value in re.findall(r'([^,]+?) (-?\d\.\d+)(?:, |$)', similar[1]):
-            yield records.SIMILARITIES, {'at': start, 'name': name.strip(), 'value': float(value)}
+            row['similar'][name.strip()] = float(value)
     if guided := re.search(r' \[cadastro guiado de (.*)\]$', head):
         head, row['guided'] = head[:guided.start()], guided[1]
     row['result'], _, reason = head.partition(': ')
-    row['reason'] = reason or None
+    row |= {'reason': reason or None, 'cause': cause_of(reason)}
     for detail in details:
         kind, _, rest = detail.partition(': ')
         row |= {'rosto': _face, 'ângulo': _angle, 'posição': _place}.get(kind, lambda _rest: {})(rest)
@@ -136,7 +135,10 @@ def _face(text: str) -> dict:
 
 def _angle(text: str) -> dict:
     found = re.match(r'lateral ([+-]?\d+)°, vertical ([+-]?\d+)°(?: \([^:]*: (\d+), [^:]*: (\d+), [^:]*: (\d+)\))?', text)
-    return {name: None if value is None else float(value) for name, value in zip(('yaw', 'pitch', 'front', 'turned', 'profile'), found.groups())} if found else {}
+    if not found:
+        return {}
+    row = {name: None if value is None else float(value) for name, value in zip(('yaw', 'pitch', 'front', 'turned', 'profile'), found.groups())}
+    return {**row, 'facing': angle_label(float(found[1]))}
 
 
 def _place(text: str) -> dict:
@@ -147,11 +149,10 @@ def _place(text: str) -> dict:
 
 
 def _readings(found: re.Match, at: float) -> Iterator[Row]:
-    start = _started(at, found[1])
-    yield records.PASSAGES, {'at': start, 'started': found[2]}  # se junta à passagem da mesma hora (ver `rows`)
-    for second, side, sharp, norm, speed, sim in re.findall(r'([\d.]+)s (\d+)px nit ([\d.]+) vet ([\d.]+) vel (\S+) sem (-?[\d.]+)', found[3]):
-        yield records.READINGS, {'at': start, 'second': float(second), 'side': float(side), 'sharpness': float(sharp), 'norm': float(norm),
-                                 'speed': number(speed), 'similarity': float(sim)}
+    readings = [{'second': float(second), 'side': float(side), 'sharpness': float(sharp), 'norm': float(norm), 'speed': number(speed), 'similarity': float(sim)}
+                for second, side, sharp, norm, speed, sim in
+                re.findall(r'([\d.]+)s (\d+)px nit ([\d.]+) vet ([\d.]+) vel (\S+) sem (-?[\d.]+)', found[3])]
+    yield records.READINGS, {'at': _started(at, found[1]), 'started': found[2], 'readings': readings}
 
 
 def _region(found: re.Match, at: float) -> Iterator[Row]:
@@ -202,31 +203,39 @@ FORMATS: list[tuple[re.Pattern, Callable[[re.Match, float], Iterator[Row]]]] = [
 )]
 
 
-def rows(lines: Iterable[tuple[datetime, str]], slugs: dict[str, str], before: float) -> Iterator[Row]:
+def rows(lines: Iterable[tuple[datetime, str]], slugs: dict[str, str], before: float, names: list[str]) -> Iterator[Row]:
     """As linhas (quando o HA recebeu, texto) em registros. `slugs`: nome do ambiente -> slug. Só o que é de antes de `before`."""
-    passages: dict[tuple[str, float], dict] = {}
+    last: dict[str, dict] = {}  # ambiente -> a passagem à espera das leituras, que vêm na linha seguinte
     for outer, line in lines:
         found = WHEN.fullmatch(line)
         if found is None or PROBLEM.search(found[3]):
             continue
-        at, text, room = moment_of(outer, found[1], found[2]), found[3], ''
+        at, text = moment_of(outer, found[1], found[2]), found[3]
         if at >= before:
             continue
-        inside = ROOM.fullmatch(text)
-        if inside and inside[1] in slugs:
-            room, body = slugs[inside[1]], inside[2]
-        else:
-            body = text
-        for pattern, read in FORMATS:
-            if match := pattern.fullmatch(body):
-                for table, row in read(match, at):
-                    row = {'at': at, 'room': room, **row}
-                    if table == records.PASSAGES:  # a linha das leituras completa a da passagem, que veio antes
-                        passages.setdefault((room, row['at']), {}).update(row)
-                    else:
-                        yield table, row
-                break
-        else:
-            yield records.MESSAGES, {'at': at, 'room': room, 'text': text}
-    for row in passages.values():
+        for table, row in _parse(text, at, slugs):
+            room = row['room']
+            if table == records.PASSAGES:
+                if room in last:
+                    yield records.PASSAGES, last[room]
+                similar = row.pop('similar')
+                last[room] = {**row, 'people': people_of(row['result'], similar, names)}
+            elif table != records.READINGS:
+                yield table, row
+            elif (passage := last.get(room)) and passage['at'] == row['at'] and 'started' not in passage:
+                passage |= {'started': row['started'], 'readings': row['readings']}
+            else:  # a linha da passagem já tinha saído do log
+                yield records.MESSAGES, {'at': at, 'room': room, 'text': text}
+    for row in last.values():
         yield records.PASSAGES, row
+
+
+def _parse(text: str, at: float, slugs: dict[str, str]) -> list[Row]:
+    """Os registros de uma linha; sem formato próprio, ela inteira."""
+    inside, room, body = ROOM.fullmatch(text), '', text
+    if inside and inside[1] in slugs:
+        room, body = slugs[inside[1]], inside[2]
+    for pattern, read_it in FORMATS:
+        if (match := pattern.fullmatch(body)) and (found := [(table, {'at': at, 'room': room, **row}) for table, row in read_it(match, at)]):
+            return found
+    return [(records.MESSAGES, {'at': at, 'room': room, 'text': text})]

@@ -1,33 +1,41 @@
-"""Histórico: quem esteve em cada ambiente, cada passagem e cada mudança de luz. Só texto e números, sem imagem.
+"""Banco do App: o histórico (quem esteve em cada ambiente, cada passagem e cada mudança de luz), os registros e os contadores
+por hora das estatísticas. Só texto e números, sem imagem. As tabelas estão em records.py.
 
-Guarda também contadores por hora (rostos, tempo de cada modelo, processador), para as estatísticas.
-
-Fica num banco SQLite ao lado da galeria, e o que passa do prazo (`days`) é apagado sozinho. Um problema no banco nunca
-para o reconhecimento: o erro vai para o log e o App segue sem guardar.
+Fica num SQLite ao lado da galeria. O que passa do prazo (`days`) é apagado sozinho, menos a tabela de pessoas, que segue o
+cadastro. Um problema no banco nunca para o reconhecimento: o erro vai para o log e o App segue sem guardar.
 """
 
 from __future__ import annotations
 
-import json
 import os
+import shutil
 import sqlite3
+import threading
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import records
+from . import old_history, old_log, records
 from .log import error_text, log
-from .old_log import bring
-from .passages import angle_label
-from .vision.light import INFRARED, LOW
 
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
-OLD_LIGHTS = {'Baixa luminosidade': LOW, 'Infravermelho': INFRARED}  # textos da versão 1.3.82
 DAYS = 30  # dias guardados (padrão)
 MIN_DAYS, MAX_DAYS = 1, 365
 CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
 MAX_ROWS = 2000  # linhas de uma consulta
 MAX_RECORDS = 50_000  # o mesmo, para as tabelas de registros (ver records.py)
+KEEP_COPY = 7 * 86400.0  # s que fica a cópia do banco de antes de uma conversão
+
+
+@dataclass
+class Person:
+    """Alguém num registro: o nome da época e o ID do cadastro, se houver."""
+
+    name: str
+    id: str | None = None
+    similarity: float | None = None
+    recognized: bool = True
 
 
 @dataclass
@@ -36,28 +44,31 @@ class Event:
     room: str  # slug do ambiente
     kind: str
     title: str
-    lines: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)  # os detalhes de uma passagem, por extenso
+    people: list[Person] = field(default_factory=list)  # numa passagem, da mais parecida à menos
+    cause: str | None = None  # por que a passagem ficou sem nome (ver passages.py)
+    light: str | None = None
 
 
-def passage_lines(passage: dict) -> list[str]:
+def passage_lines(row: dict, people: list[Person]) -> list[str]:
     """Os detalhes de uma passagem, por extenso."""
-    lines = [passage['motivo'][:1].upper() + passage['motivo'][1:]] if passage.get('motivo') else []
-    if passage.get('cadastro_guiado'):
-        lines.append(f'Juntar amostras de {passage["cadastro_guiado"]}')
-    if passage.get('semelhanca'):
-        lines.append('Semelhança: ' + ', '.join(f'{name} {value:.2f}'.replace('.', ',') for name, value in passage['semelhanca'].items()))
-    seconds = f'{passage["duracao_s"]:.0f} s'
-    parts = [f'Duração: {seconds}', f'Maior rosto: {passage["maior_rosto_px"]} px']
-    if angle := passage.get('angulo_rosto'):
-        parts.append(angle_label(angle['lateral']).capitalize())
-    if (light := passage.get('luz_rosto')) and light.get('luz'):
-        parts.append(light['luz'])
-    return [*lines, ' · '.join(parts)]
+    lines = [row['reason'][:1].upper() + row['reason'][1:]] if row['reason'] else []
+    if row['guided']:
+        lines.append(f'Juntar amostras de {row["guided"]}')
+    if similar := [f'{p.name} {p.similarity:.2f}'.replace('.', ',') for p in people if p.similarity is not None]:
+        lines.append('Semelhança: ' + ', '.join(similar))
+    parts = [f'Duração: {row["ended"] - row["at"]:.0f} s']
+    if row['side'] is not None:
+        parts.append(f'Maior rosto: {row["side"]} px')
+    return [*lines, ' · '.join([*parts, *filter(None, ((row['facing'] or '').capitalize(), row['light']))])]
 
 
 class History:
-    def __init__(self, path: Path, days: float = DAYS) -> None:
-        self.path, self.days = path, days
+    def __init__(self, path: Path, days: float = DAYS, people: dict[str, str] | None = None) -> None:
+        """`people`: ID -> nome de quem está no cadastro, para ligar os registros antigos, que só tinham o nome."""
+        self.path, self.days, self.people = path, days, people or {}
+        self._synced: dict[str, str] | None = None
+        self._writing = threading.RLock()  # uma gravação por vez: a conexão é dividida entre o laço e a página
         self._last: dict[tuple[str, str], str] = {}  # último título de cada (tipo, ambiente): só entra o que mudou
         self._clean_at = 0.0
         self._db: sqlite3.Connection | None = None
@@ -68,27 +79,57 @@ class History:
         except sqlite3.DatabaseError as e:
             log(f'Histórico ilegível ({e}): será reiniciado. A galeria não é afetada')
             self._restart()
+        except Exception as e:  # noqa: BLE001 - a conversão falhou e foi desfeita: o arquivo está como antes
+            log(error_text('converter o histórico, que fica indisponível e sem alteração', e) or '')
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=5, check_same_thread=False, isolation_level=None)
         try:
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('PRAGMA synchronous=NORMAL')
-            db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL NOT NULL, room TEXT NOT NULL, '
-                       'kind TEXT NOT NULL, title TEXT NOT NULL, lines TEXT NOT NULL)')
-            db.execute('CREATE INDEX IF NOT EXISTS events_at ON events (at)')
-            db.execute('CREATE TABLE IF NOT EXISTS counts (at INTEGER NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, '
-                       'PRIMARY KEY (at, room, name)) WITHOUT ROWID')
-            records.create(db)
-            db.execute('CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value REAL)')
-            db.execute("INSERT OR IGNORE INTO meta VALUES ('records_since', ?)", (time.time(),))
-            for old, new in OLD_LIGHTS.items():
-                db.execute('UPDATE events SET title = ? WHERE kind = ? AND title = ?', (new, LIGHT, old))
+            version, = db.execute('PRAGMA user_version').fetchone()
+            if version > records.VERSION:
+                raise sqlite3.OperationalError(f'o banco é de uma versão mais nova do App (estrutura {version})')
+            if version < records.VERSION:
+                self._prepare(db)
+            self._drop_old_copy()
+            db.execute('PRAGMA foreign_keys=ON')
             db.execute('SELECT count(*) FROM events').fetchone()
-        except sqlite3.DatabaseError:
+        except Exception:
             db.close()
             raise
         return db
+
+    def _prepare(self, db: sqlite3.Connection) -> None:
+        """Banco novo, ou de uma versão antiga: cria as tabelas ou converte, tudo ou nada."""
+        old = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is not None
+        if old:
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            shutil.copyfile(self.path, self._copy)
+        db.execute('BEGIN IMMEDIATE')
+        try:
+            if old:
+                old_history.convert(db, {name: ident for ident, name in self.people.items()})
+            else:
+                records.create(db)
+            if wrong := db.execute('PRAGMA foreign_key_check').fetchall():
+                raise ValueError(f'{len(wrong)} registros sem o dono')
+            db.execute("INSERT INTO meta VALUES ('records_since', ?) ON CONFLICT DO NOTHING", (time.time(),))
+            db.execute(f'PRAGMA user_version = {records.VERSION}')
+            db.execute('COMMIT')
+        except Exception:
+            db.execute('ROLLBACK')
+            raise
+        if old:
+            log(f'Histórico convertido para a estrutura nova. O banco de antes fica em {self._copy.name} por {KEEP_COPY / 86400:.0f} dias')
+
+    @property
+    def _copy(self) -> Path:
+        return self.path.with_name(self.path.name + '.antes')
+
+    def _drop_old_copy(self) -> None:
+        if self._copy.exists() and time.time() - self._copy.stat().st_mtime > KEEP_COPY:
+            self._copy.unlink(missing_ok=True)
 
     def _restart(self) -> None:
         try:
@@ -103,31 +144,61 @@ class History:
         if self._db is None:
             return []
         try:
-            return self._db.execute(sql, values).fetchall()
+            if sql.startswith('SELECT'):
+                return self._db.execute(sql, values).fetchall()
+            with self._writing:
+                return self._db.execute(sql, values).fetchall()
         except sqlite3.Error as e:
             if (text := error_text(f'{what} o histórico', e)) is not None:
                 log(text)
             return []
 
-    def record(self, table: str, rows: list[dict]) -> bool:
-        """Guarda os registros (ver records.py); False se não deu, e quem chamou escreve no log."""
+    def _write(self, what: str, work: Callable[[sqlite3.Connection], None]) -> bool:
+        """Grava tudo ou nada; False se não deu."""
         if self._db is None:
             return False
-        sql, values = records.insert(table, rows)
-        try:
-            self._db.execute(sql, values)
-        except sqlite3.Error as e:
-            if (text := error_text('gravar os registros', e)) is not None:
-                log(text)
-            return False
+        with self._writing:
+            try:
+                self._db.execute('BEGIN IMMEDIATE')
+                try:
+                    work(self._db)
+                    self._db.execute('COMMIT')
+                except Exception:
+                    self._db.execute('ROLLBACK')
+                    raise
+            except sqlite3.Error as e:
+                if (text := error_text(f'gravar {what}', e)) is not None:
+                    log(text)
+                return False
         return True
+
+    def record(self, table: str, rows: list[dict]) -> bool:
+        """Guarda os registros (ver records.py); False se não deu, e quem chamou escreve no log."""
+        return self._write('os registros', lambda db: records.write(db, table, rows))
 
     def records(self, table: str, room: str = '', start: float = 0.0, end: float = float('inf'), limit: int = MAX_ROWS) -> dict:
         """Uma tabela de registros, dos mais novos aos mais antigos: os nomes das colunas e as linhas."""
-        names = ['at', 'room', *records.TABLES[table]]
-        rows = self._run('ler', f"SELECT {', '.join(names)} FROM {table} WHERE (? = '' OR room = ?) AND at >= ? AND at < ? "
-                                'ORDER BY at DESC, rowid DESC LIMIT ?', (room, room, start, end, min(max(limit, 1), MAX_RECORDS)))
+        own = records.COLUMNS[table]
+        if table in records.OF_A_PASSAGE:
+            names, source = ['at', 'room', *own], f'{table} t JOIN passages p ON p.id = t.passage_id'
+            picked, order = ['p.at', 'p.room', *(f't.{name}' for name in own)], 'p.at DESC, p.id DESC, ' + ('t.number' if 'number' in own else 't.similarity DESC')
+        else:
+            names, source, picked, order = own, f'{table} p', own, 'p.at DESC'
+        rows = self._run('ler', f"SELECT {', '.join(picked)} FROM {source} WHERE (? = '' OR p.room = ?) AND p.at >= ? AND p.at < ? ORDER BY {order} LIMIT ?",
+                         (room, room, start, end, min(max(limit, 1), MAX_RECORDS)))
         return {'columns': names, 'rows': rows}
+
+    def sync_people(self, people: dict[str, str]) -> None:
+        """Deixa a tabela de pessoas igual ao cadastro (ID -> nome). Quem foi apagado sai, e os registros ficam só com o nome."""
+        if people == self._synced:
+            return
+
+        def sync(db: sqlite3.Connection) -> None:
+            for ident in {row[0] for row in db.execute('SELECT id FROM people')} - set(people):
+                db.execute('DELETE FROM people WHERE id = ?', (ident,))
+            db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', people.items())
+        if self._write('as pessoas', sync):
+            self._synced = dict(people)
 
     def records_since(self) -> float | None:
         """Desde quando os registros vêm para cá em vez do log; None se o log de antes já foi trazido, ou se não há banco."""
@@ -135,43 +206,89 @@ class History:
         return found[0][0] if found else None
 
     def bring_old_log(self, lines: list[str], slugs: dict[str, str]) -> int:
-        """Traz o log das versões antigas, uma vez só. O que entrou de uma tentativa que parou no meio sai antes."""
+        """Traz o log das versões antigas, uma vez só, tudo ou nada. Devolve quantas linhas viraram registro."""
         if (since := self.records_since()) is None:
             return 0
-        for table in records.TABLES:
-            self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (since,))
-        total = bring(lines, slugs, since, self.record)
-        self._run('gravar', "UPDATE meta SET value = NULL WHERE name = 'records_since'", ())
-        return total
+        ids = {name: ident for ident, name in self.people.items()}
+        found = old_log.read(lines, slugs, since, list(ids))
+        ids = dict(filter(None, (old_history.renamed_in(row['text']) for row in found.get(records.MESSAGES, ())))) | ids
+
+        def bring(db: sqlite3.Connection) -> None:
+            joiner = old_history.Joiner(db)
+            for table, rows in found.items():
+                if table == records.PASSAGES:
+                    for row in rows:
+                        joiner.add(row)
+                else:
+                    records.write(db, table, rows)
+            records.identify(db, ids)
+            db.execute("UPDATE meta SET value = NULL WHERE name = 'records_since'")
+        if not self._write('o log antigo', bring):
+            raise OSError('o banco não gravou')
+        return sum(len(rows) for rows in found.values())
 
     def add(self, event: Event) -> None:
-        self._run('gravar', 'INSERT INTO events (at, room, kind, title, lines) VALUES (?, ?, ?, ?, ?)',
-                  (event.at, event.room, event.kind, event.title, json.dumps(event.lines, ensure_ascii=False)))
+        """Um estado (quem está, luz). As passagens entram por `record`."""
+        def insert(db: sqlite3.Connection) -> None:
+            added = db.execute('INSERT INTO events (at, room, kind, title) VALUES (?, ?, ?, ?)', (event.at, event.room, event.kind, event.title)).lastrowid
+            records.write(db, records.EVENT_PEOPLE, ({'event_id': added, 'name': p.name, 'person_id': p.id} for p in event.people))
+        self._write('o histórico', insert)
 
-    def changed(self, kind: str, room: str, title: str, at: float) -> None:
+    def changed(self, kind: str, room: str, title: str, at: float, people: Iterable[Person] = ()) -> None:
         """Um estado (quem está, luz): só entra quando muda, também em relação ao de antes de o App reiniciar."""
         if (kind, room) not in self._last:
             before = self._run('ler', 'SELECT title FROM events WHERE kind = ? AND room = ? ORDER BY id DESC LIMIT 1', (kind, room))
             self._last[kind, room] = before[0][0] if before else ''
         if title != self._last[kind, room]:
             self._last[kind, room] = title
-            self.add(Event(at, room, kind, title))
+            self.add(Event(at, room, kind, title, people=list(people)))
 
     def find(self, room: str = '', kind: str = '', limit: int = 100) -> list[Event]:
         """Os mais novos primeiro. Sem ambiente ou tipo: todos."""
-        rows = self._run('ler', "SELECT at, room, kind, title, lines FROM events WHERE (? = '' OR room = ?) AND (? = '' OR kind = ?) "
-                                'ORDER BY at DESC, id DESC LIMIT ?', (room, room, kind, kind, min(max(limit, 1), MAX_ROWS)))
-        return [Event(at, where, what, title, json.loads(lines)) for at, where, what, title, lines in rows]
+        limit = min(max(limit, 1), MAX_ROWS)
+        found = self._read(room, kind, 0.0, float('inf'), limit)
+        return found[:-limit - 1:-1]
 
     def between(self, start: float, end: float) -> list[Event]:
         """Tudo de um intervalo, do mais antigo ao mais novo."""
-        rows = self._run('ler', 'SELECT at, room, kind, title, lines FROM events WHERE at >= ? AND at < ? ORDER BY at, id', (start, end))
-        return [Event(at, where, what, title, json.loads(lines)) for at, where, what, title, lines in rows]
+        return self._read('', '', start, end, -1)
 
-    def states_before(self, at: float) -> list[tuple[str, str, str]]:
-        """Como cada ambiente estava nessa hora: (tipo, ambiente, título)."""
-        return self._run('ler', 'SELECT kind, room, title FROM events WHERE id IN '
-                                '(SELECT max(id) FROM events WHERE at < ? AND kind IN (?, ?) GROUP BY kind, room)', (at, PRESENCE, LIGHT))
+    def _read(self, room: str, kind: str, start: float, end: float, limit: int) -> list[Event]:
+        """Estados e passagens, do mais antigo ao mais novo; `limit`: no máximo os mais novos de cada (-1: todos)."""
+        found: list[Event] = []
+        values_of: tuple
+        where, values = "(? = '' OR room = ?) AND at >= ? AND at < ?", (room, room, start, end)
+        if kind != PASSAGE:
+            picked = f"SELECT id FROM events WHERE {where} AND (? = '' OR kind = ?) ORDER BY at DESC, id DESC LIMIT ?"
+            values_of = (*values, kind, kind, limit)
+            people = self._people('event_people', 'event_id', picked, values_of)
+            found += [Event(at, where_, what, title, people=people.get(ident, [])) for ident, at, where_, what, title in
+                      self._run('ler', f'SELECT id, at, room, kind, title FROM events WHERE id IN ({picked}) ORDER BY at, id', values_of)]
+        if kind in ('', PASSAGE):
+            picked, values_of = f'SELECT id FROM passages WHERE {where} ORDER BY at DESC, id DESC LIMIT ?', (*values, limit)
+            people = self._people('passage_people', 'passage_id', picked, values_of)
+            columns = ('id', 'at', 'room', 'ended', 'result', 'reason', 'cause', 'guided', 'light', 'facing', 'side')
+            for values_ in self._run('ler', f'SELECT {", ".join(columns)} FROM passages WHERE id IN ({picked}) ORDER BY at, id', values_of):
+                row = dict(zip(columns, values_))
+                seen = people.get(row['id'], [])
+                found.append(Event(row['at'], row['room'], PASSAGE, row['result'], passage_lines(row, seen), seen, row['cause'], row['light']))
+        return sorted(found, key=lambda e: e.at)
+
+    def _people(self, table: str, owner: str, picked: str, values: tuple) -> dict[int, list[Person]]:
+        """De quem é cada registro escolhido por `picked`: número do registro -> pessoas."""
+        extra = 'similarity, recognized' if table == 'passage_people' else 'NULL, 1'
+        people: dict[int, list[Person]] = {}
+        for ident, name, person, similarity, recognized in self._run(
+                'ler', f'SELECT {owner}, name, person_id, {extra} FROM {table} WHERE {owner} IN ({picked}) ORDER BY {owner}, 4 DESC', values):
+            people.setdefault(ident, []).append(Person(name, person, similarity, bool(recognized)))
+        return people
+
+    def states_before(self, at: float) -> list[Event]:
+        """Como cada ambiente estava nessa hora: o último registro de cada tipo."""
+        picked = 'SELECT max(id) FROM events WHERE at < ? GROUP BY kind, room'
+        people = self._people('event_people', 'event_id', picked, (at,))
+        return [Event(when, room, kind, title, people=people.get(ident, [])) for ident, when, room, kind, title in
+                self._run('ler', f'SELECT id, at, room, kind, title FROM events WHERE id IN ({picked})', (at,))]
 
     def count(self, numbers: dict[tuple[str, str], float], now: float) -> None:
         """Soma na hora atual: (ambiente, ou '' para o App; contador) -> valor."""
@@ -197,7 +314,7 @@ class History:
             if time.monotonic() < self._clean_at:
                 return
             self._clean_at, now = time.monotonic() + CLEAN_INTERVAL, time.time()
-        for table in ('events', 'counts', *records.TABLES):
+        for table in records.EXPIRES:
             self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (now - self.days * 86400,))
 
     def keep(self, days: float) -> None:

@@ -21,6 +21,7 @@ from facerec.hub import Hub
 from facerec.second_opinion import MAX_CALLS, MIN_PAIRS, Doubt, Job, SecondOpinion, Worker
 
 from .helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import taken
 
 MODEL = EmbeddingModel('maior:teste', 512)
 FRAME = np.full((480, 640, 3), (60, 90, 160), np.uint8)  # com cor: sem ela, o ambiente estaria no infravermelho
@@ -298,7 +299,7 @@ class EngineTest(Base):
         self.engine.process(FRAME, self.now + 2)
         self.assertEqual(self.engine.presence.seen['Ana'], left)  # vale a hora em que ela foi vista
         self.engine.process(FRAME, self.now + 6)
-        self.assertIn('Ana', self.engine.take_passages()[0]['texto'])
+        self.assertIn('Ana', taken(self.engine)[0]['texto'])
 
     def test_a_photo_or_infrared_is_never_asked(self):
         self.quality.alive = 0.1
