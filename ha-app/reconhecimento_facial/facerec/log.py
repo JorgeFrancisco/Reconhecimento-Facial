@@ -1,4 +1,4 @@
-"""Log simples com o horário (no HA, aparece na aba Log do App)."""
+"""Log simples com a data e o horário (no HA, aparece na aba Log do App)."""
 
 import sys
 import time
@@ -9,7 +9,7 @@ _reported: dict[str, float] = {}  # erro -> quando foi escrito
 
 
 def log(msg: str) -> None:
-    line = f'{time.strftime("%H:%M:%S")} {msg}'
+    line = f'{time.strftime("%d/%m/%Y %H:%M:%S")} {msg}'
     try:
         print(line, flush=True)
     except UnicodeEncodeError:

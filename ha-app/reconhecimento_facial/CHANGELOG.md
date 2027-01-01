@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.11
+
+- **Data no log:** cada linha do log do App passa a mostrar a data antes da hora (`01/01/2027 06:53:24`). O HA guarda mais
+  de um dia de log, e só com a hora os dias se confundiam.
+
 ## 1.4.10
 
 - **Botões de girar no celular:** não ficam mais destacados depois do toque, como se continuassem apertados.
