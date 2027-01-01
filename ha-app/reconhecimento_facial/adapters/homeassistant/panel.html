@@ -50,7 +50,8 @@ h2{font-size:1.1rem;margin:0}
 .visor i{position:absolute;inset:0;margin:auto}.visor s{position:absolute;border:2px solid #4caf50;border-radius:3px}
 .visor em{position:absolute;background:var(--zona);opacity:.45}
 .visor p{position:absolute;margin:0;padding:8px 14px;color:#fff;background:#000a;border-radius:8px}
-.visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778))}
+.visor:fullscreen{border-radius:0;margin:0}.visor:fullscreen :is(img,video,i){width:min(100vw,100vh*var(--forma,1.7778));height:min(100vh,100vw/var(--forma,1.7778));transform:translate(var(--x,0),var(--y,0)) scale(var(--z,1))}
+.visor:fullscreen{touch-action:none;user-select:none}.visor:fullscreen>*{pointer-events:none}
 .topo{display:flex;align-items:center;gap:6px;min-height:40px}.topo h2{flex:1;min-width:0;overflow-wrap:anywhere}
 .icones{display:flex;gap:6px}
 .icone{flex:none;width:44px;padding:0;display:grid;place-items:center;border-color:transparent;background:none}@media(hover:hover){.icone:hover{background:var(--fundo)}}
@@ -440,11 +441,49 @@ function mostrarZona(v, r) {  // só a vista deste navegador: a região vale do 
     const e = criar('em'); Object.assign(e.style, {left: x / colunas * 100 + '%', top: y / linhas * 100 + '%', width: 100 / colunas + '%', height: 100 / linhas + '%'}); return e;
   }));
 }
+function zoomCheia(visor) {  // na tela cheia: dois dedos ampliam, um arrasta, dois toques ampliam ou voltam; os desenhos acompanham
+  const MAXIMO = 5, TOQUES = 300, pontos = new Map();
+  let z = 1, x = 0, y = 0, inicio = null, andou = false, toque = null;
+  const cheia = () => document.fullscreenElement === visor;
+  const meio = () => {  // centro e distância dos dedos, contados do centro da tela
+    const p = [...pontos.values()], a = p[0], b = p[1] || a;
+    return {x: (a.x + b.x) / 2 - innerWidth / 2, y: (a.y + b.y) / 2 - innerHeight / 2, longe: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1)};
+  };
+  const por = (nz, nx, ny) => {  // a imagem nunca sai da tela
+    const forma = parseFloat(visor.style.getPropertyValue('--forma')) || 16 / 9, w = Math.min(innerWidth, innerHeight * forma);
+    const ate = (v, sobra) => Math.min(Math.max(v, -Math.max(sobra, 0) / 2), Math.max(sobra, 0) / 2);
+    z = Math.min(Math.max(nz, 1), MAXIMO); x = ate(nx, w * z - innerWidth); y = ate(ny, w / forma * z - innerHeight);
+    for (const [nome, valor] of [['--z', z], ['--x', x + 'px'], ['--y', y + 'px']]) visor.style.setProperty(nome, valor);
+  };
+  const comecar = () => { inicio = pontos.size ? {...meio(), z, px: x, py: y} : null; };
+  const emVolta = (nz, de, m) => { nz = Math.min(Math.max(nz, 1), MAXIMO); por(nz, m.x - (de.x - de.px) * nz / de.z, m.y - (de.y - de.py) * nz / de.z); };
+  visor.addEventListener('pointerdown', e => {
+    if (!cheia() || e.button || pontos.size > 1) return;
+    pontos.set(e.pointerId, {x: e.clientX, y: e.clientY}); andou = pontos.size > 1; comecar();
+  });
+  visor.addEventListener('pointermove', e => {
+    if (!pontos.has(e.pointerId)) return;
+    pontos.set(e.pointerId, {x: e.clientX, y: e.clientY}); const m = meio();
+    if (Math.hypot(m.x - inicio.x, m.y - inicio.y) > 10) andou = true;
+    if (andou) emVolta(pontos.size > 1 ? inicio.z * m.longe / inicio.longe : z, inicio, m);
+  });
+  for (const nome of ['pointerup', 'pointercancel']) visor.addEventListener(nome, e => {
+    if (!pontos.has(e.pointerId)) return;
+    const m = meio(); pontos.delete(e.pointerId); comecar();
+    if (pontos.size) return;
+    if (andou || nome === 'pointercancel') { toque = null; return; }
+    if (toque && e.timeStamp - toque.quando < TOQUES && Math.hypot(m.x - toque.x, m.y - toque.y) < 40) {
+      toque = null; z > 1 ? por(1, 0, 0) : emVolta(2.5, {...m, z, px: x, py: y}, m);
+    } else toque = {...m, quando: e.timeStamp};
+  });
+  document.addEventListener('fullscreenchange', () => { pontos.clear(); toque = null; por(1, 0, 0); });
+  addEventListener('resize', () => { if (cheia()) por(z, x, y); });  // o celular foi virado
+}
 function cartaoAmbiente(r) {
   const c = criar('div', '', 'cartao'), v = {slug: r.slug, pessoas: criar('div'), detalhes: criar('div', '', 'detalhes'),
     visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), topo: criar('div', '', 'topo'),
     ver: criar('button', '', 'icone'), cheia: criar('button', '', 'icone'), numero: 0, valido: () => vistos[r.slug] === v && aba === 'agora', aberto: lembrado('imagem/' + r.slug) !== 'nao', rodando: false};
-  v.img.alt = 'Imagem ao vivo: ' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota);
+  v.img.alt = 'Imagem ao vivo: ' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota); zoomCheia(v.visor);
   v.ver.onclick = () => { v.aberto = !v.aberto; lembrar('imagem/' + r.slug, v.aberto ? 'sim' : 'nao'); arrumar(v); };
   v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
   v.cheia.hidden = !document.fullscreenEnabled;

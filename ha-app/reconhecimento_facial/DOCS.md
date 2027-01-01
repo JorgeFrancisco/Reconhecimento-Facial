@@ -106,6 +106,8 @@ efeito. Na opção **Câmeras**, coloque uma linha por ambiente:
   de quem está na imagem) e **Foto do cadastro na lista**. Um não muda o outro, e a escolha da foto fica salva entre reinícios.
 - **Marcar rostos no vídeo** (desligado ao iniciar o App) desenha na página um quadrado sobre cada rosto que o detector acha.
   Na aba **Agora** e na ficha da pessoa, o ícone de rosto acima da imagem faz o mesmo.
+- **Zoom na tela cheia:** na aba **Agora**, abra a **Tela cheia** e aproxime com dois dedos. Um dedo arrasta a imagem, e dois toques ampliam
+  ou voltam ao normal.
 - A **galeria e o cadastro são comuns**: quem é cadastrado numa câmera é reconhecido em todas,
   e a pessoa nova pode ser cadastrada de qualquer ambiente, na aba **Pessoas**.
 - Cada câmera a mais pesa na CPU: com alguém em dois ambientes ao mesmo tempo, cada um é

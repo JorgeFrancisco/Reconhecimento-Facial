@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.14
+
+- **Zoom na tela cheia:** aproxime com dois dedos e arraste com um. Dois toques ampliam ou voltam ao normal. Os quadrados dos rostos e a
+  região de exclusão acompanham a imagem.
+
 ## 1.4.13
 
 - **Página sempre atualizada:** com o App demorando mais de 2 segundos para responder, a página aberta parava no estado antigo até
