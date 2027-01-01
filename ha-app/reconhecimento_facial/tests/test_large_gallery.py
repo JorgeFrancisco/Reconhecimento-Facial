@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -10,10 +11,13 @@ from unittest import mock
 import numpy as np
 
 from facerec.gallery import EmbeddingModel, Gallery, Identity, PeopleStore
-from facerec.gallery import people_store
+from facerec import suspect_watch
+from facerec.gallery import people_store, suspects
 from facerec.gallery.gallery import CLOSEST
 from facerec.gallery.sample import with_info
-from facerec.gallery.suspects import _medians
+from facerec.gallery.tracked import latest
+from facerec.suspect_watch import SuspectWatch
+from tests import suspects_reference as reference
 
 MODEL = EmbeddingModel('modelo', 32)
 
@@ -119,6 +123,35 @@ class LargeGalleryTest(unittest.TestCase):
         people.reverse()
         self.compare()
 
+    def test_samples_from_the_database_are_compared_without_a_copy(self):
+        self.gallery.save(force=True)
+        self.gallery = self.open()
+        self.compare()
+        stored = [e for i in self.gallery.identities for e in i.all_prototypes]
+        parts = self.gallery._matrix._base.samples.parts
+        self.assertTrue(all(any(np.shares_memory(e, matrix) for matrix, _, _ in parts) for e in stored))
+        self.assertEqual(sum(len(matrix) for matrix, _, _ in parts), len(stored))
+        # sai uma, chega outra e uma pessoa some: a linha que sobra no bloco não conta
+        mine, other, gone = self.gallery.identities[3], self.gallery.identities[7], self.gallery.identities[5]
+        out, new = mine.prototypes[0], photo(self.rng)
+        mine.prototypes = [*mine.prototypes[1:], new]
+        other.night_prototypes = [photo(self.rng)]
+        self.gallery.identities.remove(gone)
+        self.compare()
+        self.assertIs(self.gallery.evaluate(new).identity, mine)
+        self.assertLess(self.gallery.evaluate(np.asarray(out)).sim, 0.99)
+        self.gallery._matrix = type(self.gallery._matrix)()  # refeita do zero, com as do banco e as novas juntas
+        self.compare()
+
+    def test_a_calculation_does_not_keep_the_place_of_the_sample(self):
+        """O resultado de uma conta tem outros números: não pode apontar para a linha do banco."""
+        self.gallery.save(force=True)
+        sample = self.open().identities[0].prototypes[0]
+        self.assertIsNotNone(sample.place)
+        self.assertIsNotNone(with_info(sample, None).place)  # os mesmos números
+        for other in (sample * 2, sample.copy(), sample[:], np.mean([sample, sample], axis=0), with_info(sample / 2, None)):
+            self.assertIsNone(getattr(other, 'place', None))
+
     def test_runner_up_has_another_name_even_if_one_name_fills_the_list(self):
         emb = photo(self.rng)
         for i in self.gallery.identities[:CLOSEST + 5]:
@@ -146,14 +179,135 @@ class LargeGalleryTest(unittest.TestCase):
             foreign += quick
         self.assertGreater(foreign, 30)
 
-    def test_medians_in_groups_are_the_same(self):
-        owner = self.rng.permutation(np.repeat(np.arange(12), self.rng.integers(1, 7, 12)))
-        vectors = np.stack([photo(self.rng) for _ in owner])
-        mine = np.flatnonzero(owner == 4)
-        block = vectors[mine] @ vectors.T
-        table = _medians(block, owner, 12, mine, 4)
-        for person in set(range(12)) - {4}:
-            np.testing.assert_array_equal(table[:, person], np.median(block[:, owner == person], axis=1))
+    def test_index_follows_every_change(self):
+        g, people = self.gallery, self.gallery.identities
+        index = g.index
+        self.assertIs(g.index, index)
+        Identity('FACE-ENSAIO', [photo(self.rng)], name='Pessoa 1')  # não está na galeria: o índice é o mesmo
+        self.assertIs(g.index, index)
+        ana = people[1]
+        for change in (lambda: ana.prototypes.append(photo(self.rng)), lambda: ana.prototypes.pop(), lambda: setattr(ana, 'name', 'Ana'),
+                       lambda: ana.night_prototypes.extend([photo(self.rng)]), lambda: ana.night_prototypes.clear(),
+                       lambda: ana.prototypes.__setitem__(0, photo(self.rng)), lambda: people.remove(people[2]), lambda: people.insert(0, people.pop())):
+            before, index = latest(), g.index
+            change()
+            self.assertGreater(latest(), before)
+            self.assertIsNot(g.index, index)
+            self.assertEqual([id(i) for i in g.index.compared], [id(i) for i in people if i.all_prototypes])
+        self.assertIs(g.by_name('Ana'), ana)
+        self.assertIsNone(g.by_name('Pessoa 1'))
+        self.assertIs(g.get(f' {ana.id.lower()} '), ana)
+
+
+class SameAsTheWholeCheckTest(unittest.TestCase):
+    """Conferir só quem mudou, e quem isso pode afetar, dá o mesmo que conferir todos de novo."""
+
+    SIZE = 24  # com poucos números, rostos de pessoas diferentes se parecem por acaso: muitos casos no limite
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store = PeopleStore(Path(folder.name) / 'gallery.json', model=EmbeddingModel('modelo', self.SIZE))
+        self.gallery = Gallery(store, store.photos)
+        self.count = 0
+        self.seen = {'suspeitas': 0, 'pares': 0, 'suspensas': 0}
+
+    def face(self, center: np.ndarray, noise: float) -> np.ndarray:
+        v = center + noise * self.rng.standard_normal(self.SIZE) / np.sqrt(self.SIZE)
+        return with_info((v / np.linalg.norm(v)).astype(np.float32), None)
+
+    def newcomer(self) -> Identity:
+        self.count += 1
+        base = self.rng.standard_normal(self.SIZE)
+        if self.centers and self.rng.random() < 0.4:  # parente de alguém
+            base = base * 0.6 + self.centers[self.rng.integers(len(self.centers))] * np.sqrt(self.SIZE)
+        center = base / np.linalg.norm(base)
+        self.centers.append(center)
+        name = None if self.rng.random() < 0.1 else f'Pessoa {self.rng.integers(self.count)}' if self.rng.random() < 0.1 else f'Pessoa {self.count}'
+        shots = [self.face(center, self.rng.uniform(0.5, 1.3)) for _ in range(self.rng.integers(1, 14))]
+        night = [self.face(center, 1.3) for _ in range(self.rng.integers(0, 4))]
+        return Identity(f'FACE-{self.count:08X}', shots, name=name, night_prototypes=night)
+
+    def change(self) -> None:
+        people, rng = self.gallery.identities, self.rng
+        one, kind = people[rng.integers(len(people))], rng.integers(8)
+        if kind <= 2:  # uma amostra, quase sempre de outra pessoa
+            drawer = one.prototypes if rng.random() < 0.7 else one.night_prototypes
+            drawer.insert(rng.integers(len(drawer) + 1), self.face(self.centers[rng.integers(len(self.centers))], rng.uniform(0.3, 1.2)))
+        elif kind == 3 and len(one.prototypes) > 1:
+            one.prototypes.pop(rng.integers(len(one.prototypes)))
+        elif kind == 4 and len(people) > 4:
+            people.remove(one)
+        elif kind == 5:
+            people.append(self.newcomer())
+        elif kind == 6:
+            one.name = f'Pessoa {rng.integers(self.count + 1)}'
+        else:  # várias de outra pessoa de uma vez
+            copied = people[rng.integers(len(people))].prototypes[:4]  # quase iguais: nas idênticas, a ordem do empate é arbitrária
+            one.prototypes = [*one.prototypes, *(self.face(np.asarray(e), 0.05) for e in copied)]
+
+    def compare(self, watch: SuspectWatch) -> None:
+        watch.check_now()
+        last = watch._last
+        rows = reference.snapshot(self.gallery)
+        found = [s for part in reference.inspect(rows) for s in part]
+        by_place = lambda s: (s.identity_id, s.drawer, s.position)  # noqa: E731
+        self.assertEqual(sorted(last.found, key=by_place), sorted(found, key=by_place))
+        pairs = {p.ids: p.similarity for part in reference.alike_pairs(rows, found) for p in part}
+        now = {p.ids: p.similarity for p in last.pairs.values()}
+        self.assertEqual(now.keys(), pairs.keys())
+        for ids, value in pairs.items():
+            self.assertAlmostEqual(now[ids], value, places=5)
+        plan = reference.plan_suspensions(rows, found, {}, self.gallery.different_from)
+        self.assertEqual(last.plan, plan)
+        self.seen['suspeitas'] += len(found)
+        self.seen['pares'] += len(pairs)
+        self.seen['suspensas'] += sum(not p.refusal for p in plan.values())
+
+    def test_after_every_kind_of_change(self):
+        self.gallery.protect = True
+        for seed in range(6):
+            with self.subTest(seed=seed), mock.patch.object(self.gallery, 'suspend', return_value=[]):  # senão, a galeria mudaria no meio
+                self.rng, self.centers = np.random.default_rng(seed), []
+                self.gallery.identities = [self.newcomer() for _ in range(14)]
+                watch = SuspectWatch(self.gallery)
+                self.compare(watch)
+                for _ in range(40):
+                    for _ in range(self.rng.integers(1, 3)):
+                        self.change()
+                    self.compare(watch)
+        self.assertGreater(min(self.seen['suspeitas'], self.seen['pares'], self.seen['suspensas']), 100, self.seen)  # houve o que comparar
+
+    def test_only_who_changed_is_checked(self):
+        self.rng, self.centers = np.random.default_rng(1), []
+        self.gallery.identities = [Identity(f'FACE-{n:08X}', [self.face(np.eye(self.SIZE)[n], 0.3) for _ in range(5)], name=f'Pessoa {n}') for n in range(20)]
+        watch, asked = SuspectWatch(self.gallery), []
+        watch.check_now()
+        check = suspects.check
+        with mock.patch.object(suspects, 'check', side_effect=lambda crowd, name: asked.append(name) or check(crowd, name)):
+            watch.check_now()
+            self.assertEqual(asked, [])
+            self.gallery.identities[3].prototypes.append(self.face(np.eye(self.SIZE)[3], 0.3))
+            watch.check_now()
+            self.assertEqual(asked, ['Pessoa 3'])
+
+    def test_large_gallery_is_checked_outside_the_main_loop(self):
+        self.rng, self.centers = np.random.default_rng(2), []
+        self.gallery.identities = [self.newcomer() for _ in range(20)]
+        for fails in (False, True):
+            with self.subTest(fails=fails), mock.patch.object(suspect_watch, 'LARGE', 10), mock.patch.object(
+                    suspect_watch, 'inspect', side_effect=RuntimeError('x') if fails else suspects.inspect):
+                watch = SuspectWatch(self.gallery)
+                watch.tick()
+                self.assertIsNotNone(watch._work)
+                until = time.monotonic() + 20
+                while watch._work is not None and time.monotonic() < until:
+                    self.assertEqual(watch.tick(), '')
+                    time.sleep(0.005)
+                self.assertIsNone(watch._work)
+                self.assertEqual(watch._last is None, fails)
+                if not fails:
+                    self.assertEqual(watch.checked_samples, len(reference.snapshot(self.gallery)))
 
 
 if __name__ == '__main__':

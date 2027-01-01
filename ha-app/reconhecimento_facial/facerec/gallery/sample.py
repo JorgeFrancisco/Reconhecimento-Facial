@@ -28,7 +28,7 @@ SAMPLE_FORMAT = 2  # com ângulo e nota de qualidade
 UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SampleInfo:
     """None: não foi medido, ou a amostra é de antes da 1.3.33."""
 
@@ -52,14 +52,26 @@ MEASURES = ('size', 'yaw', 'pitch', 'bright', 'quality')
 
 
 class Sample(np.ndarray):
-    info: SampleInfo | None = None  # na classe: as contas criam vetores sem dados, e sem custo
-    crop: np.ndarray | None = None  # o rosto, para o segundo modelo (só na memória; ver second_opinion.py)
+    """Os campos ficam em __slots__: com centenas de milhares de amostras, um dicionário em cada uma pesa. Os que não foram postos valem
+    None, e por isso as contas criam vetores sem dados, e sem custo."""
+
+    __slots__ = ('code', 'crop', 'info', 'place')
+    info: SampleInfo | None
+    crop: np.ndarray | None  # o rosto, para o segundo modelo (só na memória; ver second_opinion.py)
+    code: str | None  # o de suspects.fingerprint, já conferido ao ler do banco
+    place: tuple[np.ndarray, int] | None  # (bloco lido do banco, linha): a comparação usa o próprio bloco (ver matrix.py)
+
+    def __getattr__(self, name: str) -> None:
+        if name in Sample.__slots__:
+            return None
+        raise AttributeError(name)
 
 
 def with_info(vector: np.ndarray, info: SampleInfo | None) -> Sample:
     """A mesma amostra (os mesmos números, sem copiar, e o mesmo rosto), com estes dados."""
     sample = np.asarray(vector).view(Sample)
-    sample.info, sample.crop = info, getattr(vector, 'crop', None)
+    sample.info = info
+    sample.crop, sample.place, sample.code = (getattr(vector, name, None) for name in ('crop', 'place', 'code'))
     return sample
 
 

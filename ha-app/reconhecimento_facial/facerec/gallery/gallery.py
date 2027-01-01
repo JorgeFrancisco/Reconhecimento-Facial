@@ -8,12 +8,14 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from operator import is_
+from typing import NamedTuple
 
 import numpy as np
 
 from ..config import clean_name
 from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
+from .crowd import Crowd
 from .matrix import SampleMatrix
 from .people_store import ACTIVITY, PeopleStore
 from .photos import PhotoStore
@@ -39,6 +41,7 @@ from .sample import (
 )
 from .suspects import ALIKE, SUPPORT, Strong, fingerprint, screen_entry
 from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample
+from .tracked import TrackedList, latest, touch, tracked
 
 MAX_PROTOTYPES = 45  # amostras por pessoa em cada conjunto de ângulo (frente e dois lados), em cada luz
 NEAR_DUPLICATE = 0.85  # amostra mais parecida que isso com uma guardada não traz informação nova
@@ -140,6 +143,20 @@ class Identity:
     face_light: dict[str, list[float]] = field(default_factory=dict)
     hue: int | None = None  # cor da pessoa na página (matiz, 0 a 179); None: ainda sem nome
 
+    def __setattr__(self, name: str, value) -> None:
+        if name in ('prototypes', 'night_prototypes'):
+            value = tracked(value)
+        elif name in ('id', 'name'):
+            self.__dict__['_touched'] = touch()
+        self.__dict__[name] = value
+        if name in ('prototypes', 'night_prototypes'):
+            self.__dict__['_touched'] = touch()
+
+    @property
+    def stamp(self) -> int:
+        """O número da última mudança nas amostras ou no nome (ver tracked.py)."""
+        return max(self._touched, self.prototypes.stamp, self.night_prototypes.stamp)  # type: ignore[attr-defined]
+
     def face_reference(self, room: str) -> float | None:
         """Brilho típico do rosto desta pessoa com boa luz nesta câmera (None com poucos quadros)."""
         values = self.face_light.get(room) or []
@@ -223,11 +240,21 @@ class Match:
     scores: dict[str, float] = field(default_factory=dict)  # semelhança com cada pessoa (nome exibido); ver CLOSEST
 
 
+class Index(NamedTuple):
+    """O que se procura a toda hora, pronto. É outro a cada mudança nas amostras, nos nomes ou em quem está cadastrado."""
+
+    stamp: int  # o da última mudança
+    compared: list[Identity]  # quem tem amostras
+    by_id: dict[str, Identity]
+    by_name: dict[str, list[Identity]]  # nome exibido
+
+
 class Gallery:
     def __init__(self, store: PeopleStore, photos: PhotoStore, fixed_names: dict[str, str] | None = None) -> None:
         self.store, self.photos = store, photos
         self.fixed_names = fixed_names or {}  # opção "Renomear IDs": ID -> nome
         data, self._dirty = store.load()
+        self._lookup: tuple[int, Index] = -1, Index(-1, [], {}, {})  # (a última mudança vista, o índice): trocados juntos
         self.identities = [Identity.from_dict(d) for d in data]
         # como cada pessoa estava na última gravação: só quem mudou é gravado
         self._stored = {} if self._dirty else {i.id: _state(i) for i, d in zip(self.identities, data, strict=True) if _as_stored(i, d)}
@@ -252,6 +279,30 @@ class Gallery:
         self.save(force=True)
 
     # ------------------------------------------------------------ básico ---
+    @property
+    def identities(self) -> TrackedList:
+        return self._identities
+
+    @identities.setter
+    def identities(self, people: list[Identity]) -> None:
+        self._identities = TrackedList(people)
+
+    @property
+    def index(self) -> Index:
+        looked, index = self._lookup
+        if looked != (now := latest()):
+            people = list(self._identities)
+            stamp = max((self._identities.stamp, *(i.stamp for i in people)))  # a mudança pode ter sido em quem não está na galeria (ensaio)
+            if stamp != index.stamp:
+                by_id: dict[str, Identity] = {}
+                by_name: dict[str, list[Identity]] = {}
+                for i in people:
+                    by_id.setdefault(i.id, i)
+                    by_name.setdefault(self.display_name(i), []).append(i)
+                index = Index(stamp, [i for i in people if i.prototypes or i.night_prototypes], by_id, by_name)
+            self._lookup = now, index
+        return index
+
     def display_name(self, identity: Identity) -> str:
         return self.fixed_names.get(identity.id) or identity.name or unknown_label(identity.id)
 
@@ -260,14 +311,13 @@ class Gallery:
         return identity.name is not None or identity.id in self.fixed_names
 
     def get(self, identity_id: str) -> Identity | None:
-        wanted = identity_id.strip().upper()
-        return next((i for i in self.identities if i.id == wanted), None)
+        return self.index.by_id.get(identity_id.strip().upper())
 
     def by_name(self, name: str | None, exclude: Identity | None = None) -> Identity | None:
         """ID que já tem esse nome exibido; prefere o que tem a melhor foto."""
         if not name:
             return None
-        found = [i for i in self.identities if i is not exclude and self.display_name(i) == name]
+        found = [i for i in self.index.by_name.get(name, ()) if i is not exclude]
         return max(found, key=lambda i: (self.photos.exists(i.id), i.photo_score), default=None)
 
     def _give_colors(self) -> bool:
@@ -343,12 +393,9 @@ class Gallery:
         scores = {n: s for n, (s, _i) in ranking}
         return Match(name, identity, sim, margin, runner_up[0] if runner_up else None, scores)
 
-    def _compared(self) -> list[Identity]:
-        return [i for i in self.identities if i.prototypes or i.night_prototypes]
-
     def _similarities(self, emb: np.ndarray) -> tuple[list[Identity], np.ndarray]:
         """A maior semelhança com cada pessoa que tem amostras."""
-        people = self._compared()
+        people = self.index.compared
         return people, self._matrix.best(people, emb)
 
     def _closest(self, emb: np.ndarray) -> list[tuple[Identity, float]]:
@@ -609,17 +656,17 @@ class Gallery:
         return sum(any(p is r for r in restored + restored_night) for p in identity.all_prototypes)
 
     # ---------------------------------------------------------- suspensão ---
-    def _named_others(self, identity: Identity) -> dict[str, list[np.ndarray]]:
-        name = self.display_name(identity)
-        others: dict[str, list[np.ndarray]] = {}
-        for other in self.identities:
-            if self.has_name(other) and (label := self.display_name(other)) != name:
-                others.setdefault(label, []).extend(other.all_prototypes)
-        return others
+    def closest_other(self, name: str, emb: np.ndarray) -> tuple[str | None, float]:
+        """A pessoa mais parecida que não tem esse nome."""
+        people, sims = self._similarities(emb)
+        for n in np.argsort(-sims):
+            if (other := self.display_name(people[n])) != name:
+                return other, float(sims[n])
+        return None, 0.0
 
     def _like_other(self, name: str, emb: np.ndarray) -> bool:
         """Alguma outra pessoa com nome tem SUPPORT amostras parecidas com esta? É o mínimo da evidência forte."""
-        people, found = self._compared(), Counter[str]()
+        people, found = self.index.compared, Counter[str]()
         counts = self._matrix.alike(people, emb, ALIKE - 0.001)  # a folga cobre o arredondamento da conta
         for n in np.flatnonzero(counts):
             if self.has_name(people[n]):
@@ -632,8 +679,8 @@ class Gallery:
         name = self.display_name(identity)
         if not any(self._like_other(name, e) for e in embs):  # sem isso não há evidência forte, e comparar tudo seria à toa
             return [Strong('evidências insuficientes para suspender')] * len(embs)
-        own = [e for i in self.identities if self.display_name(i) == name for e in i.all_prototypes]
-        return screen_entry(embs, own, self._named_others(identity), self.different_from(name))
+        own = [e for i in self.index.by_name.get(name, ()) for e in i.all_prototypes]
+        return screen_entry(embs, own, Crowd(self), name, self.different_from(name))
 
     def different_from(self, name: str) -> frozenset[str]:
         """Nomes que o usuário confirmou serem de outra pessoa, mesmo com o rosto muito parecido."""
@@ -806,7 +853,7 @@ class Gallery:
 
     def best_photo(self, name: str) -> bytes | None:
         """Melhor foto entre os IDs com esse nome exibido."""
-        found = [i for i in self.identities if self.display_name(i) == name and self.photos.exists(i.id)]
+        found = [i for i in self.index.by_name.get(name, ()) if self.photos.exists(i.id)]
         if not found:
             return None
         return self.photos.read(max(found, key=lambda i: i.photo_score).id)

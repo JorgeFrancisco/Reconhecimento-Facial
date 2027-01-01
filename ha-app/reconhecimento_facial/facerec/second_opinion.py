@@ -123,7 +123,9 @@ class SecondOpinion:
         self.pairs = gallery.store.read_pairs(model)  # impressão digital da amostra -> números do maior
         self._by_id: dict[str, np.ndarray] = {}  # ID -> os pares das amostras dele
         self._learning: list[Job] = []
-        self._signature: tuple | None = None
+        self._seen = -1  # a última mudança da galeria que já foi vista (ver tracked.py)
+        self._mine: dict[str, tuple[int, list[str]]] = {}  # ID -> (o número da última mudança, os códigos das amostras)
+        self._held: set[str] = set()  # os códigos das suspensas
         self._dirty, self._saved_at = False, 0.0
 
     # -------------------------------------------------------------- pares ---
@@ -145,33 +147,49 @@ class SecondOpinion:
             if job.result is not None:
                 self.pairs[job.code] = job.result
                 self._dirty = True
-        samples = [(i, s) for i in self.gallery.identities for s in i.all_prototypes]
-        signature = tuple((i.id, id(s), self.gallery.has_name(i)) for i, s in samples)
-        if done or signature != self._signature:
-            self._signature = signature
-            self._match_up(samples)
+        if done or self.gallery.index.stamp != self._seen:
+            self._seen = self.gallery.index.stamp
+            self._match_up({j.code for j in done})
         if done and not self._learning:
             counts = ', '.join(f'{self.gallery.display_name(i)} {self.count(i)}' for i in self.gallery.identities if self.count(i))
             log(f'Amostras do segundo modelo: {counts or "nenhuma"} (ele ajuda quem tem {MIN_PAIRS} ou mais)')
         self.save()
 
-    def _match_up(self, samples: list[tuple[Identity, np.ndarray]]) -> None:
+    def _match_up(self, arrived: set[str]) -> None:
+        """Revê só quem mudou e quem tem uma amostra cujo par chegou agora (`arrived`)."""
         asked = {j.code for j in self._learning}
-        found: dict[str, list[np.ndarray]] = {}
-        codes = {s.code for s in self.gallery.quarantine.samples}  # suspensa: pode ser restaurada
-        for identity, sample in samples:
-            code = fingerprint(sample)
-            codes.add(code)
+        people = self.gallery.index.by_id
+        first, before, self._mine = not self._mine, self._mine, {}
+        lost = {code for i in before.keys() - people.keys() for code in before[i][1]}
+        self._by_id = {i: v for i, v in self._by_id.items() if i in people}
+        for identity in people.values():
+            stamp, codes = before.get(identity.id, (-1, []))
+            if changed := identity.stamp != stamp:
+                lost.update(codes)
+                stamp, codes = identity.stamp, [fingerprint(s) for s in identity.all_prototypes]
+                self._ask(identity, codes, asked)
+            self._mine[identity.id] = stamp, codes
+            if changed or not arrived.isdisjoint(codes):
+                self._gather(identity.id, codes)
+        held, self._held = self._held, {s.code for s in self.gallery.quarantine.samples}  # suspensa: pode ser restaurada
+        if first or arrived or lost or held - self._held:
+            self._forget_unused()
+
+    def _gather(self, identity_id: str, codes: list[str]) -> None:
+        self._by_id.pop(identity_id, None)
+        if found := [self.pairs[code] for code in codes if code in self.pairs]:
+            self._by_id[identity_id] = np.stack(found)
+
+    def _forget_unused(self) -> None:
+        for code in self.pairs.keys() - self._held - {code for _, codes in self._mine.values() for code in codes}:
+            del self.pairs[code]
+
+    def _ask(self, identity: Identity, codes: list[str], asked: set[str]) -> None:
+        for sample, code in zip(identity.all_prototypes, codes, strict=True):
             crop = getattr(sample, 'crop', None)
-            if code in self.pairs:
-                found.setdefault(identity.id, []).append(self.pairs[code])
-            elif crop is not None and code not in asked and self.gallery.has_name(identity):  # visitante: só com nome
+            if crop is not None and code not in self.pairs and code not in asked and self.gallery.has_name(identity):  # visitante: só com nome
                 self._learning.append(self.worker.add(Job(crop, code)))
                 sample.crop = None  # type: ignore[attr-defined]
-        gone = self.pairs.keys() - codes
-        for code in gone:
-            del self.pairs[code]
-        self._by_id = {identity_id: np.stack(v) for identity_id, v in found.items()}
 
     def count(self, identity: Identity) -> int:
         return len(self._by_id.get(identity.id, ()))

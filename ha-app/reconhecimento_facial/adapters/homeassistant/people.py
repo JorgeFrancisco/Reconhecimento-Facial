@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,7 @@ from facerec import guided, photo_swap
 from facerec.config import clean_name
 from facerec.gallery import MIN_PHOTO_SCORE, Identity
 from facerec.gallery.sample import rooms_text, sample_rows, sides_count
-from facerec.render import hex_color, row_color
+from facerec.render import NO_COLOR, hex_color
 from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
@@ -27,9 +28,15 @@ if TYPE_CHECKING:
 
 SAMPLE_COLUMNS = {'data': 'Data', 'ambiente': 'Ambiente', 'entrada': 'Origem', 'luz': 'Luminosidade', 'rosto_px': 'Rosto (px)',
                   'lateral': 'Lateral (°)', 'vertical': 'Vertical (°)', 'brilho': 'Brilho', 'qualidade': 'Qualidade'}
+PAGE = 60  # pessoas mostradas de cada vez
 NEW = 'nova'  # no lugar do ID: a foto da pessoa nova
 IDENTIFY = 'Informar quem é'
 GONE = 'Este cadastro não existe mais'
+
+
+def plain(text: str) -> str:
+    """Sem acentos nem maiúsculas, para a busca."""
+    return ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c)).casefold()
 
 
 def short_count(number: int) -> str:
@@ -60,6 +67,7 @@ PHOTO_TIP = (f'A nota vai de 0 a 1000. Boa: {GOOD_PHOTO_SCORE:.0f} ou mais. Acei
 class PeoplePage:
     def __init__(self, app: HomeAssistantApp) -> None:
         self.app, self.hub, self.gallery, self.tasks = app, app.hub, app.gallery, app.tasks
+        self._order: tuple[int, list[tuple[str, Identity]]] = -1, []
         self._offer: tuple[object, str] = None, ''  # pessoa nova mostrada e o código dela
         self.actions = {
             'rename': lambda r: self.hub.rename(self._id(r), self._text(r, 'name')),
@@ -184,9 +192,25 @@ class PeoplePage:
         return jpeg
 
     # ------------------------------------------------------------- galeria ---
-    def overview(self) -> dict:
-        people = sorted(self.gallery.identities, key=lambda i: (not self.gallery.has_name(i), self.gallery.display_name(i).casefold(), i.created_at))
-        return {'people': [self._card(i) for i in people], 'empty': 'Nenhuma pessoa cadastrada', 'offer': self._new_person(),
+    def _sorted(self) -> list[tuple[str, Identity]]:
+        """(texto em que a busca procura, pessoa), por nome e com os visitantes no fim. Só é refeito quando o cadastro muda."""
+        stamp, people = self._order
+        if stamp != (now := self.gallery.index.stamp):
+            people = [(f'{plain(self.gallery.display_name(i))} {i.id.casefold()}', i) for i in sorted(self.gallery.identities, key=lambda i: (
+                not self.gallery.has_name(i), self.gallery.display_name(i).casefold(), i.created_at))]
+            self._order = now, people
+        return people
+
+    def overview(self, search: str = '', limit: str = '') -> dict:
+        """`search`: parte do nome ou do ID; `limit`: quantas mostrar."""
+        everyone, wanted = self._sorted(), plain(search.strip()[:100])
+        found = [i for text, i in everyone if wanted in text] if wanted else [i for _, i in everyone]
+        shown = found[:int(limit) if limit.isdecimal() and len(limit) < 7 else PAGE]
+        total = _amount(len(found), 'pessoa', 'pessoas')
+        return {'people': [self._card(i) for i in shown], 'empty': 'Nenhuma pessoa encontrada' if wanted else 'Nenhuma pessoa cadastrada',
+                'search': 'Buscar por nome ou ID' if len(everyone) > PAGE else '',
+                'total': '' if len(everyone) <= PAGE or not found else f'Mostrando {len(shown)} de {total}' if len(shown) < len(found) else total,
+                'more': {'button': 'Mostrar mais', 'limit': len(shown) + PAGE} if len(shown) < len(found) else None, 'offer': self._new_person(),
                 'offer_status': self.hub.enrollment.status, 'suspects': self._suspects(), 'suspended': self._suspended(), 'pairs': self._pairs()}
 
     def colors(self) -> dict[str, str]:
@@ -199,9 +223,10 @@ class PeoplePage:
                 for i in list(self.gallery.identities) if self.gallery.has_name(i)]
 
     def _card(self, identity: Identity) -> dict:
-        row = self.app.person_row(self.gallery.display_name(identity), '')
+        named = self.gallery.has_name(identity)
         return {
-            'id': identity.id, 'name': row.name, 'color': hex_color(row_color(row)),
+            'id': identity.id, 'name': self.gallery.display_name(identity) if named else 'Visitante',
+            'color': hex_color(self.gallery.color(identity) if named else NO_COLOR),
             # muda quando a foto muda: a página só a busca de novo nesse caso
             'photo': f'{identity.photo_score:.2f}' if self.gallery.has_photo(identity) else '',
             'lines': [_amount(len(identity.all_prototypes), 'amostra', 'amostras'), f'Último reconhecimento: {self._last(identity)}'],

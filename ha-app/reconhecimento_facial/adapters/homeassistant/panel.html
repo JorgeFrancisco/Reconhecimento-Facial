@@ -145,7 +145,9 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 <section id="pessoas" aria-label="Pessoas" hidden>
 <h1>Pessoas</h1>
 <div id="novidade"></div>
+<div class="barra" id="busca" hidden><input type="search" id="procurado" autocomplete="off"><span id="achados" role="status"></span></div>
 <div class="galeria" id="galeria"></div>
+<div class="barra" id="mais"></div>
 <div id="conferencia"></div>
 </section>
 <section id="historico" aria-label="Histórico" hidden>
@@ -765,6 +767,9 @@ function mostrarEspera(w) {
   });
   if (w) $('espera').querySelector('.texto-espera').textContent = w.text;
 }
+let quantas = '', digitando = 0;
+async function buscar() { try { await lerPessoas(); } catch (e) { recado(e.message, true); } }
+$('procurado').oninput = () => { quantas = ''; clearTimeout(digitando); digitando = setTimeout(buscar, 300); };
 function mostrarPessoas(d) {
   renovar('novidade', [d.offer, !d.offer && d.offer_status], ([o, texto]) => {
     if (!o) return texto ? criar('p', texto) : null;
@@ -778,6 +783,8 @@ function mostrarPessoas(d) {
     t.append(criar('b', p.name), criar('small', p.id), ...p.lines.map(l => criar('small', l)));
     b.append(rosto(p.id, p.photo, p.name), t); b.onclick = () => abrir('pessoa', p.id); return b;
   }) : criar('p', d.empty));
+  $('busca').hidden = !d.search; $('procurado').placeholder = d.search; $('procurado').setAttribute('aria-label', d.search || 'Buscar'); $('achados').textContent = d.total;
+  renovar('mais', d.more, m => m && botao(m.button, '', () => { quantas = m.limit; return buscar(); }));
   renovar('conferencia', [d.suspects, d.suspended, d.pairs], ([suspeitas, suspensas, parecidos]) => [
     lista('Amostras suspeitas', suspeitas),
     lista('Amostras suspensas', suspensas, i => botao('Restaurar', '', () => pedir({action: 'restore', choice: i.choice}))),
@@ -1051,7 +1058,10 @@ async function lerPessoas() {
     const pedida = JSON.stringify(recorte); lidoEm = Date.now();
     try { const d = await chamar('api/stats?' + new URLSearchParams(recorte), null, 60); if (aba === 'estatisticas' && pedida === JSON.stringify(recorte)) mostrarEstatisticas(d); } catch (e) { lidoEm = 0; throw e; }
   }
-  if (aba === 'pessoas') { const d = await chamar('api/people'); if (aba === 'pessoas') mostrarPessoas(d); }
+  if (aba === 'pessoas') {
+    const pedido = new URLSearchParams({search: $('procurado').value, limit: quantas}).toString(), d = await chamar('api/people?' + pedido);
+    if (aba === 'pessoas' && pedido === new URLSearchParams({search: $('procurado').value, limit: quantas}).toString()) mostrarPessoas(d);
+  }
   if (aba !== 'pessoa') return;
   const quem = ficha;
   try { const d = await chamar('api/person?id=' + encodeURIComponent(quem)); if (aba === 'pessoa' && quem === ficha) mostrarFicha(d); }

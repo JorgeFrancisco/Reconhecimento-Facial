@@ -174,6 +174,13 @@ class OriginTest(Base):
         self.assertIsNone(info_of(ana.prototypes[0]))
         self.assertEqual(info_of(ana.night_prototypes[0]), INFO)
 
+    def test_each_sample_is_light(self):
+        """Sem dicionário em cada amostra: com centenas de milhares, ele pesa."""
+        sample = with_info(np.ones(4, np.float32), SampleInfo('Sala'))
+        self.assertFalse(hasattr(sample, '__dict__') or hasattr(sample.info, '__dict__'))
+        self.assertEqual([(sample + 1).info, sample.crop, sample.place], [None] * 3)
+        self.assertFalse(hasattr(sample, 'outro'))
+
     def test_average_of_several_frames(self):
         a, b, c = (seen(self.person, room=r, at=t, size=s) for r, t, s in (('Sala', 1.0, 100), ('Sala', 3.0, 120), ('X', 2.0, 200)))
         info = merge_info([a, b, c, self.person])

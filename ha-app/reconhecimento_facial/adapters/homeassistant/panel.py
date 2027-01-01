@@ -634,7 +634,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/records':
             self._reply(lambda: self._json(200, self._records(query)))
         elif path == 'api/people':
-            self._answer(lambda: self._gallery().overview())
+            self._answer(lambda: self._gallery().overview(query.get('search', [''])[0], query.get('limit', [''])[0]))
         elif path == 'api/person':
             self._answer(lambda: self._gallery().person(ident))
         elif path == 'api/join':

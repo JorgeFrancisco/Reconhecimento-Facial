@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sqlite3
+import sys
 import time
 from collections.abc import Iterable, Iterator
 from functools import partial
@@ -70,8 +71,12 @@ def decode(rows: list[tuple], size: int) -> list[Stored]:
     for n, (row, code) in enumerate(zip(rows, fingerprints(block), strict=True)):
         ident, person_id, known_as, light, *info, _ = row
         good = bool(fits[n]) and code == known_as
+        info = [sys.intern(v) if type(v) is str else v for v in info]  # o ambiente e a origem se repetem
         origin = SampleInfo(*info) if any(v is not None for v in info) else None
-        found.append(Stored(ident, person_id, known_as, light, with_info(block[n], origin) if good else None))
+        sample = with_info(block[n], origin) if good else None
+        if sample is not None:
+            sample.place, sample.code = (block, n), code
+        found.append(Stored(ident, sys.intern(person_id), known_as, sys.intern(light), sample))
     return found
 
 

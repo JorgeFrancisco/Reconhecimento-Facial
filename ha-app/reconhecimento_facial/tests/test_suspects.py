@@ -124,12 +124,12 @@ class RuleTest(SuspectsTest):
     def test_entry_needs_a_base_and_three_evidences(self):
         ana, bia = random_person(), random_person()
         own = photos_of(ana, 8)
-        self.assertIsNone(entry_evidence(photos_of(ana, 10), own, {}))
-        self.assertIsNone(entry_evidence(photos_of(bia, 10), own[:2], {}))
-        self.assertIsNone(entry_evidence([], own, {}))
-        who, evidence, _ = entry_evidence(photos_of(bia, 10), own, {'Bia': photos_of(bia, 8)})
+        self.assertIsNone(entry_evidence(photos_of(ana, 10), own, lambda mean: (None, 0.0)))
+        self.assertIsNone(entry_evidence(photos_of(bia, 10), own[:2], lambda mean: (None, 0.0)))
+        self.assertIsNone(entry_evidence([], own, lambda mean: (None, 0.0)))
+        who, evidence, _ = entry_evidence(photos_of(bia, 10), own, lambda mean: ('Bia', float((np.stack(photos_of(bia, 8)) @ mean).max())))
         self.assertEqual((who, len(evidence)), ('Bia', 4))
-        self.assertIsNone(entry_evidence(photos_of(bia, 10), own, {})[0])
+        self.assertIsNone(entry_evidence(photos_of(bia, 10), own, lambda mean: (None, 0.0))[0])
 
 
 class WatchTest(SuspectsTest):

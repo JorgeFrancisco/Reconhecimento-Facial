@@ -9,26 +9,100 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from dataclasses import replace
 from collections import Counter
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 from .gallery import Gallery
+from .gallery.crowd import DARK, NORMAL, Crowd
 from .gallery.suspects import (
-    DARK, ENTRY, NORMAL, OTHER_PERSON, Pair, Row, Strong, Suspicion, alike_pairs, entry_evidence, fingerprint, inspect,
-    plan_suspensions, snapshot,
+    ENTRY, OTHER_PERSON, Checked, Pair, Strong, Suspicion, alike_pairs, entry_evidence, fingerprint, inspect, plan_suspensions,
 )
 from .gallery.suspended import FROM_GALLERY, SuspendedSample
 from .log import error_text, log, note
 
 CHECK_INTERVAL = 60.0  # s entre conferências, e só se alguma amostra mudou
+LARGE = 10_000  # amostras a partir das quais a conferência roda fora do laço principal: uma pessoa só já o atrasaria
+MAX_REST = 0.5  # s de pausa, no máximo, depois de cada pessoa: metade do tempo fica para o reconhecimento
+THREAD_NAME = 'suspeitas'
 MAX_HISTORY = 200  # alertas encerrados que ficam no registro
 MIXED = 1 / 3  # com essa parte do cadastro sob suspeita, não dá para saber qual é a pessoa certa
 ONLY_WARNING = 'Apenas aviso: ela permanece em uso'
 SUSPENDED = 'suspensa: fora do reconhecimento, guardada e pode ser restaurada'
 LEGEND = 'As suspeitas permanecem em uso; as suspensas ficam guardadas, fora do reconhecimento, e podem ser restauradas'
+
+
+class Round:
+    """Uma conferência: só de quem mudou desde a anterior e de quem isso pode afetar. Não muda nada na galeria."""
+
+    def __init__(self, gallery: Gallery, crowd: Crowd, before: Round | None) -> None:
+        self.gallery, self.crowd = gallery, crowd
+        self.changed = crowd.changed_since(before.crowd if before is not None else None)
+        self.gone = before is not None and any(name not in crowd.at for name in before.crowd.names)
+        self.known: dict[str, Checked] = {k: c for k, c in before.known.items() if k in crowd.at} if before is not None else {}
+        self.pairs: dict[tuple[str, str], Pair] = before.pairs if before is not None else {}
+        self.found: list[Suspicion] = []
+        self.plan: dict[tuple, Strong] = {}
+        self.spent, self.cancelled = 0.0, False
+        self.error: Exception | None = None
+        self._steps = self._inspection()
+        self._thread: threading.Thread | None = None
+
+    def _inspection(self) -> Iterator[bool]:
+        fresh: dict[str, Checked] = {}
+        if self.changed or self.gone:
+            for part in inspect(self.crowd, self.changed, self.known):
+                fresh |= part
+                yield True
+        names = {*self.changed, *(k for k, c in fresh.items() if k not in self.known or self.known[k].found != c.found)}
+        self.known |= fresh
+        self.pairs = {k: p for k, p in self.pairs.items() if all(name in self.crowd.at and name not in names for name in k)}
+        for pairs in alike_pairs(self.crowd, self.known, names):
+            self.pairs |= pairs
+            yield True
+        self._conclude()
+
+    def _conclude(self) -> None:
+        """O que há de suspeito, sem as que o usuário já liberou, e o que pode ser suspenso."""
+        held = self.gallery.quarantine
+        found = [s for name in sorted((k for k, c in self.known.items() if c.found), key=self.crowd.at.__getitem__) for s in self.known[name].found]
+        self.found = [s for s in found if s.sample not in held.released.get(s.identity_id, [])]
+        if self.gallery.protect and self.found:
+            out = Counter(s.person for s in held.samples if s.origin == FROM_GALLERY)
+            self.plan = plan_suspensions(self.crowd, self.found, out, self.gallery.different_from)
+
+    def step(self) -> bool:
+        """Confere mais uma pessoa. Falso: terminou."""
+        start = time.perf_counter()
+        more = next(self._steps, False)
+        self.spent += time.perf_counter() - start
+        return more
+
+    def advance(self) -> bool:
+        """Uma volta do laço principal. Falso: terminou."""
+        if self.crowd.total <= LARGE:
+            return self.step()
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
+            self._thread.start()
+        if self._thread.is_alive():
+            return True
+        if self.error is not None:
+            raise self.error
+        return False
+
+    def _run(self) -> None:
+        try:
+            before = 0.0
+            while not self.cancelled and self.step():
+                time.sleep(min(self.spent - before, MAX_REST))
+                before = self.spent
+        except Exception as e:  # noqa: BLE001 - quem avisa é o laço principal
+            self.error = e
 
 
 class SuspectWatch:
@@ -42,13 +116,11 @@ class SuspectWatch:
         self.checked_at = 0.0
         self.checked_samples = 0
         self.cost_ms = 0.0  # tempo de processamento da última conferência
-        self._rows: list[Row] = []
-        self._seen: list[tuple] | None = None  # amostras da última conferência
-        self._work: Iterator[list[Suspicion]] | None = None
+        self._last: Round | None = None  # a última conferência que terminou
+        self._work: Round | None = None  # a que está em andamento
+        self._again = False  # confere de novo mesmo sem mudança nas amostras: o usuário decidiu algo
+        self._crowd: Crowd | None = None  # as amostras, já sem as que a última conferência suspendeu
         self._found: list[Suspicion] = []
-        self._pairs: list[Pair] = []  # cadastros parecidos demais, na última conferência
-        self._new_pairs: list[Pair] = []  # ... e na que está em andamento
-        self._spent = 0.0
         self._next_check = 0.0
         self._load()
 
@@ -59,13 +131,13 @@ class SuspectWatch:
         try:
             warning = self.take_entries()
             if self._work is not None:
-                self._step()
+                self._advance(self._work.advance())
             elif time.monotonic() >= self._next_check:
                 self._next_check = time.monotonic() + CHECK_INTERVAL
                 self._start()
             return warning
         except Exception as e:  # noqa: BLE001
-            self._work = None
+            self._stop()
             if (text := error_text('conferir as amostras', e)) is not None:
                 log(text)
             return ''
@@ -73,46 +145,42 @@ class SuspectWatch:
     def check_now(self) -> None:
         """A conferência inteira de uma vez (comando do computador e testes)."""
         self.take_entries()
-        self._seen = self._work = None
+        self._recheck()
         self._start()
         while self._work is not None:
-            self._step()
+            self._advance(self._work.step())
+
+    def _stop(self) -> None:
+        if self._work is not None:
+            self._work.cancelled = True
+            self._work = None
+
+    def _recheck(self) -> None:
+        """Recomeça já, mesmo que as amostras sejam as mesmas."""
+        self._stop()
+        self._again, self._next_check = True, 0.0
 
     def _start(self) -> None:
-        rows = snapshot(self.gallery)
-        # as amostras guardadas em _rows continuam vivas: o id() delas não é reaproveitado
-        seen = [(r.identity_id, r.person, r.drawer, id(r.sample)) for r in rows]
-        if seen == self._seen:
+        before = self._last.crowd if self._last is not None else None
+        if before is not None and before.stamp == self.gallery.index.stamp and not self._again:
             return
-        self._rows, self._seen, self._found, self._spent = rows, seen, [], 0.0
-        self._new_pairs = []
-        self._work = self._inspection(rows)
+        work = Round(self.gallery, Crowd(self.gallery, before), self._last)
+        if before is None or work.changed or work.gone or self._again:
+            self._work = work
 
-    def _inspection(self, rows: list[Row]) -> Iterator[list[Suspicion]]:
-        yield from inspect(rows)
-        for pairs in alike_pairs(rows, self._found):
-            self._new_pairs += pairs
-            yield []
-
-    def _step(self) -> None:
-        assert self._work is not None
-        start = time.perf_counter()
-        found = next(self._work, None)
-        self._spent += time.perf_counter() - start
-        if found is None:
-            self._work = None
-            self._finish()
-        else:
-            self._found += found
+    def _advance(self, more: bool) -> None:
+        if not more and (work := self._work) is not None:
+            self._work, self._last, self._again = None, work, False
+            self._finish(work)
+            work.crowd.release()
 
     # ----------------------------------------------------------- alertas ---
-    def _finish(self) -> None:
+    def _finish(self, work: Round) -> None:
         now, before = time.time(), self.alerts
-        people = {r.identity_id: r.person for r in self._rows}
-        self._found = [s for s in self._found if s.sample not in self.gallery.quarantine.released.get(s.identity_id, [])]
-        self._pairs = self._new_pairs
-        plan = self._suspend()
-        current = self._current(now, plan)
+        people = {m.identity_id: m.person for m in work.crowd.members.values()}
+        self._found, self._crowd = work.found, work.crowd
+        self._suspend(work)
+        current = self._current(now, work.plan)
         for key, alert in before.items():
             if key in current or alert['id'] not in people:
                 continue  # ID apagado (ou juntado a outro): o registro dele também sai
@@ -126,31 +194,29 @@ class SuspectWatch:
             self.history.append({**alert, 'ate': now, 'fim': why})
             note(f'Suspeita encerrada em {alert["pessoa"]} ({alert["id"]}): {why}')
         self.history = [a for a in self.history if a['id'] in people][-MAX_HISTORY:]
-        first, self.alerts, self.checked_at, self.checked_samples = not self.checked_at, current, now, len(self._rows)
-        self.cost_ms = round(self._spent * 1000, 1)
+        first, self.alerts, self.checked_at, self.checked_samples = not self.checked_at, current, now, self._crowd.total
+        self.cost_ms = round(work.spent * 1000, 1)
         self.version += 1
         if current.keys() != before.keys() or first:
             note(f'Amostras conferidas: {self.checked_samples} em {self.cost_ms:.0f} ms, {self.count} sob suspeita')
         self._save()
 
-    def _suspend(self) -> dict[tuple, Strong]:
-        """Suspende o que tem evidências fortes. Devolve por que as outras não foram suspensas."""
-        if not self.gallery.protect:
-            return {}
-        out = Counter(s.person for s in self.gallery.quarantine.samples if s.origin == FROM_GALLERY)
-        plan = plan_suspensions(self._rows, self._found, out, self.gallery.different_from)
-        rows = {(r.identity_id, r.drawer, r.position): r for r in self._rows}
-        wanted = [(s.identity_id, s.drawer == DARK, rows[s.identity_id, s.drawer, s.position].sample, plan[s.key])
-                  for s in self._found if s.key in plan and not plan[s.key].refusal]
-        records = self.gallery.suspend(wanted) if wanted else []
+    def _suspend(self, work: Round) -> None:
+        """Suspende o que tem evidências fortes."""
+        strong = [s for s in self._found if s.key in work.plan and not work.plan[s.key].refusal]
+        if not strong or not self.gallery.protect:
+            return
+        rows = {(r.identity_id, r.drawer, r.position): r for name in {s.person for s in strong} for r in work.crowd.rows(name)}
+        records = self.gallery.suspend([(s.identity_id, s.drawer == DARK, rows[s.identity_id, s.drawer, s.position].sample, work.plan[s.key])
+                                        for s in strong])
         self._note_suspended(records)
         gone = {(r.identity_id, r.code) for r in records}
         self._found = [s for s in self._found if (s.identity_id, s.sample) not in gone]
         if records:  # as que ficaram mudaram de posição
-            self._rows, people = snapshot(self.gallery), {s.identity_id for s in self._found}
-            now_at = {(r.identity_id, r.drawer, fingerprint(r.sample)): r.position for r in self._rows if r.identity_id in people}
+            self._crowd = now = Crowd(self.gallery, work.crowd)
+            now_at = {(r.identity_id, r.drawer, fingerprint(r.sample)): r.position
+                      for person_id in {s.identity_id for s in self._found} for r in now.rows_of(person_id)}
             self._found = [replace(s, position=now_at[s.identity_id, s.drawer, s.sample]) for s in self._found]
-        return plan
 
     def _note_suspended(self, records: list[SuspendedSample]) -> None:
         for r in records:
@@ -198,8 +264,7 @@ class SuspectWatch:
         self.gallery.entries = [e for e in self.gallery.entries if e[0].id != identity_id]
         self.alerts = {k: a for k, a in self.alerts.items() if identity_id not in (a['id'], a.get('parece_id'))}
         self.history = [a for a in self.history if a['id'] != identity_id]
-        self._seen = self._work = None
-        self._next_check = 0.0
+        self._recheck()
         self.version += 1
         self._save()
 
@@ -207,7 +272,7 @@ class SuspectWatch:
     def _similar(self) -> list[tuple[tuple[str, str], float | None, bool]]:
         """Pares parecidos demais e pares já confirmados: (IDs, semelhança, confirmado?). Os sem resposta primeiro."""
         known = {(pair[0], pair[1]) for pair in self.gallery.quarantine.different}
-        found = {(min(p.ids), max(p.ids)): p.similarity for p in self._pairs}
+        found = {(min(p.ids), max(p.ids)): p.similarity for p in (self._last.pairs.values() if self._last is not None else ())}
         pairs = [(ids, found.get(ids), ids in known) for ids in dict.fromkeys([*found, *sorted(known)])]
         alive = [p for p in pairs if len({self._who(i, False) for i in p[0]} - {None}) == 2]
         return sorted(alive, key=lambda p: (p[2], -(p[1] or 0)))
@@ -228,8 +293,7 @@ class SuspectWatch:
         first, second = (self._who(i, False) for i in ids)
         if not self.gallery.set_different(ids, different):
             return 'Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'
-        self._seen = self._work = None  # confere de novo já, com a resposta
-        self._next_check = 0.0
+        self._recheck()
         self.version += 1
         if not different:
             text = f'Confirmação desfeita entre {first} e {second}. O que já está suspenso continua suspenso'
@@ -242,7 +306,9 @@ class SuspectWatch:
 
     def _current(self, now: float, plan: dict[tuple, Strong]) -> dict[str, dict]:
         """Os alertas desta conferência; os que já existiam mantêm a data, os novos vão para o log."""
-        total, suspects = Counter(r.person for r in self._rows), Counter(s.person for s in self._found)
+        assert self._crowd is not None
+        suspects = Counter(s.person for s in self._found)
+        total = {name: int(self._crowd.sizes[self._crowd.at[name]]) for name in suspects}
         current: dict[str, dict] = {}
         for s in self._found:
             key = '|'.join(str(part) for part in s.key)
@@ -264,8 +330,9 @@ class SuspectWatch:
     def _still_there(self, alert: dict) -> list[dict]:
         """As amostras do alerta que continuam na galeria, com a posição de agora."""
         wanted = {a['amostra'] for a in alert['amostras']}
-        return [{'amostra': mark, 'gaveta': r.drawer, 'posicao': r.position} for r in self._rows
-                if r.identity_id == alert['id'] and (mark := fingerprint(r.sample)) in wanted]
+        assert self._crowd is not None
+        return [{'amostra': mark, 'gaveta': r.drawer, 'posicao': r.position} for r in self._crowd.rows_of(alert['id'])
+                if (mark := fingerprint(r.sample)) in wanted]
 
     def take_entries(self) -> str:
         """Confere o que acabou de entrar num cadastro que já existia, comparado com o que havia antes."""
@@ -278,17 +345,13 @@ class SuspectWatch:
                             f'{blocked[0].resembles}, não {blocked[0].person}, e {"ficou suspensa" if len(blocked) == 1 else "ficaram suspensas"}')
         for identity, before, new in entries:
             name = self.gallery.display_name(identity)
-            others: dict[str, list] = {}
-            for other in self.gallery.identities:
-                if (other_name := self.gallery.display_name(other)) != name:
-                    others.setdefault(other_name, []).extend(other.all_prototypes)
-            verdict = entry_evidence(new, before, others)
+            verdict = entry_evidence(new, before, partial(self.gallery.closest_other, name))
             if verdict is None:
                 continue
             who, evidence, measures = verdict
             fresh = {id(e) for e in new}
             samples = [{'amostra': fingerprint(r.sample), 'gaveta': r.drawer, 'posicao': r.position}
-                       for r in snapshot(self.gallery) if r.identity_id == identity.id and id(r.sample) in fresh]
+                       for r in Crowd.rows_in(identity, name) if id(r.sample) in fresh]
             if not samples:
                 continue
             resembles = self.gallery.by_name(who)

@@ -26,14 +26,16 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .crowd import Crowd
+
 if TYPE_CHECKING:
     from .gallery import Gallery
 
 OTHER_PERSON = 'parece outra pessoa'
 MISFIT = 'não combina com o cadastro'
 ENTRY = 'entrou sem combinar com o cadastro'
-NORMAL, DARK = 'luminosidade normal', 'luminosidade baixa'
 
+ROUNDING = 1e-5  # folga nas contas que só separam quem precisa da conta exata
 CLOSER = 0.10  # mediana com a outra pessoa - mediana com o próprio cadastro
 ALIKE = 0.40  # semelhança a partir da qual duas amostras contam como parecidas
 SUPPORT = 3  # amostras da outra pessoa parecidas com esta (uma só pode ser coincidência)
@@ -89,6 +91,8 @@ class Suspicion:
 
 def fingerprint(sample) -> str:
     """Identifica uma amostra pelo conteúdo, com o arredondamento do arquivo da galeria (5 casas)."""
+    if (code := getattr(sample, 'code', None)) is not None:
+        return code
     rounded = np.asarray(sample, np.float32).round(5).astype(np.float64)
     return hashlib.sha256(np.rint(rounded * 1e5).astype('<i4').tobytes()).hexdigest()[:10]
 
@@ -109,52 +113,37 @@ def _n(value: float) -> str:
     return f'{value:.2f}'.replace('.', ',')
 
 
-def _medians(block: np.ndarray, owner: np.ndarray, people: int, mine: np.ndarray, me: int) -> np.ndarray:
-    """Mediana da semelhança de cada amostra da pessoa `me` com o conjunto de cada pessoa (sem ela mesma)."""
-    table = np.empty((len(block), people))
-    order = np.argsort(owner, kind='stable')  # as amostras de cada pessoa, juntas
-    sizes = np.bincount(owner, minlength=people)
-    starts = np.cumsum(sizes) - sizes
-    for size in np.unique(sizes):  # todas as pessoas com essa quantidade de uma vez: uma por uma, seriam milhares de contas
-        who = np.flatnonzero(sizes == size)
-        columns = order[starts[who][:, None] + np.arange(size)]
-        table[:, who] = np.median(block[:, columns], axis=2)
-    if len(mine) > 1:
-        own = block[:, mine].copy()
-        others = own[~np.eye(len(mine), dtype=bool)].reshape(len(mine), -1)
-        table[:, me] = np.median(others, axis=1)
-    else:
-        table[:, me] = np.nan
-    return table
+def _own_medians(own: np.ndarray) -> np.ndarray:
+    """Mediana da semelhança de cada amostra da pessoa com as outras dela."""
+    size = len(own)
+    return np.median(own[~np.eye(size, dtype=bool)].reshape(size, -1), axis=1)
 
 
-def judge(block: np.ndarray, columns: np.ndarray, owner: np.ndarray, medians: np.ndarray,
-          k: int) -> tuple[str, int | None, list[str], dict[str, float]] | None:
-    """Julga a amostra `k` de uma pessoa: (tipo, outra pessoa, evidências, medidas), ou None se nada indica erro.
+def judge(row: np.ndarray, k: int, own: np.ndarray, own_median: float, me: int, others: np.ndarray,
+          crowd: Crowd) -> tuple[tuple[str, int | None, list[str], dict[str, float]] | None, bool]:
+    """Julga a amostra `k` da pessoa `me`: (tipo, outra pessoa, evidências, medidas), ou None se nada indica erro; e se alguma outra
+    pessoa chega perto de ser a dona dela, o que pode mudar quando o cadastro de alguém mudar.
 
-    `block`: semelhança das amostras dela com todas; `columns`: quais são as dela; `owner`: de quem é cada
-    uma; `medians`: ver `_medians`.
+    `row`: semelhança dela com todas; `own`: as da pessoa entre si; `others`: quem pode ter a mediana bastante alta (ver `_possible`).
     """
-    i = int(columns[k])
-    row, me = block[k], int(owner[i])
-    mine = columns[columns != i]
-    if len(mine) < MIN_OWN:
-        return None  # cadastro pequeno demais: não há com que comparar
-    own_median = float(medians[k, me])
+    mine = np.flatnonzero(np.arange(len(own)) != k)
     measures = {'mediana_propria': round(own_median, 3)}
-    if medians.shape[1] > 1:
-        others = np.where(np.arange(medians.shape[1]) == me, -np.inf, medians[k])
-        other = int(np.argmax(others))
-        median = float(others[other])
-        theirs = row[owner == other]
+    medians = [float(np.median(row[crowd.span(n)])) for n in others]
+    near = any(median - own_median >= CLOSER and _top(row[crowd.span(n)]) >= ALIKE for n, median in zip(others, medians, strict=True))
+    if near:
+        best = int(np.argmax(medians))
+        other, median = int(others[best]), medians[best]
+        theirs = row[crowd.span(other)]
         if median - own_median >= CLOSER and _top(theirs) >= ALIKE:
             evidence = [f'mais perto do conjunto da outra pessoa (mediana {_n(median)}) que do próprio '
                         f'({_n(own_median)})']
             alike = int((theirs >= ALIKE).sum())
             if alike >= SUPPORT:
                 evidence.append(f'parecida com {alike} de {len(theirs)} amostras da outra pessoa')
-            order = np.argsort(-np.where(np.arange(len(row)) == i, -np.inf, row))[:min(NEIGHBOURS, len(row) - 1)]
-            votes = int((owner[order] == other).sum())
+            rest = row.copy()
+            rest[crowd.starts[me] + k] = -np.inf  # ela mesma
+            order = _highest(rest, min(NEIGHBOURS, len(row) - 1))
+            votes = int((crowd.owner(order) == other).sum())
             if votes > len(order) / 2:
                 evidence.append(f'{votes} das {len(order)} mais parecidas da galeria são da outra pessoa')
             if own_median < FOREIGN:
@@ -162,16 +151,19 @@ def judge(block: np.ndarray, columns: np.ndarray, owner: np.ndarray, medians: np
             measures |= {'mediana_outra': round(median, 3), 'melhores_outra': round(_top(theirs), 3),
                          'parecidas_outra': alike, 'votos_outra': votes}
             if len(evidence) >= MIN_EVIDENCE:
-                return OTHER_PERSON, other, evidence, measures
+                return (OTHER_PERSON, other, evidence, measures), near
+    return _misfit(own, k, mine, measures), near
+
+
+def _misfit(own: np.ndarray, k: int, mine: np.ndarray, measures: dict) -> tuple[str, None, list[str], dict[str, float]] | None:
     # as poucas muito parecidas com ela podem ter entrado juntas (a mesma pessoa errada): não a defendem
-    allies = mine[row[mine] >= ALIKE]
-    rest = mine[row[mine] < ALIKE]
+    allies, rest = mine[own[k, mine] >= ALIKE], mine[own[k, mine] < ALIKE]
     if len(rest) < MISFIT_MIN_OTHERS or len(allies) > len(mine) * MISFIT_MAX_ALLIES:
         return None
-    rest_median, rest_best = float(np.median(row[rest])), _top(row[rest])
+    rest_median, rest_best = float(np.median(own[k, rest])), _top(own[k, rest])
     if rest_median >= MISFIT_MEDIAN or rest_best >= MISFIT_BEST:
         return None
-    coherence = float(np.median(block[np.ix_(np.searchsorted(columns, rest), rest)][np.triu_indices(len(rest), 1)]))
+    coherence = float(np.median(own[np.ix_(rest, rest)][np.triu_indices(len(rest), 1)]))
     if coherence < COHERENT:
         return None
     measures |= {'mediana_restante': round(rest_median, 3), 'melhores_restante': round(rest_best, 3),
@@ -184,60 +176,74 @@ def judge(block: np.ndarray, columns: np.ndarray, owner: np.ndarray, medians: np
     return MISFIT, None, evidence, measures
 
 
-@dataclass(frozen=True)
-class Row:
-    """Uma amostra da galeria, no momento da conferência."""
-
-    identity_id: str
-    person: str
-    drawer: str
-    position: int
-    sample: np.ndarray
-    named: bool = True  # visitante sem nome não conta para suspender
+def _highest(row: np.ndarray, n: int) -> np.ndarray:
+    """Posições dos `n` maiores valores."""
+    return np.argpartition(-row, n - 1)[:n] if n < len(row) else np.arange(len(row))
 
 
-def snapshot(gallery: Gallery) -> list[Row]:
-    """As amostras da galeria agora. Só guarda referências: nada é copiado nem alterado."""
-    return [Row(identity.id, gallery.display_name(identity), drawer, position, sample, gallery.has_name(identity))
-            for identity in gallery.identities
-            for drawer, samples in ((NORMAL, identity.prototypes), (DARK, identity.night_prototypes))
-            for position, sample in enumerate(samples, 1)]
+def _possible(counts: np.ndarray, sizes: np.ndarray) -> np.ndarray:
+    """Quem pode ter a mediana no limite ou acima: metade dos valores tem de chegar a ele. Dispensa a mediana de quase todos."""
+    return np.asarray(counts >= np.maximum(1, sizes // 2))
 
 
-def inspect(rows: list[Row]) -> Iterator[list[Suspicion]]:
-    """Confere uma pessoa por vez (quem chama pode espalhar o trabalho): as suspeitas dela."""
-    if not rows:
-        return
-    people = list(dict.fromkeys(row.person for row in rows))  # dois IDs com o mesmo nome são a mesma pessoa
-    index = {name: n for n, name in enumerate(people)}
-    owner = np.array([index[row.person] for row in rows])
-    vectors = np.stack([row.sample for row in rows])  # np.stack copia: as amostras originais não são tocadas
-    for me in range(len(people)):
-        columns = np.flatnonzero(owner == me)
-        found = []
-        if len(columns) > MIN_OWN:
-            block = vectors[columns] @ vectors.T
-            medians = _medians(block, owner, len(people), columns, me)
-            for k, i in enumerate(columns):
-                verdict = judge(block, columns, owner, medians, k)
-                if verdict is None:
-                    continue
+@dataclass
+class Checked:
+    """O que se sabe de uma pessoa. Continua valendo enquanto as amostras dela, e as de quem chega perto, forem as mesmas."""
+
+    found: list[Suspicion]
+    near: bool  # alguma amostra chega perto de ser de outra pessoa: revista a cada mudança de qualquer um
+    alike: list[str]  # quem talvez seja parecido demais com ela (ver alike_pairs)
+
+
+def check(crowd: Crowd, name: str) -> tuple[Checked, list[str]]:
+    """Confere as amostras de uma pessoa. Devolve também as outras que têm alguma amostra parecida com as dela."""
+    me = crowd.at[name]
+    rows, sims = crowd.rows(name), crowd.samples.sims(crowd.vectors(name))
+    size, own = len(rows), sims[:, crowd.span(me)]
+    touched = np.asarray(crowd.at_least(sims, ALIKE).any(axis=0))
+    together = crowd.at_least(sims, SAME_PERSON - ROUNDING).sum(axis=0)
+    alike: np.ndarray = together * 8 >= size * crowd.sizes  # a mediana de alike_pairs deixa as suspeitas de fora: folga para até metade de cada um
+    touched[me] = alike[me] = False
+    result = Checked([], False, [crowd.names[n] for n in np.flatnonzero(alike)])
+    if size > MIN_OWN:
+        medians = _own_medians(own)
+        possible = _possible(crowd.at_least(sims, (medians + CLOSER - ROUNDING)[:, None]), crowd.sizes)
+        possible[:, me] = False
+        for k, row in enumerate(rows):
+            verdict, near = judge(sims[k], k, own, float(medians[k]), me, np.flatnonzero(possible[k]), crowd)
+            result.near |= near
+            if verdict is not None:
                 kind, other, evidence, measures = verdict
-                row = rows[int(i)]
-                resembles = people[other] if other is not None else None
-                resembles_id = next((r.identity_id for r in rows if r.person == resembles), None) if resembles else None
-                found.append(Suspicion(row.identity_id, row.person, fingerprint(row.sample), row.drawer, row.position,
-                                       kind, resembles_id, resembles, tuple(evidence), measures))
-        yield found
+                resembles = crowd.names[other] if other is not None else None
+                result.found.append(Suspicion(row.identity_id, row.person, fingerprint(row.sample), row.drawer, row.position, kind,
+                                              crowd.groups[resembles][0].identity_id if resembles else None, resembles, tuple(evidence), measures))
+    return result, [crowd.names[n] for n in np.flatnonzero(touched)]
+
+
+def inspect(crowd: Crowd, changed: list[str], known: dict[str, Checked]) -> Iterator[dict[str, Checked]]:
+    """Confere quem mudou e, depois, só as pessoas em quem isso pode fazer diferença. Uma por vez (quem chama pode espalhar o trabalho).
+
+    O julgamento de uma amostra só muda se mudar o cadastro dela, se ela já chegava perto de ser de outra pessoa ou se alguma amostra nova
+    se parecer com ela: sem isso, falta a evidência obrigatória.
+    """
+    done, again = set(changed), {name for name, c in known.items() if c.near}
+    for name in changed:
+        result, touched = check(crowd, name)
+        again.update(touched)
+        yield {name: result}
+    for name in again - done:
+        if name in crowd.at:
+            yield {name: check(crowd, name)[0]}
 
 
 def find_suspects(gallery: Gallery) -> list[Suspicion]:
     """Todas as amostras suspeitas da galeria."""
-    return [s for found in inspect(snapshot(gallery)) for s in found]
+    crowd = Crowd(gallery)
+    return [s for part in inspect(crowd, crowd.names, {}) for c in part.values() for s in c.found]
 
 
 def entry_evidence(new: list[np.ndarray], own: list[np.ndarray],
-                   others: dict[str, list[np.ndarray]]) -> tuple[str | None, list[str], dict[str, float]] | None:
+                   closest_other: Callable[[np.ndarray], tuple[str | None, float]]) -> tuple[str | None, list[str], dict[str, float]] | None:
     """As amostras que vão entrar num cadastro (`own`) parecem de outra pessoa? (quem, evidências, medidas).
 
     Depois de guardadas, muitas amostras erradas de uma vez se defendem umas às outras. Por isso o
@@ -259,8 +265,9 @@ def entry_evidence(new: list[np.ndarray], own: list[np.ndarray],
         evidence.append(f'a mediana delas com as {len(own)} que já havia é {_n(median)}')
     if alike <= len(new) / 3:
         evidence.append(f'só {alike} de {len(new)} se parecem com alguma do cadastro')
-    who, closest = max(((name, float((np.stack(v) @ mean).max())) for name, v in others.items() if v),
-                       key=lambda x: x[1], default=(None, 0.0))
+    if len(evidence) < MIN_EVIDENCE - 1:
+        return None
+    who, closest = closest_other(mean)
     if who is not None and closest >= ALIKE and closest - best >= CLOSER:
         evidence.append(f'a média delas parece mais {who} ({_n(closest)}) que esta pessoa ({_n(best)})')
         measures['media_com_a_outra'] = round(closest, 3)
@@ -316,14 +323,10 @@ def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.nd
         'votos_outra': votes, 'entre_os_cadastros': round(crossed, 3)})
 
 
-def _trusted(rows: list[Row], found: list[Suspicion]) -> dict[str, np.ndarray]:
-    """As amostras sem suspeita de cada pessoa com nome."""
+def _clean(crowd: Crowd, name: str, found: list[Suspicion]) -> np.ndarray:
+    """Quais amostras da pessoa contam: as sem suspeita, de quem tem nome. Verdadeiro ou falso, na ordem de Crowd.rows."""
     doubtful = {(s.identity_id, s.drawer, s.position) for s in found}
-    trusted: dict[str, list[np.ndarray]] = {}
-    for row in rows:
-        if row.named and (row.identity_id, row.drawer, row.position) not in doubtful:
-            trusted.setdefault(row.person, []).append(row.sample)
-    return {name: np.stack(samples) for name, samples in trusted.items()}
+    return np.array([r.named and (r.identity_id, r.drawer, r.position) not in doubtful for r in crowd.rows(name)], bool)
 
 
 @dataclass(frozen=True)
@@ -334,16 +337,47 @@ class Pair:
     similarity: float
 
 
-def alike_pairs(rows: list[Row], found: list[Suspicion]) -> Iterator[list[Pair]]:
-    """Os pares em que a trava da mesma pessoa vale, uma pessoa por vez."""
-    ids = {row.person: row.identity_id for row in reversed(rows)}
-    clean = [(name, samples) for name, samples in _trusted(rows, found).items() if len(samples) >= STRONG_BASE]
-    for n, (name, samples) in enumerate(clean):
-        crossed = [(other, float(np.median(samples @ theirs.T))) for other, theirs in clean[n + 1:]]
-        yield [Pair((ids[name], ids[other]), value) for other, value in crossed if value >= SAME_PERSON]
+def alike_pairs(crowd: Crowd, known: dict[str, Checked], names: set[str]) -> Iterator[dict[tuple[str, str], Pair]]:
+    """Os pares de `names` com qualquer pessoa em que a trava da mesma pessoa vale, uma pessoa por vez."""
+    def trusted(name: str) -> np.ndarray:
+        return crowd.vectors(name)[_clean(crowd, name, known[name].found)]
+
+    mixed = [name for name, c in known.items() if len(c.found) * 2 > crowd.sizes[crowd.at[name]]]  # `Checked.alike` não vale para eles
+    for name in names:
+        samples, pairs = trusted(name), {}
+        others = crowd.names if name in mixed else {*known[name].alike, *mixed}
+        for other in others if len(samples) >= STRONG_BASE else ():
+            theirs = trusted(other)
+            if other == name or len(theirs) < STRONG_BASE:
+                continue
+            value = float(np.median(samples @ theirs.T))
+            if value >= SAME_PERSON:
+                first, second = sorted((name, other), key=crowd.at.__getitem__)
+                pairs[first, second] = Pair((crowd.groups[first][0].identity_id, crowd.groups[second][0].identity_id), value)
+        yield pairs
 
 
-def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[str, int],
+def _rivals(crowd: Crowd, sample: np.ndarray, name: str, own: np.ndarray, doubtful: dict[str, list[Suspicion]]) -> dict[str, np.ndarray]:
+    """As outras pessoas que podem mudar o resultado de `strong_evidence`: as de mediana alta e as donas das amostras mais parecidas."""
+    counts, sims = crowd.sizes.copy(), crowd.samples.sims(sample)
+    for other, found in doubtful.items():
+        if other in crowd.at:
+            out = ~_clean(crowd, other, found)
+            sims[crowd.span(n := crowd.at[other])][out] = -np.inf
+            counts[n] -= out.sum()
+    named = np.array([members[0].named for members in crowd.groups.values()], bool)
+    eligible = named & (counts >= STRONG_BASE)
+    if name in crowd.at:
+        eligible[crowd.at[name]] = False
+    limit = float(np.median(own @ sample)) + STRONG_CLOSER - ROUNDING if len(own) else 0.0
+    wanted = np.flatnonzero(eligible & _possible(crowd.at_least(sims, limit), counts))
+    sims[~np.repeat(eligible, crowd.sizes)] = -np.inf
+    closest = crowd.owner(_highest(sims, min(NEIGHBOURS, len(sims))))
+    return {(other := crowd.names[n]): crowd.vectors(other)[_clean(crowd, other, doubtful.get(other, []))]
+            for n in np.unique([*wanted, *closest]).astype(int) if eligible[n]}
+
+
+def plan_suspensions(crowd: Crowd, found: list[Suspicion], suspended: dict[str, int],
                      different: Callable[[str], frozenset[str]] = lambda name: frozenset()) -> dict[tuple, Strong]:
     """Quais das suspeitas "parece outra pessoa" podem ser suspensas (`Suspicion.key` -> julgamento).
 
@@ -351,14 +385,15 @@ def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[st
     passando disso, nenhuma é suspensa, porque o lado errado pode ser o outro. `different`: nome -> pessoas que o
     usuário confirmou serem outras.
     """
-    clean = _trusted(rows, found)
-    samples = {(r.identity_id, r.drawer, r.position): r for r in rows}
+    doubtful: dict[str, list[Suspicion]] = {}
+    for s in found:
+        doubtful.setdefault(s.person, []).append(s)
     plan: dict[tuple, Strong] = {}
-    for person in {s.person for s in found}:
-        mine = [s for s in found if s.person == person]
-        out = suspended.get(person, 0)
-        total = sum(r.person == person for r in rows) + out
-        others = {name: v for name, v in clean.items() if name != person}
+    for person, mine in doubtful.items():
+        rows, out = crowd.rows(person), suspended.get(person, 0)
+        samples = {(r.identity_id, r.drawer, r.position): r for r in rows}
+        total = len(rows) + out
+        own = crowd.vectors(person)[_clean(crowd, person, mine)]
         for s in mine:
             if s.kind != OTHER_PERSON:
                 continue
@@ -368,22 +403,19 @@ def plan_suspensions(rows: list[Row], found: list[Suspicion], suspended: dict[st
             elif len(mine) + out > total * MAX_SHARE:
                 plan[s.key] = Strong(f'excesso de suspeitas ({len(mine) + out} de {total}): o lado errado pode ser o outro')
             else:
-                plan[s.key] = strong_evidence(row.sample, clean.get(person, np.empty((0, len(row.sample)))), others,
-                                              different(person))
+                plan[s.key] = strong_evidence(row.sample, own, _rivals(crowd, row.sample, person, own, doubtful), different(person))
     return plan
 
 
-def screen_entry(new: list[np.ndarray], own: list[np.ndarray], others: dict[str, list[np.ndarray]],
-                 different: frozenset[str] = frozenset()) -> list[Strong]:
-    """Julga cada amostra que vai entrar num cadastro, contra o que ele tinha ANTES: assim, muitas erradas de
+def screen_entry(new: list[np.ndarray], own: list[np.ndarray], crowd: Crowd, name: str, different: frozenset[str] = frozenset()) -> list[Strong]:
+    """Julga cada amostra que vai entrar no cadastro de `name`, contra o que ele tinha ANTES: assim, muitas erradas de
     uma vez não se defendem, nem tiram o lugar das boas. Se a maioria é da mesma outra pessoa, são todas:
     chegam juntas, da mesma captura.
     """
     if not new:
         return []
-    base = np.stack(own) if own else np.empty((0, len(new[0])))
-    stacked = {name: np.stack(v) for name, v in others.items() if v}
-    result = [strong_evidence(e, base, stacked, different) for e in new]
+    base = np.stack(own) if own else np.empty((0, len(new[0])), np.float32)
+    result = [strong_evidence(e, base, _rivals(crowd, e, name, base, {}), different) for e in new]
     strong = [r for r in result if not r.refusal]
     for who in {r.resembles for r in strong}:
         same = [r for r in strong if r.resembles == who]

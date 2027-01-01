@@ -9,6 +9,7 @@ from unittest import mock
 
 from adapters.homeassistant import storage
 from adapters.homeassistant.people import NEW, Refused, short_count
+from facerec.gallery import Identity
 from facerec.enrollment import Candidate
 from facerec.gallery import Gallery
 from facerec.gallery.suspects import Strong, fingerprint
@@ -50,6 +51,26 @@ class PeoplePageTest(AppTest):
         self.assertTrue(all(len(row) == len(ana['samples']['head']) for row in ana['samples']['rows']))
         with self.assertRaises(Refused):
             self.page.person('FACE-00000000')
+
+    def test_a_large_gallery_is_searched_and_shown_in_parts(self):
+        shown = self.page.overview()
+        self.assertEqual((shown['search'], shown['total'], shown['more']), ('', '', None))  # cabe tudo: sem busca
+        names = ['João', 'joana', *(f'Pessoa {n:03}' for n in range(130))]
+        self.gallery.identities.extend(Identity(f'FACE-{n:08X}', [sample_of(random_person())], name=name) for n, name in enumerate(names, 0xA00))
+        shown = self.page.overview()
+        self.assertEqual((len(shown['people']), shown['total'], shown['more']['limit']), (60, 'Mostrando 60 de 134 pessoas', 120))
+        self.assertEqual([p['name'] for p in shown['people'][:3]], ['Ana', 'joana', 'João'])
+        everyone = self.page.overview(limit='180')
+        self.assertEqual((len(everyone['people']), everyone['total'], everyone['more']), (134, '134 pessoas', None))
+        self.assertEqual(everyone['people'][-1]['name'], 'Visitante')  # no fim
+        for search, found in (('joao', ['João']), (' JOA ', ['joana', 'João']), ('face-00000a02', ['Pessoa 000']), ('ninguém', [])):
+            with self.subTest(search=search):
+                self.assertEqual([p['name'] for p in self.page.overview(search)['people']], found)
+        self.assertEqual(self.page.overview('ninguém')['empty'], 'Nenhuma pessoa encontrada')
+        for limit in ('-1', 'x', '9' * 30, '²'):
+            self.assertEqual(len(self.page.overview(limit=limit)['people']), 60)
+        self.gallery.by_name('João').name = 'Zeca'
+        self.assertEqual((self.page.overview('joao')['people'], len(self.page.overview('zeca')['people'])), ([], 1))
 
     def test_rename_and_delete_only_with_the_name_typed(self):
         self.assertIn('se chama Bia', self.do('rename', id=self.who, name='Bia')['message'])

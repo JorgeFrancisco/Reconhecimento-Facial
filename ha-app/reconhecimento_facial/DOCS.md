@@ -155,7 +155,7 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 
 - **Agora:** a pessoa nova ou o visitante que espera um nome, com um botão para informar quem é, e quem está em cada ambiente, com o ID, a cor de cada pessoa (a mesma da galeria) e se ela está na imagem agora ou em quanto tempo sai do ambiente, a luz e a situação da câmera, atualizados a cada 3 segundos. Mostra também a
   imagem ao vivo e, se a câmera girar (ONVIF, com usuário e senha no `source`), os botões de direção e o passo do movimento.
-- **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
+- **Pessoas:** a galeria (com mais de 60 pessoas, em partes e com busca por nome ou ID), a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra.
 - **Histórico:** quem esteve em cada ambiente, as passagens e as mudanças de luz dos últimos 30 dias, só com texto e números.
 - **Estatísticas:** os números de hoje, de 7 ou de 30 dias, de todos os ambientes ou de um só. **Resumo** traz as passagens, os rostos detectados e quem

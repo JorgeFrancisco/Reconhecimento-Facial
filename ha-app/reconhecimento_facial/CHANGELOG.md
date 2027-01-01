@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.1
+
+- **Menos memória em cadastros grandes:** a comparação usa as amostras como vieram do banco, sem outra cópia dos números, e os dados de cada uma ocupam
+  menos. Com 20 mil pessoas e 200 mil amostras, de 1,2 GB para 740 MB.
+- Aba Pessoas: com mais de 60 pessoas, a lista aparece em partes, com o botão "Mostrar mais" e busca por nome ou ID.
+- Amostras suspeitas: depois da primeira conferência, só é conferido quem mudou e quem pode ser afetado. Em cadastros com mais de 10 mil
+  amostras, a conferência roda em segundo plano, com pausas.
+- Segundo modelo: só são revistas as pessoas que mudaram.
+- Comparação mais rápida em cadastros grandes: o App sabe quando o cadastro mudou, sem verificar todas as pessoas a cada rosto.
+- As regras de reconhecimento e de suspeita são as mesmas.
+
 ## 1.12.0
 
 - **Amostras em banco próprio:** os números das amostras passam dos arquivos para o `samples.db`, separado do banco do App. Na primeira partida elas são

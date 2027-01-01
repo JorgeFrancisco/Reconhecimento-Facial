@@ -92,6 +92,9 @@ def face_live(frame: np.ndarray, face, mesher, draw_mesh) -> tuple[np.ndarray, n
     return crop, mesh
 
 
+NO_COLOR = (150, 150, 150)  # de quem não tem nome
+
+
 def row_color(row: Row) -> tuple[int, int, int]:
     """Cor da pessoa na lista (BGR); cinza para quem não tem nome."""
-    return (row.color or name_color(row.name)) if row.known else (150, 150, 150)
+    return (row.color or name_color(row.name)) if row.known else NO_COLOR
