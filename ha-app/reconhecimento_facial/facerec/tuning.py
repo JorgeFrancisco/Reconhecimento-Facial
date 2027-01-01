@@ -67,11 +67,11 @@ OPTIONS = (
            WHOLE, 30, 20, 300, 1, live=True),
     Option('suspend_samples', LEARNING, 'Suspender amostras de outra pessoa', 'Com evidências fortes, a amostra que é de outra pessoa sai do reconhecimento. Ela não é '
            'apagada e pode ser restaurada. Desligado, o App só avisa.', SWITCH, True, live=True),
-    Option('presence_timeout', PRESENCE, 'Tempo de presença (s)', 'Por quanto tempo a pessoa continua no ambiente depois da última vez que foi vista.', WHOLE, 20, 5, 3600, 1),
+    Option('presence_timeout', PRESENCE, 'Tempo de presença (s)', 'Por quanto tempo a pessoa continua no ambiente depois da última vez que foi vista.', WHOLE, 40, 5, 3600, 1),
     Option('fps', PRESENCE, 'Quadros por segundo', 'Quantas imagens o App analisa por segundo com alguém no ambiente.', NUMBER, 4, 0.5, 15, 0.5),
     Option('motion_sensitivity', PRESENCE, 'Sensibilidade a movimento', 'Parte da imagem que precisa mudar para o App procurar rostos na hora. Menor: mais sensível.',
            NUMBER, 0.04, 0, 1, 0.01),
-    Option('idle_interval', PRESENCE, 'Intervalo com o ambiente vazio (s)', 'Com ninguém no ambiente, o App procura rostos uma vez a cada intervalo.', NUMBER, 0.5, 0.2, 10, 0.1),
+    Option('idle_interval', PRESENCE, 'Intervalo com o ambiente vazio (s)', 'Com ninguém no ambiente, o App procura rostos uma vez a cada intervalo.', NUMBER, 1, 0.2, 10, 0.1),
     Option('quiet_interval', PRESENCE, 'Intervalo com a câmera parada (s)', 'O mesmo, com o sensor de movimento da câmera desligado. Com a imagem parada há 10 s, mesmo sem sensor, espera o dobro; se algo mudar, procura na hora.',
            NUMBER, 2.5, 0.2, 30, 0.1),
     Option('detector', WORK, 'Modelo que procura rostos', 'SCRFD acha mais rostos de perfil e usa menos processador.', CHOICE, 'scrfd',

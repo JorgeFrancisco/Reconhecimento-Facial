@@ -458,8 +458,8 @@ ganha o final `.juntado`. Nada é criado: IDs que não existem mais são ignorad
 ## Consumo de processamento
 
 Com alguém no ambiente, o App procura rostos em todos os quadros (opção **Quadros por
-segundo**, 4 por padrão). Com o ambiente vazio, procura 2 vezes por segundo (opção
-**Intervalo com o ambiente vazio**, 0,5 s), ou na hora se houver uma mudança grande na imagem.
+segundo**, 4 por padrão). Com o ambiente vazio, procura uma vez por segundo (opção
+**Intervalo com o ambiente vazio**, 1 s), ou na hora se houver uma mudança grande na imagem.
 
 Com alguém já reconhecido com certeza, o App economiza de duas formas:
 

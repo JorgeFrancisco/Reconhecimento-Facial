@@ -1,5 +1,5 @@
 name: Reconhecimento Facial
-version: "1.4.6"
+version: "1.4.7"
 slug: reconhecimento_facial
 description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada ambiente, sem gravar vídeo (só no Juntar amostras, se você ligar)
 url: https://github.com/JorgeFrancisco/Reconhecimento-Facial
@@ -29,14 +29,14 @@ options:
   margin: 0.06
   learn_threshold: 0.6
   learn_min_quality: 0.35
-  presence_timeout: 20
+  presence_timeout: 40
   fps: 4
   detector: scrfd
   threads: 2
   parallel_cameras: true
   min_enroll_face_size: 30
   motion_sensitivity: 0.04
-  idle_interval: 0.5
+  idle_interval: 1.0
   quiet_interval: 2.5
   confirm_people: true
   suspend_samples: true

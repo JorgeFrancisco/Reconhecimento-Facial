@@ -82,8 +82,8 @@ class EngineTest(unittest.TestCase):
         self.now = 1000.0
 
     def settings(self):
-        # reconhece e detecta em todo quadro (o ritmo econômico tem testes próprios)
-        return Settings(recheck_interval=0.0, steady_interval=0.0)
+        # reconhece e detecta em todo quadro (o ritmo econômico tem testes próprios); com o ambiente vazio, a cada 2 quadros
+        return Settings(recheck_interval=0.0, steady_interval=0.0, idle_interval=0.5)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -1695,7 +1695,7 @@ class CameraMotionTest(unittest.TestCase):
     tearDown = EngineTest.tearDown
 
     def settings(self):
-        return Settings(cameras=[CameraConfig('Sala', 'a', motion_entity='binary_sensor.sala_motion_alarm')])
+        return Settings(cameras=[CameraConfig('Sala', 'a', motion_entity='binary_sensor.sala_motion_alarm')], idle_interval=0.5)
 
     def empty_frames(self, seconds):
         self.detector.faces = []

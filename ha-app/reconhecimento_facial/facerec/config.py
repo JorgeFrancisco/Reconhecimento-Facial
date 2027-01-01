@@ -116,14 +116,14 @@ class Settings:
     learn_threshold: float = 0.6  # semelhança mínima para guardar amostra nova
     # qualidade mínima (eDifFIQA) do rosto para aprender; rosto pequeno (longe da câmera) tem nota baixa
     learn_min_quality: float = 0.35
-    presence_timeout: float = 20  # s que a pessoa continua "no ambiente" depois de vista
+    presence_timeout: float = 40  # s que a pessoa continua "no ambiente" depois de vista
     fps: float = 4  # quadros analisados por segundo
     threads: int = 2  # núcleos de CPU por modelo
     # várias câmeras analisadas ao mesmo tempo (ver together.py), que dividem os núcleos; False: em fila
     parallel_cameras: bool = True
     min_enroll_face_size: int = 30  # px mínimos do rosto para amostra de pessoa nova
     motion_sensitivity: float = 0.04  # fração da imagem que precisa mudar para detectar na hora
-    idle_interval: float = 0.5  # s entre detecções com o ambiente vazio
+    idle_interval: float = 1.0  # s entre detecções com o ambiente vazio
     # s entre detecções com o ambiente vazio e o sensor de movimento da câmera desligado (economia)
     quiet_interval: float = 2.5
     # pessoa já reconhecida com certeza: o reconhecimento só confere de novo depois desse tempo

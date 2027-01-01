@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7
+
+- **Padrões novos na aba Ajustes:** **Tempo de presença** passa de 20 para 40 segundos, e **Intervalo com o ambiente vazio**, de 0,5 para
+  1 segundo. Os valores que você já salvou não mudam.
+
 ## 1.4.6
 
 - **Histórico no celular:** os filtros **Ambiente** e **Mostrar** ficam alinhados, com a mesma largura.
