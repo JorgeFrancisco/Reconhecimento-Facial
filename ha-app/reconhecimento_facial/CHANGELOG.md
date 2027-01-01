@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5
+
+- **Aba Agora:** o ícone da luminosidade ganhou cor: amarelo com luminosidade normal, lilás com luminosidade baixa e vermelho com o
+  infravermelho ligado.
+- **Abas no celular:** as cinco cabem na tela, sem precisar arrastar a barra para achar a aba Ajustes.
+
 ## 1.4.4
 
 - **Ficha da pessoa:** o total de **Reconhecimentos** aparece abreviado a partir de mil, como 3,6 mil e 13,2 mil. Só o texto muda: o

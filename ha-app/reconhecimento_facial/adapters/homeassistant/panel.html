@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reconhecimento Facial</title>
 <style>
-:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sobre:#fff}
-@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sobre:#08202e}}
+:root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sol:#b26a00;--lua:#5e4bb6;--infra:#d32f2f;--sobre:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sol:#ffca28;--lua:#b39ddb;--infra:#ff5252;--sobre:#08202e}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
 main{max-width:1240px;min-height:100vh;margin:0 auto;display:grid;grid-template-columns:190px minmax(0,1fr)}
@@ -28,7 +28,7 @@ canvas{display:block;width:100%;cursor:crosshair}
 nav{display:flex;flex-direction:column;gap:4px;padding:20px 10px;border-right:1px solid var(--linha)}
 nav button{flex:none;border:0;background:none;text-align:left}
 nav button[aria-current=page]{background:var(--destaque);color:var(--sobre);font-weight:600}
-@media (max-width:760px){main{display:block;min-height:0}nav{flex-direction:row;overflow-x:auto;padding:8px 12px;border:0;border-bottom:1px solid var(--linha)}}
+@media (max-width:760px){main{display:block;min-height:0}nav{flex-direction:row;overflow-x:auto;gap:0;justify-content:space-between;padding:8px 6px;border:0;border-bottom:1px solid var(--linha)}nav button{padding:0 clamp(5px,2.2vw,14px);font-size:clamp(.88rem,4vw,1rem)}}
 h2{font-size:1.1rem;margin:0}
 .titulo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}.titulo h1{margin:0}
 .cartao .barra:first-child{margin-top:0}.cartao .barra:last-child{margin-bottom:0}.cartao+.cartao{margin-top:12px}.grade .cartao{margin:0}
@@ -70,6 +70,7 @@ h2{font-size:1.1rem;margin:0}
 .detalhes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .detalhes span{display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 9px;border:1px solid var(--linha);border-radius:99px;background:var(--fundo)}
 .detalhes svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.detalhes .sun svg{stroke:var(--sol)}.detalhes .moon svg{stroke:var(--lua)}.detalhes .infrared svg{stroke:var(--infra)}
 .detalhes .camera-lost,.detalhes .camera-off{color:var(--erro)}.detalhes .camera-lost svg,.detalhes .camera-off svg{stroke:currentColor}
 @media (prefers-color-scheme:dark){.pessoa b{color:var(--cor)}}
 .linha{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--linha)}
