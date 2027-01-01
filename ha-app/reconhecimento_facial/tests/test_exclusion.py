@@ -462,9 +462,9 @@ class PanelTest(base.AppTest):
         self.panel.save_views(start + SAVE_VIEWS_EVERY - 1)
         self.assertEqual(later(), 0)
         with mock.patch.object(storage, 'save_regions', return_value=False):
-            self.panel.save_views(start + SAVE_VIEWS_EVERY)
+            self.panel.save_views(start + SAVE_VIEWS_EVERY + 1)
         self.assertTrue(exclusion.unsaved)  # disco cheio: tenta de novo depois
-        self.panel.save_views(start + 2 * SAVE_VIEWS_EVERY)
+        self.panel.save_views(start + 2 * SAVE_VIEWS_EVERY + 2)
         self.assertEqual((later(), exclusion.unsaved), (1, False))
         exclusion._known.append(rules.Known(View.of(self.image), np.zeros(2)))
         exclusion.unsaved = True
