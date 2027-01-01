@@ -89,6 +89,7 @@ class RoomVideo:
         self.on, self.last_seq, self.seen_at = True, 0, time.monotonic()
         if self.camera.detect_source:
             self.detect = Camera(self.camera.detect_source, max_fps=self.fps)
+            self.engine.detail_watch.restart(time.time())  # o tempo desligado não é tempo sem movimento
         else:
             self.video = Camera(self.camera.source, max_fps=self.fps)
 

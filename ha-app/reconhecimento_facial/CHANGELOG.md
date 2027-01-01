@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.12
+
+- **Ligar o reconhecimento:** o stream principal não fecha e reabre mais logo depois de ligar. O tempo desligado contava como
+  tempo sem movimento.
+
 ## 1.4.11
 
 - **Data no log:** cada linha do log do App passa a mostrar a data antes da hora (`01/01/2027 06:53:24`). O HA guarda mais

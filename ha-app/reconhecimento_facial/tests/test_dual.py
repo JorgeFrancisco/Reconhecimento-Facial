@@ -263,6 +263,26 @@ class MainStreamTest(unittest.TestCase):
         self.room.sync_detail()
         self.assertIsNone(self.room.video)  # agora fecha normalmente
 
+    def test_turning_on_long_after_the_start_keeps_the_main_stream_open_for_the_usual_time(self):
+        # o tempo desligado contava como tempo sem movimento: o principal fechava ao chegar a primeira imagem
+        from unittest import mock
+        from facerec.detail_watch import DETAIL_IDLE, DetailWatch
+        self.engine.detail_watch = watch = DetailWatch(1000.0)
+        self.engine.wants_detail.side_effect = lambda: watch.wanted(now)
+        for now, known in ((2000.0, None), (9000.0, (1080, 1920))):  # primeira vez e depois de desligar e ligar
+            with self.subTest(main_size=known), mock.patch('facerec.room.time.time', lambda now=now: now):
+                self.room.video, self.room.main_size = None, known
+                self.room.open()
+                self.room.sync_detail()
+                video, self.room.main_size = self.room.video, (1080, 1920)
+                now += DETAIL_IDLE - 1
+                self.room.sync_detail()
+                self.assertIsNotNone(video)
+                self.assertIs(self.room.video, video)
+                now += 2
+                self.room.sync_detail()
+                self.assertIsNone(self.room.video)
+
 
 class LiveFacesTest(unittest.TestCase):
     """Lista e malha: imagem e rostos sempre do mesmo momento."""
