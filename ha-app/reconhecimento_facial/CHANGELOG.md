@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.10
+
+- **Botões de girar no celular:** não ficam mais destacados depois do toque, como se continuassem apertados.
+
 ## 1.4.9
 
 - **Região de exclusão:** continua válida quando a luz muda de uma vez, como ao apagar a lâmpada ou quando a câmera passa para o
