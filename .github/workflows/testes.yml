@@ -31,6 +31,8 @@ jobs:
         run: python -m pyflakes adapters facerec tests
       - name: Tipos (mypy, configurado no mypy.ini)
         run: python -m mypy
+      - name: A versao nova esta no CHANGELOG
+        run: grep -qxF "## $(cat VERSAO)" CHANGELOG.md
       - name: Testes
         env:
           FACEREC_SEED: ${{ github.run_number }}  # sorteio novo a cada execucao; a falha mostra como repetir
@@ -44,12 +46,14 @@ jobs:
           python -m radon cc -s -n D facerec adapters | tee grandes.txt
           test ! -s grandes.txt
 
-  # O App pronto, para o HA só baixar. Só depois dos testes e só quando a versão do config.yaml ainda não foi publicada.
+  # O App pronto, para o HA só baixar. Só depois dos testes e só quando a versão do arquivo VERSAO ainda não foi publicada.
   imagem:
     needs: testes
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      v: ${{ steps.versao.outputs.v }}
     permissions:
       contents: read
       packages: write
@@ -65,8 +69,8 @@ jobs:
       - name: Versao
         id: versao
         run: |
-          V=$(sed -n 's/^version: "\(.*\)"$/\1/p' config.yaml)
-          test -n "$V"
+          V=$(cat VERSAO)
+          echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           echo "v=$V" >> "$GITHUB_OUTPUT"
           if docker manifest inspect "$IMAGE:$V" > /dev/null 2>&1; then echo "nova=nao"; else echo "nova=sim"; fi | tee -a "$GITHUB_OUTPUT"
@@ -99,3 +103,26 @@ jobs:
           enviar() { for i in 1 2 3; do docker push "$1" && return; sleep 15; done; return 1; }  # o GitHub as vezes recusa na primeira
           enviar "$IMAGE:${{ steps.versao.outputs.v }}"
           enviar "$IMAGE:latest"
+      - name: Qualquer pessoa consegue baixar
+        run: |
+          docker logout ghcr.io
+          for i in 1 2 3 4; do docker manifest inspect "$IMAGE:${{ steps.versao.outputs.v }}" > /dev/null && exit 0; sleep 10; done
+          exit 1
+
+  # O HA mostra a versão do config.yaml assim que ela chega à main: só muda aqui, com a imagem já disponível para baixar.
+  anunciar:
+    needs: imagem
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: anunciar
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Mostrar a versao nova no HA
+        env:
+          V: ${{ needs.imagem.outputs.v }}
+        run: bash .github/anunciar.sh "$V"
