@@ -290,7 +290,7 @@ class HomeAssistantApp:
             self.guarded('pessoas no banco', self.keep_people, True)
             keep_records(None)  # o que vier depois daqui sai no log
             self.guarded('fechar o histórico', self.history.close)
-            self.guarded('cópia do banco do App', storage.database().tick, True)
+            self.guarded('cópia dos bancos do App', self.gallery.store.tick, True)
 
     def restart(self) -> None:
         """Reinicia só o programa, daqui a pouco: antes, a página recebe a resposta."""
@@ -330,7 +330,7 @@ class HomeAssistantApp:
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
             self.guarded('cópia da galeria', self.backup.tick)
-            self.guarded('cópia do banco do App', storage.database().tick)
+            self.guarded('cópia dos bancos do App', self.gallery.store.tick)
             self.guarded('pessoas no banco', self.keep_people)
             self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)

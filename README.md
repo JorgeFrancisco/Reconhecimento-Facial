@@ -285,8 +285,8 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
   Só aprende com rosto grande, de frente, nítido, descoberto e sem óculos escuros.
 - **Duas pessoas se cruzando:** um rosto bom que aparece no lugar de outro e não se parece com
   ele vira outra trilha e não herda o nome de quem estava ali.
-- **Galeria segura:** uma pasta por pessoa e por amostra, e um banco (`app.db`) com nomes e ajustes, gravado por inteiro ou não
-  gravado, com cópia ao lado. Formatos antigos são convertidos sozinhos, e um arquivo ilegível nunca é apagado.
+- **Galeria segura:** um banco para nomes e ajustes (`app.db`) e outro para as amostras (`samples.db`), cada um com cópia ao lado. Uma
+  gravação entra inteira ou não entra. Formatos antigos são convertidos sozinhos, e um arquivo ilegível é guardado, não apagado.
 - **Segundo modelo na dúvida** (vem desligado): um modelo maior confere os rostos em que o primeiro achou alguém parecido, mas sem
   certeza. Ele pode confirmar esse nome, nunca dar o de outra pessoa.
 - **Amostras por ângulo e luz:** cada pessoa tem conjuntos separados para rosto de frente, à direita e à esquerda, com

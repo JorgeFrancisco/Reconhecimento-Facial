@@ -14,7 +14,7 @@ from facerec.database import Database
 from facerec.device import TRIAL
 from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
-from facerec.gallery.people_store import KEPT, folder_item
+from facerec.gallery.people_store import KEPT, file_items, folder_item
 from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
 
@@ -236,21 +236,23 @@ def import_from_share() -> None:
 def restore_samples_from_share(gallery) -> None:
     """Junta aos IDs atuais as amostras antigas postas no /share (uma vez só).
 
-    Serve para devolver amostras perdidas (ex.: a do cadastro original): uma galeria inteira (juntar_amostras.json) ou as
-    pastas das pessoas, tiradas de um backup (juntar_amostras/<ID>). IDs que não existem mais são ignorados: nada é criado.
+    Serve para devolver amostras perdidas (ex.: a do cadastro original): uma galeria inteira (juntar_amostras.json) ou o
+    banco das amostras (juntar_amostras.db) ou as pastas das pessoas, da 1.8.0 à 1.11.0 (juntar_amostras/<ID>), tirados de um backup. IDs que não existem mais são ignorados: nada é criado.
     Depois de usado, o arquivo ou a pasta ganha o final ".juntado".
     """
-    folder = RESTORE.with_suffix('')
-    source = RESTORE if RESTORE.exists() else folder
-    if not source.exists():
+    folder, database_file = RESTORE.with_suffix(''), RESTORE.with_suffix('.db')
+    source = next((p for p in (RESTORE, database_file, folder) if p.exists()), None)
+    if source is None:
         return
     try:
         if source == folder:
             found = [folder_item(p) for p in sorted(folder.iterdir()) if p.is_dir()]
+        elif source == database_file:
+            found = [*file_items(source)]
         else:
             content = json.loads(RESTORE.read_text(encoding='utf-8'))
             found = [(item, content.get('model')) for item in content.get('items', [])]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as e:
         log(f'Arquivo {source} ignorado: {e}')
         return
     model = gallery.store.model

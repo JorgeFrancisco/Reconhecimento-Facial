@@ -107,7 +107,7 @@ class PhotoTest(HubTest):
         for broken in (b'', b'pela metade'):
             with self.subTest(broken=broken):
                 ana.photo_score = 600.0
-                self.gallery.photos.directory.mkdir(exist_ok=True)
+                self.gallery.photos.path(ana.id).parent.mkdir(exist_ok=True)
                 self.gallery.photos.path(ana.id).write_bytes(broken)
                 self.new_hub()  # o App abre de novo
                 self.assertTrue(self.gallery.save_photo(ana, b'nova', 300.0))

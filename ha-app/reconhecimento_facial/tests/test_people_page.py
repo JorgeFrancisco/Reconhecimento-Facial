@@ -161,18 +161,21 @@ class PeoplePageTest(AppTest):
         self.gallery.save_photo(visitor, b'foto do visitante', 300.0)
         self.gallery.save(force=True)
         folder = self.gallery.store.folder
-        mine, arriving = ({p.name for p in (folder / i.id / 'samples').iterdir()} for i in (cleo, visitor))
+
+        def stored(who) -> set[str]:
+            return {c for c, in self.gallery.store.samples.rows('SELECT code FROM samples WHERE person_id = ?', (who.id,))}
+        mine, arriving = stored(cleo), stored(visitor)
         for keep in (False, True):
             with self.subTest(keep=keep):
                 if keep:
                     visitor = self.gallery.enroll([with_similarity(face, 0.72) for _ in range(4)])
                     self.gallery.save_photo(visitor, b'foto do visitante', 300.0)
                     self.gallery.save(force=True)
-                    arriving = {p.name for p in (folder / visitor.id / 'samples').iterdir()}
+                    arriving = stored(visitor)
                 answer = self.do('was_person', id=visitor.id, person=cleo.id, keep=keep)
                 self.assertIn('era Cleo', answer['message'])
                 self.assertFalse((folder / visitor.id).exists())
-                self.assertEqual({p.name for p in (folder / cleo.id / 'samples').iterdir()}, mine | arriving if keep else mine)
+                self.assertEqual(stored(cleo), mine | arriving if keep else mine)
                 self.assertEqual((folder / cleo.id / 'photo.jpg').exists(), keep)
                 again = Gallery(storage.people(), storage.people().photos)  # o App reiniciando
                 self.assertEqual({fingerprint(e) for e in again.by_name('Cleo').all_prototypes}, mine | arriving if keep else mine)

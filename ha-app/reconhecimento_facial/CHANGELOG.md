@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0
+
+- **Amostras em banco próprio:** os números das amostras passam dos arquivos para o `samples.db`, separado do banco do App. Na primeira partida elas são
+  convertidas e conferidas uma a uma, e os arquivos de antes ficam guardados por 30 dias. As regras de reconhecimento são as mesmas.
+- **Abertura mais rápida em cadastros grandes:** com 20 mil pessoas e 200 mil amostras, de 42 s para 6 s, e metade do espaço em disco.
+- **Cópia de segurança das amostras:** o `samples.db.bak` recebe só o que mudou. Uma amostra estragada volta sozinha da cópia.
+- **Recuperar de um backup:** basta copiar o `samples.db` do backup para o `/share` com o nome `juntar_amostras.db`.
+- **Correções:** se o App parasse logo depois de apagar alguém, a cópia do banco ficava com essa pessoa até a mudança seguinte. Uma conversão interrompida
+  por disco cheio perdia as amostras do segundo modelo.
+- **Para voltar:** as versões anteriores não abrem o formato novo. Restaure um backup do App feito antes da atualização.
+
 ## 1.11.0
 
 - **Cadastros grandes:** cadastrar, renomear, aprender e apagar gravam só a pessoa alterada, sem preparar as amostras de todas. Com 5 mil pessoas,

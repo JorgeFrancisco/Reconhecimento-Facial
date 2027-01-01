@@ -123,6 +123,18 @@ class DatabaseTest(unittest.TestCase):
         db.tick(now=True)
         self.assertFalse(any(b'Muito Raro' in p.read_bytes() for p in self.path.parent.iterdir()))
 
+    def test_stopping_before_the_copy_leaves_no_one_deleted_in_it(self):
+        db = self.open()
+        self.people(db)
+        db.tick()
+        with db.change() as c:
+            c.execute('DELETE FROM people')
+        db._tmp.write_bytes(b'Ana')  # a cópia parou no meio
+        again = self.open()
+        self.assertFalse(db._tmp.exists())
+        again.tick()
+        self.assertNotIn(ANA.encode(), db.copy.read_bytes())
+
     def test_a_full_disk_changes_nothing_and_looks_like_a_disk_error(self):
         db = self.open()
         db.set(a='antes')

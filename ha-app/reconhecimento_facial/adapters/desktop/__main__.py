@@ -303,7 +303,7 @@ class DesktopApp:
             self.engine.gallery.save()
         self.engine.gallery.save(force=True)
         self.engine.gallery.store.save_activity(self.engine.gallery.activity())
-        self.engine.gallery.store.database.tick(now=True)
+        self.engine.gallery.store.tick(now=True)
         self.room.close()
         cv2.destroyAllWindows()
 

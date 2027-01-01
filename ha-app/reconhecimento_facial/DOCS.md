@@ -20,16 +20,17 @@ O HA recebe só o que serve às automações. Vídeo, cadastro, galeria, histór
 **Nenhum vídeo nem captura é gravado**, a não ser que você marque **Gravar vídeo** no Juntar amostras (vem desmarcado; veja
 **Vídeo do Juntar amostras**). Ficam salvos, dentro do App, só a galeria de
 embeddings (vetores numéricos dos rostos) e **uma foto por pessoa** (a melhor até agora). Cada pessoa tem uma pasta com o ID dela,
-`/data/people/<ID>`, com a foto em `photo.jpg` e uma pasta por amostra em `samples`. Nomes, amostras suspensas, câmeras e ajustes
-ficam no banco `/data/app.db`; o histórico fica em outro, `/data/history.db`.
+`/data/people/<ID>`, com a foto em `photo.jpg`. Nomes, amostras suspensas, câmeras e ajustes ficam no banco `/data/app.db`; os números das
+amostras, e de onde cada uma veio, no `/data/samples.db`; o histórico, no `/data/history.db`.
 
-O arquivo de cada amostra é gravado uma vez e não muda mais. O banco é gravado de forma segura: ou a mudança entra inteira, ou nada
-muda. Uma cópia fica ao lado (`app.db.bak`) e é usada se o principal estiver estragado, que nunca é apagado: ele é renomeado e fica guardado.
-Se os dois se perderem, as pessoas voltam pelas pastas, e só os nomes e as configurações precisam ser informados de novo.
-Se uma amostra estiver estragada, só ela sai: as outras continuam. Com o disco cheio, o App continua funcionando e tenta gravar de
+Cada amostra é gravada uma vez e não muda mais. Os bancos são gravados de forma segura: ou a mudança entra inteira, ou nada muda. Cada um
+tem uma cópia ao lado (`app.db.bak` e `samples.db.bak`), usada se o principal estiver estragado. O estragado é renomeado e guardado; o das
+amostras sai depois de 30 dias, ou quando alguém é apagado. Se o `app.db` e a cópia dele se perderem, as pessoas voltam pelas amostras, e só
+os nomes e as configurações precisam ser informados de novo. Se uma amostra estiver estragada, ela volta da cópia; sem cópia, só ela sai do
+reconhecimento. Com o disco cheio, o App continua funcionando e tenta gravar de
 novo a cada minuto.
 
-Cada amostra diz também qual modelo de reconhecimento a gerou. Se for outro modelo, o App
+O banco das amostras guarda também qual modelo de reconhecimento as gerou. Se for outro modelo, o App
 para e explica no log, sem alterar nada: as amostras de um modelo não servem para outro.
 
 ## Limite de segurança
@@ -344,8 +345,8 @@ voltar, restaure um backup do App feito antes da atualização. O que foi aprend
 
 Desde a 1.8.0, cada pessoa tem uma pasta própria. Na primeira partida, o cadastro é passado para as pastas e conferido, com as mesmas
 amostras e fotos, e os arquivos anteriores ficam 30 dias em `/data/gallery.json.anterior` e `/data/photos.anterior` (quem for apagado
-sai deles também). Desde a 1.9.0, cada amostra tem uma pasta própria, com os números dela (`sample.json`) e os do segundo modelo
-(`second.json`), e os dados da pessoa passam para o banco. A cópia exportada e a cópia diária continuam com todas as pessoas num
+sai deles também). Desde a 1.9.0, os dados da pessoa ficam no banco do App e, desde a 1.12.0, as amostras ficam no `samples.db`. As pastas de
+amostra da 1.9.0 à 1.11.0 são convertidas na primeira partida, conferidas uma a uma, e ficam 30 dias em `/data/people.anterior`. A cópia exportada e a cópia diária continuam com todas as pessoas num
 `gallery.json` só. As versões anteriores não abrem o formato novo: para voltar, restaure um backup do App feito antes da atualização.
 
 ## Gerenciar os cadastrados
@@ -465,8 +466,8 @@ aba **Histórico** guarda a hora de cada troca, e a tabela `lights`, a cor e o b
 
 ### Recuperar amostras de um backup
 
-Para devolver amostras perdidas, tire a pasta da pessoa (`people/<ID>`) de um backup do App e copie para `/share/reconhecimento_facial` com o
-nome `juntar_amostras`. De uma cópia com todas as pessoas, ou de um backup até a 1.7.1, copie o `gallery.json` com o nome
+Para devolver amostras perdidas, tire o arquivo `samples.db` de um backup do App e copie para `/share/reconhecimento_facial` com o nome
+`juntar_amostras.db`. De um backup da 1.8.0 à 1.11.0, copie a pasta das pessoas (`people`) com o nome `juntar_amostras`. De uma cópia com todas as pessoas, ou de um backup até a 1.7.1, copie o `gallery.json` com o nome
 `juntar_amostras.json`. Na próxima vez que o App iniciar, as
 amostras de cada ID que ainda existe voltam (a do cadastro original em primeiro) e o que foi copiado
 ganha o final `.juntado`. Nada é criado: IDs que não existem mais são ignorados.
@@ -509,7 +510,7 @@ Se o banco falhar, os registros voltam a sair no log.
 
 Os registros são ligados à pessoa pelo ID: ao renomear alguém, as estatísticas continuam somando tudo na mesma pessoa. Ao apagar um ID, os
 registros antigos ficam só com o nome da época. O total de reconhecimentos e o último visto também ficam
-nessa tabela. O cadastro, com as amostras e a foto, fica em arquivos, numa pasta por pessoa.
+nessa tabela. O cadastro e as amostras ficam em outros dois bancos, e as fotos, em arquivos.
 
 Quando uma versão nova muda as tabelas, o App converte o banco na partida, tudo ou nada, e guarda o de antes por 7 dias em
 `history.db.antes`.

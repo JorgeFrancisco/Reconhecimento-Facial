@@ -178,10 +178,10 @@ class PairsTest(Base):
     def test_deleted_person_leaves_the_disk(self):
         ana, _, _ = self.person('Ana')
         self.store()
-        self.assertEqual(len(list(self.dir.rglob('second.json'))), MIN_PAIRS)
+        self.assertEqual(len(list(self.gallery.store.samples.pairs())), MIN_PAIRS)
         self.gallery.delete([ana.id])
         self.second.tick()
-        self.assertEqual(([*self.dir.rglob('second.json')], self.second.pairs), ([], {}))
+        self.assertEqual(([*self.gallery.store.samples.pairs()], self.second.pairs), ([], {}))
 
     def test_follow_the_sample_through_suspension(self):
         ana, _, _ = self.person('Ana')
@@ -209,7 +209,7 @@ class PairsTest(Base):
         self.person('Ana')
         self.gallery.mark_dirty()
         self.gallery.save(force=True)
-        with mock.patch('builtins.open', side_effect=OSError('sem espaço')):
+        with mock.patch.object(self.gallery.store.samples, 'put_pair', side_effect=OSError('sem espaço')):
             self.second._dirty = True
             self.second.save(force=True)
         self.assertTrue(self.second._dirty)

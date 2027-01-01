@@ -1,6 +1,6 @@
 """Amostras suspensas: ficam guardadas inteiras, fora do reconhecimento e do aprendizado, até serem restauradas.
 
-A amostra não sai do lugar: suspender acrescenta uma linha no banco (ver people_store.py), e restaurar a tira. O arquivo
+A amostra não sai do lugar: suspender acrescenta uma linha no banco do App (ver people_store.py), e restaurar a tira. O arquivo
 suspended.json, com as de todos, é o formato de troca e o das versões até a 1.8.0.
 """
 

@@ -276,7 +276,8 @@ class LoopTest(DesktopTest):
         app.run()
         self.assertTrue(all(c.stopped for c in FakeCamera.opened))
         self.destroyed.assert_called_once()
-        self.assertEqual(len(list((self.data / 'people').iterdir())), 1)
+        self.assertEqual(len(app.engine.gallery.store.database.rows('SELECT id FROM people')), 1)
+        self.assertTrue((self.data / 'samples.db.bak').exists())
 
     def test_closing_the_window_ends_the_program(self):
         app = self.app()

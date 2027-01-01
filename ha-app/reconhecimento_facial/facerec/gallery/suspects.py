@@ -93,6 +93,14 @@ def fingerprint(sample) -> str:
     return hashlib.sha256(np.rint(rounded * 1e5).astype('<i4').tobytes()).hexdigest()[:10]
 
 
+def fingerprints(block: np.ndarray) -> list[str]:
+    """O mesmo de `fingerprint`, para muitas amostras de uma vez (uma por linha)."""
+    with np.errstate(all='ignore'):  # números estragados dão um código qualquer, que não confere
+        rounded = np.asarray(block, np.float32).round(5).astype(np.float64)
+        rows = np.rint(rounded * 1e5).astype('<i4')
+    return [hashlib.sha256(row.tobytes()).hexdigest()[:10] for row in rows]
+
+
 def _top(values: np.ndarray, n: int = 3) -> float:
     return float(np.sort(values)[-n:].mean())
 

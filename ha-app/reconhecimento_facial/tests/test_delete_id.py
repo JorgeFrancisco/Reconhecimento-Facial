@@ -134,13 +134,12 @@ class HubTest(unittest.TestCase):
         for _ in range(3):
             self.step(FakeFace(100, 100), sample_of(face))
         before, arriving = list(ana.all_prototypes), list(visitor.all_prototypes)
-        folder = self.gallery.store.folder
         with mock.patch.object(self.gallery, '_screen', lambda who, embs: [Strong('sem evidência')] * len(embs)):
             message = self.hub.was_person(visitor.id, ana.id, keep=True)
         self.assertRegex(message, r'era Ana: amostras passadas para o cadastro: [1-9]')
         self.assertIsNone(self.gallery.get(visitor.id))
         self.assert_gone(visitor)
-        self.assertEqual({p.name for p in (folder / ana.id / 'samples').iterdir()}, {fingerprint(e) for e in ana.all_prototypes})
+        self.assertEqual({c for c, in self.gallery.store.samples.rows('SELECT code FROM samples WHERE person_id = ?', (ana.id,))}, {fingerprint(e) for e in ana.all_prototypes})
         self.assertTrue(all(any(e is b for e in ana.all_prototypes) for b in before))
         self.assertTrue(any(any(e is a for e in ana.all_prototypes) for a in arriving))
         self.assertEqual(len(self.gallery.by_name('Bia').all_prototypes), len(bia))

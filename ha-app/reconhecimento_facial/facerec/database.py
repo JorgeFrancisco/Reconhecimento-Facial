@@ -1,7 +1,6 @@
 """O banco do App (app.db): o que muda e não vence. Cadastro das pessoas, câmeras, regiões, alertas e ajustes.
 
-O que nunca muda depois de gravado (números das amostras) e as fotos ficam em arquivo, na pasta de cada pessoa (ver
-gallery/people_store.py). O histórico tem banco próprio (history.py): é gravado o tempo todo e, se estragar, recomeça vazio. Este não pode:
+As amostras têm banco próprio, com esta mesma proteção (ver gallery/sample_file.py), e as fotos ficam em arquivo. O histórico tem banco próprio (history.py): é gravado o tempo todo e, se estragar, recomeça vazio. Este não pode:
 
 - Cada gravação é tudo ou nada e só termina depois de estar no disco.
 - Uma cópia conferida fica ao lado (app.db.bak). Se o banco estragar, ele é guardado com outro nome e a cópia entra no lugar.
@@ -14,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -23,7 +23,7 @@ from typing import Any
 
 from .log import error_text, log
 
-VERSION = 1
+VERSION = 2  # 2: as amostras passaram para o samples.db; quem não o conhece não pode abrir este
 COPY_EVERY = 60.0  # s entre cópias, e só se algo mudou
 
 
@@ -39,7 +39,7 @@ CAMERA = 'REFERENCES cameras(slug) ON DELETE CASCADE ON UPDATE CASCADE'
 TABLES = {
     'people': """id TEXT PRIMARY KEY, name TEXT CHECK (name <> ''), hue INTEGER CHECK (hue BETWEEN 0 AND 179), created_at REAL NOT NULL,
         photo_score REAL NOT NULL DEFAULT 0 CHECK (photo_score >= 0), photo_version INTEGER""",
-    # o arquivo de cada uma é people/<pessoa>/samples/<código>/sample.json: o caminho não é guardado, para não haver duas verdades
+    # quais amostras são de quem e o que foi decidido sobre elas; os números e a origem de cada uma ficam no samples.db
     'samples': f"""id INTEGER PRIMARY KEY, person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, code TEXT NOT NULL CHECK (length(code) = 10),
         {_flag('original')}, {_flag('released')}, UNIQUE (person_id, code)""",  # released: restaurada pelo usuário, nunca mais suspensa
     'suspensions': f"""sample_id INTEGER PRIMARY KEY REFERENCES samples(id) ON DELETE CASCADE, since REAL NOT NULL,
@@ -80,47 +80,68 @@ class NewerDatabase(RuntimeError):
 
 
 class Database:
-    def __init__(self, path: Path) -> None:
+    label = 'Banco do App'
+    version = VERSION
+    tables: dict[str, str] = TABLES
+    keyed: set[str] = KEYED
+    indexes: tuple[str, ...] = INDEXES
+    page_size = 4096
+
+    def __init__(self, path: Path, start: bool = True) -> None:
         self.path = path
         self.copy, self._tmp = path.with_name(path.name + '.bak'), path.with_name(path.name + '.bak.tmp')
         self.lock = threading.RLock()  # o laço, a página e o MQTT dividem a conexão
         self._current: sqlite3.Connection | None = None  # a da gravação em andamento
-        self._changed = False
+        self._changed = True  # se parou entre uma gravação e a cópia, ela ainda tem o que foi apagado: é refeita ao abrir
         self._copied_at = 0.0
-        self._start()
+        if start:
+            self.start()
 
     # ----------------------------------------------------------- abertura ---
-    def _start(self) -> None:
-        known = self.path.exists() or self.copy.exists()
+    @property
+    def known(self) -> bool:
+        return self.path.exists() or self.copy.exists()
+
+    def start(self) -> None:
+        """Confere o arquivo; estragado, dá o lugar à cópia; sem nenhum dos dois, começa vazio."""
+        known, asides = self.known, []
+        self._tmp.unlink(missing_ok=True)  # de uma cópia interrompida
         for source in (self.path, self.copy):
             if not source.exists():
                 continue
             if source == self.copy:  # a cópia continua ao lado até a próxima
+                with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(self.copy)) as db:
+                    db.execute('SELECT count(*) FROM sqlite_master').fetchone()  # se parou no meio de uma gravação dela, é desfeita aqui
                 _private(self._tmp)
-                self._tmp.write_bytes(self.copy.read_bytes())
+                shutil.copyfile(self.copy, self._tmp)
                 os.replace(self._tmp, self.path)
             try:
                 self._check()
             except sqlite3.OperationalError as e:  # sem permissão, disco com erro: o arquivo pode estar bom e fica como está
-                raise DatabaseFailure(f'banco do App indisponível: {e}') from e
+                raise DatabaseFailure(f'{self.label} indisponível: {e}') from e
             except sqlite3.DatabaseError as e:
-                aside = self._set_aside()
-                log(f'Banco do App ilegível ({e}): guardado como {aside.name}, sem apagar nada')
+                asides.append(aside := self._set_aside())
+                log(f'{self.label} ilegível ({e}): guardado como {aside.name}, sem apagar nada')
                 continue
             if source == self.copy:
-                log('Banco do App recuperado da cópia de segurança')
+                log(f'{self.label} recuperado da cópia de segurança')
                 self.set(recovered=True)
+                self._salvage(asides)
             return
         if known:
-            log('Banco do App reiniciado: a cópia de segurança também não pôde ser usada')
+            log(f'{self.label} reiniciado: a cópia de segurança também não pôde ser usada')
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             _private(self.path)
             self._check()
             if known:
                 self.set(recovered=True)
+                self._salvage(asides)
         except (sqlite3.Error, FileExistsError) as e:
-            raise DatabaseFailure(f'não foi possível criar o banco do App: {e}') from e
+            raise DatabaseFailure(f'{self.label}: não foi possível criar: {e}') from e
+
+    def _salvage(self, asides: list[Path]) -> None:
+        """Chamado depois de recomeçar pela cópia, ou vazio: `asides` são os arquivos estragados, guardados."""
 
     def _set_aside(self) -> Path:
         base = self.path.with_name(f'{self.path.name}.corrompido-{time.strftime("%Y%m%d-%H%M%S")}')
@@ -129,6 +150,7 @@ class Database:
             n += 1
             aside = base.with_name(f'{base.name}-{n}')
         os.replace(self.path, aside)
+        os.utime(aside)  # o prazo para apagar conta de agora
         journal = self.path.with_name(self.path.name + '-journal')  # o de um arquivo não serve para outro
         if journal.exists():
             os.replace(journal, aside.with_name(aside.name + '-journal'))
@@ -146,20 +168,22 @@ class Database:
             if (found := db.execute('PRAGMA quick_check').fetchone()[0]) != 'ok':
                 raise sqlite3.DatabaseError(str(found)[:80])
             version, = db.execute('PRAGMA user_version').fetchone()
-            if version > VERSION:
-                raise NewerDatabase(f'o banco do App é de uma versão mais nova (estrutura {version}; a deste App é {VERSION}). Atualize o App')
-            if version < VERSION:
-                self._create(db)
+            if version > self.version:
+                raise NewerDatabase(f'{self.label} de uma versão mais nova (estrutura {version}; a deste App é {self.version}). Atualize o App')
+            if version < self.version:
+                self._create(db, new=version == 0)
 
-    @staticmethod
-    def _create(db: sqlite3.Connection) -> None:
+    def _create(self, db: sqlite3.Connection, new: bool) -> None:
+        """`new` falso: é de uma versão anterior, e até aqui nenhuma mudou as tabelas."""
+        if new:
+            db.execute(f'PRAGMA page_size = {self.page_size}')
         db.execute('BEGIN IMMEDIATE')
         try:
-            for name, columns in TABLES.items():
-                db.execute(f'CREATE TABLE {name} ({columns}) STRICT{", WITHOUT ROWID" if name in KEYED else ""}')
-            for index in INDEXES:
+            for name, columns in self.tables.items() if new else ():
+                db.execute(f'CREATE TABLE {name} ({columns}) STRICT{", WITHOUT ROWID" if name in self.keyed else ""}')
+            for index in self.indexes if new else ():
                 db.execute(index)
-            db.execute(f'PRAGMA user_version = {VERSION}')
+            db.execute(f'PRAGMA user_version = {self.version}')
             db.execute('COMMIT')
         except BaseException:
             if db.in_transaction:
@@ -226,5 +250,5 @@ class Database:
                 os.replace(self._tmp, self.copy)
                 self._changed = False
             except (OSError, sqlite3.Error) as e:
-                if (text := error_text('gravar a cópia de segurança do banco do App', e)) is not None:
+                if (text := error_text(f'gravar a cópia de segurança ({self.path.name})', e)) is not None:
                     log(text)

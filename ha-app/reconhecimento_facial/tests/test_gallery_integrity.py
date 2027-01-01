@@ -56,7 +56,7 @@ class IntegrityTest(unittest.TestCase):
         """Volta o cadastro ao arquivo único das versões antigas, com um estrago (e a cópia .bak dele, boa)."""
         content = self.content()
         shutil.rmtree(self.dir / 'people')
-        for path in self.dir.glob('app.db*'):
+        for path in [*self.dir.glob('app.db*'), *self.dir.glob('samples.db*')]:
             path.unlink()
         if backup:
             self.path.with_name('gallery.json.bak').write_text(json.dumps(content), encoding='utf-8')

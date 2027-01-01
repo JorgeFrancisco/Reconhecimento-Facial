@@ -86,17 +86,19 @@ class LargeGalleryTest(unittest.TestCase):
         again = self.open()
         self.assertEqual((again.get(ana.id).name, len(again.get(ana.id).prototypes), again.get(new.id).name), ('Ana', before + 1, 'Outra'))
 
-    def test_a_file_of_a_refused_save_does_not_stay(self):
+    def test_a_sample_of_a_refused_save_does_not_stay(self):
         ana = self.gallery.identities[3]
-        folder = self.gallery.store.folder / ana.id / 'samples'
-        before = {p.name for p in folder.iterdir()}
+
+        def stored() -> set[str]:
+            return {c for c, in self.gallery.store.samples.rows('SELECT code FROM samples WHERE person_id = ?', (ana.id,))}
+        before = stored()
         with mock.patch.object(people_store.PeopleStore, '_save_decisions', side_effect=OSError(28, 'cheio')):
             ana.prototypes.append(photo(self.rng))
             self.gallery.mark_dirty()
-        self.assertEqual(len(list(folder.iterdir())), len(before) + 1)
+        self.assertEqual(len(stored()), len(before) + 1)
         ana.prototypes.pop()
         self.gallery.mark_dirty()
-        self.assertEqual({p.name for p in folder.iterdir()}, before)
+        self.assertEqual(stored(), before)
 
     def test_matrix_follows_every_change(self):
         self.compare()
