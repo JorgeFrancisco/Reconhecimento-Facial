@@ -13,8 +13,8 @@ from tests import test_engine
 from tests.helpers import random_person, sample_of
 
 
-def samples(face, n, room='Sala', quality=0.5, yaw=0):
-    return [with_info(np.asarray(sample_of(face), np.float32), SampleInfo(room=room, at=float(i), yaw=yaw, pitch=0, quality=quality)) for i in range(n)]
+def samples(face, n, room='Sala', quality=0.5, yaw=0, noise=0.03):
+    return [with_info(np.asarray(sample_of(face, noise), np.float32), SampleInfo(room=room, at=float(i), yaw=yaw, pitch=0, quality=quality)) for i in range(n)]
 
 
 class JoiningTest(unittest.TestCase):
@@ -48,7 +48,8 @@ class JoiningTest(unittest.TestCase):
 
     def test_a_full_set_changes_the_worst_for_the_new_ones(self):
         face = random_person()
-        ana, visitor = self.pair(samples(face, 45, quality=0.2), samples(face, 10, room='Escritório', quality=0.8))
+        # as antigas são as mais parecidas entre si: é desses pares que sai uma, e as novas ficam
+        ana, visitor = self.pair(samples(face, 45, quality=0.2, noise=0.02), samples(face, 10, room='Escritório', quality=0.8, noise=0.035))
         told = self.check(ana, visitor)
         self.assertEqual((told.entering, told.leaving, told.held, told.advised), (10, 10, 0, True))
         self.assertGreater(told.quality[1], told.quality[0])
