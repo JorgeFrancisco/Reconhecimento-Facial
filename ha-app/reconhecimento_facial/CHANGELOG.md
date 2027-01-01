@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- **Log das versões anteriores:** a cópia para o banco falhava e era desfeita quando o histórico tinha uma passagem muito curta. Ela é feita de novo
+  na primeira partida desta versão.
+
 ## 1.7.0
 
 - **Estatísticas pelo ID da pessoa:** ao renomear alguém, tudo continua somado na mesma pessoa. Antes, o nome antigo e o novo apareciam separados.

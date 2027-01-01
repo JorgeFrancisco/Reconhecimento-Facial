@@ -93,7 +93,7 @@ class Joiner:
         own = {name: value for name, value in row.items() if name not in ('people', 'readings', 'at', 'ended', 'room')}
         ended, = self.db.execute('SELECT ended FROM passages WHERE id = ?', (ident,)).fetchone()
         self.db.execute(f'UPDATE passages SET at = ?, ended = ?{"".join(f", {name} = coalesce({name}, ?)" for name in own)} WHERE id = ?',
-                        (row['at'], row['at'] + ended - before, *own.values(), ident))
+                        (row['at'], row['at'] + (ended - before), *own.values(), ident))
         records.add_details(self.db, ident, row)
 
 

@@ -17,6 +17,7 @@ from adapters.homeassistant.people import Refused
 from facerec import log as log_module
 from facerec import old_log, records
 from facerec.history import PASSAGE, PRESENCE, Event, History, Person
+from facerec.old_history import Joiner
 from tests.helpers import FakeFace, passage
 from tests.test_robustness import AppTest
 
@@ -284,6 +285,16 @@ class OldLogTest(BaseTest):
                          [(0, 3, 'Ana', 'a', 40), (0, 2, 'Desconhecido', 'b', None)])
         self.assertEqual([r['side'] for r in self.rows(history, records.READINGS)], [40, 50])
         self.assertIn('começou: c', self.rows(history, records.MESSAGES)[0]['text'])  # sem a passagem dela: fica por extenso
+
+    def test_a_passage_of_no_duration_is_joined_whatever_the_fraction_of_the_second(self):
+        history = self.open()
+        for n in range(200):
+            start = SINCE + 100 * n
+            history.record(records.PASSAGES, [passage(start + 5 + n / 7, 'sala', 'Ana', ('Ana', None, 0.7, 1), seconds=0)])
+        joiner = Joiner(history._db)
+        for n in range(200):
+            joiner.add(passage(SINCE + 100 * n + n / 13, 'sala', 'Ana', ('Ana', None, 0.7, 1), frames=3))
+        self.assertEqual([r['frames'] for r in self.rows(history, records.PASSAGES)], [3] * 200)
 
     def test_a_line_without_the_date_takes_the_closest_day(self):
         for received, hour, day in ((datetime(2027, 1, 1, 0, 0, 1), '23:59:59', 31), (datetime(2026, 12, 31, 23, 59, 59), '00:00:01', 32)):
