@@ -106,7 +106,7 @@ class EngineTest(unittest.TestCase):
             for _ in range(2):  # dois quadros em 0,5 s: uma medida
                 self.quality.pose = (float(pitch), float(yaw))
                 self.step(FakeFace(100, 100, frontal=False), random_person())
-        with mock.patch('facerec.engine.log') as log:
+        with mock.patch('facerec.log.log') as log:
             self.engine.pause()
         passage = self.engine.take_passages()[0]
         self.assertEqual(passage['angulo_rosto'], {
@@ -653,7 +653,7 @@ class EngineTest(unittest.TestCase):
 
     def test_log_shows_the_readings_of_the_passage(self):
         self.step(FakeFace(100, 100), sample_of(self.ana))
-        with mock.patch('facerec.engine.log') as log:
+        with mock.patch('facerec.log.log') as log:
             self.leave_after_one_more()
         [line] = [c.args[0] for c in log.call_args_list if 'Leituras da passagem' in c.args[0]]
         self.assertIn('começou: nenhum outro rosto há pouco', line)

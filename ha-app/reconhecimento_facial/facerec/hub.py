@@ -17,7 +17,7 @@ from .enrollment import Enrollment
 from .gallery import Gallery, Identity
 from .guided import Guided
 from .joining import JoinPreview, preview
-from .log import log
+from .log import log, note
 from .photo_swap import PhotoSwap
 from .second_opinion import SecondOpinion
 from .suspect_watch import SuspectWatch
@@ -235,7 +235,7 @@ class Hub:
                     t.name = new_name
             engine.presence.rename(old, new_name)
             engine.photos_version += 1
-        log(f'{identity.id} renomeado: {old} -> {new_name}')
+        note(f'{identity.id} renomeado: {old} -> {new_name}')
         return f'{identity.id} agora se chama {new_name}'
 
     def delete(self, identity_id: str, typed_name: str = '') -> str:
@@ -296,7 +296,7 @@ class Hub:
             message += f'. Substituídas: {left}'
         if held:
             message += f'. Suspensas, por parecerem de outra pessoa: {held}'
-        log(message)
+        note(message)
         if warning := self.suspects.tick():
             message = f'{warning}. {message}'
         if self.gallery.unsaved:
@@ -310,7 +310,7 @@ class Hub:
         self._release(identity)
         self.gallery.delete([identity.id])
         self._forget(identity.id, name, shared, person)
-        log(message)
+        note(message)
         if self.gallery.unsaved or self.gallery.has_photo(identity):
             return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
         return message

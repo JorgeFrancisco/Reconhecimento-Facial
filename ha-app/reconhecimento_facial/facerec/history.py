@@ -15,7 +15,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import records
 from .log import error_text, log
+from .old_log import bring
 from .passages import angle_label
 from .vision.light import INFRARED, LOW
 
@@ -25,6 +27,7 @@ DAYS = 30  # dias guardados (padrão)
 MIN_DAYS, MAX_DAYS = 1, 365
 CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
 MAX_ROWS = 2000  # linhas de uma consulta
+MAX_RECORDS = 50_000  # o mesmo, para as tabelas de registros (ver records.py)
 
 
 @dataclass
@@ -76,6 +79,9 @@ class History:
             db.execute('CREATE INDEX IF NOT EXISTS events_at ON events (at)')
             db.execute('CREATE TABLE IF NOT EXISTS counts (at INTEGER NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, '
                        'PRIMARY KEY (at, room, name)) WITHOUT ROWID')
+            records.create(db)
+            db.execute('CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value REAL)')
+            db.execute("INSERT OR IGNORE INTO meta VALUES ('records_since', ?)", (time.time(),))
             for old, new in OLD_LIGHTS.items():
                 db.execute('UPDATE events SET title = ? WHERE kind = ? AND title = ?', (new, LIGHT, old))
             db.execute('SELECT count(*) FROM events').fetchone()
@@ -102,6 +108,41 @@ class History:
             if (text := error_text(f'{what} o histórico', e)) is not None:
                 log(text)
             return []
+
+    def record(self, table: str, rows: list[dict]) -> bool:
+        """Guarda os registros (ver records.py); False se não deu, e quem chamou escreve no log."""
+        if self._db is None:
+            return False
+        sql, values = records.insert(table, rows)
+        try:
+            self._db.execute(sql, values)
+        except sqlite3.Error as e:
+            if (text := error_text('gravar os registros', e)) is not None:
+                log(text)
+            return False
+        return True
+
+    def records(self, table: str, room: str = '', start: float = 0.0, end: float = float('inf'), limit: int = MAX_ROWS) -> dict:
+        """Uma tabela de registros, dos mais novos aos mais antigos: os nomes das colunas e as linhas."""
+        names = ['at', 'room', *records.TABLES[table]]
+        rows = self._run('ler', f"SELECT {', '.join(names)} FROM {table} WHERE (? = '' OR room = ?) AND at >= ? AND at < ? "
+                                'ORDER BY at DESC, rowid DESC LIMIT ?', (room, room, start, end, min(max(limit, 1), MAX_RECORDS)))
+        return {'columns': names, 'rows': rows}
+
+    def records_since(self) -> float | None:
+        """Desde quando os registros vêm para cá em vez do log; None se o log de antes já foi trazido, ou se não há banco."""
+        found = self._run('ler', "SELECT value FROM meta WHERE name = 'records_since'", ())
+        return found[0][0] if found else None
+
+    def bring_old_log(self, lines: list[str], slugs: dict[str, str]) -> int:
+        """Traz o log das versões antigas, uma vez só. O que entrou de uma tentativa que parou no meio sai antes."""
+        if (since := self.records_since()) is None:
+            return 0
+        for table in records.TABLES:
+            self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (since,))
+        total = bring(lines, slugs, since, self.record)
+        self._run('gravar', "UPDATE meta SET value = NULL WHERE name = 'records_since'", ())
+        return total
 
     def add(self, event: Event) -> None:
         self._run('gravar', 'INSERT INTO events (at, room, kind, title, lines) VALUES (?, ?, ?, ?, ?)',
@@ -156,7 +197,7 @@ class History:
             if time.monotonic() < self._clean_at:
                 return
             self._clean_at, now = time.monotonic() + CLEAN_INTERVAL, time.time()
-        for table in ('events', 'counts'):
+        for table in ('events', 'counts', *records.TABLES):
             self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (now - self.days * 86400,))
 
     def keep(self, days: float) -> None:

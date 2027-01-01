@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from facerec import guided, photo_swap
-from facerec.log import log
+from facerec.log import note
 
 from . import storage
 
@@ -55,4 +55,4 @@ class Tasks:
         prefs = storage.load_prefs()
         if {**prefs, **chosen} != prefs:
             storage.save_prefs({**prefs, **chosen})
-            log(what)
+            note(what)

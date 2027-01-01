@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
-from facerec.log import error_text, log
+from facerec.log import error_text, log, note
 from facerec.presence import situation
 
 from . import mode, storage
@@ -220,7 +220,7 @@ class Room:
         cli, saved = cli or self.link.cli, True
         if on != self.is_on(switch):
             setattr(self, switch.attr, on)
-            log(f'{switch.name} {self.camera.of_room}: {"ligado" if on else "desligado"}')
+            note(f'{switch.name} {self.camera.of_room}: {"ligado" if on else "desligado"}')
             if switch.kept:
                 saved = self.link.save_switches()
         if switch.attr == 'marks_on' and not on:
@@ -258,7 +258,7 @@ class Room:
         self._last_state = key
         self.link.cli.publish(f'{self.base}/estado', text, retain=True)
         self.link.cli.publish(f'{self.base}/atributos', key[1], retain=True)
-        log(f'{self.camera.room}: {text}')
+        note(f'{self.camera.room}: {text}')
 
     def region_invalid(self, invalid: bool) -> None:
         """A região de exclusão deixou de ser válida e espera a revalidação; só publica quando muda."""
@@ -392,7 +392,7 @@ class Publisher:
         saved = True
         if on != self.all_on:
             self.all_on = on
-            log(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
+            note(f'Reconhecimento facial {"ligado" if on else "desligado"} em todas as câmeras')
             saved = self.save_switches()
         (cli or self.cli).publish(f'{self.base}/geral/estado', 'ON' if on else 'OFF', retain=True)
         return saved

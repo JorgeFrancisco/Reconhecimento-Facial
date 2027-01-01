@@ -137,7 +137,7 @@ class ReadTest(unittest.TestCase):
         cam = camera_without_thread(compact=True)
         cam.hardware, cam.scale_driver = True, 'i965'
         proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE, *lines], images)
-        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log, mock.patch.object(c, 'note', log):
             count, _ = cam._run_ffmpeg()
         return cam, count, ' '.join(str(call) for call in log.call_args_list)
 
@@ -173,7 +173,7 @@ class ReadTest(unittest.TestCase):
         verde = bytes([0, 135, 0] * 8)  # imagem vazia do decodificador (Y, U e V zerados)
         frames = [verde, lisa, verde, cena, lisa]
         proc = FakeProcess(["Output #0, rawvideo, to 'pipe:1':", OUTPUT_LINE], frames)
-        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log:
+        with mock.patch.object(c.subprocess, 'Popen', return_value=proc), mock.patch.object(c, 'log') as log, mock.patch.object(c, 'note', log):
             count, _ = cam._run_ffmpeg()
         self.assertEqual(count, 5)
         frame, seq = cam.read()

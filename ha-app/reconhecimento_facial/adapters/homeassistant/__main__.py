@@ -15,6 +15,7 @@ import json
 import os
 import signal
 import sys
+import threading
 import time
 import zlib
 from typing import Any
@@ -32,7 +33,7 @@ from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, passage_lines  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
-from facerec.log import error_text, log  # noqa: E402
+from facerec.log import error_text, keep_records, log  # noqa: E402
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
@@ -56,7 +57,7 @@ from .mqtt import Listed, Publisher, accepted_cameras  # noqa: E402
 from .panel import Panel, in_full  # noqa: E402
 from .people import PeoplePage  # noqa: E402
 from .stats_page import StatsPage  # noqa: E402
-from .supervisor import migrate_options  # noqa: E402
+from .supervisor import migrate_options, own_log  # noqa: E402
 from .tasks import Tasks  # noqa: E402
 
 NEW_PERSON_TITLE = 'Pessoa nova'
@@ -217,6 +218,7 @@ class HomeAssistantApp:
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
         self.history = self.panel.history = History(storage.HISTORY, s.history_days)
+        keep_records(self.history.record)
         self.panel.stats = open_stats(self.history, s, self.panel.gallery)
         self.panel.config = ConfigPage(self)
         self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
@@ -233,7 +235,18 @@ class HomeAssistantApp:
         self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
 
+    def bring_old_log(self) -> None:
+        """Passa para o banco, uma vez, o que as versões antigas escreveram no log e o HA ainda guarda."""
+        if mode.STANDALONE or self.history.records_since() is None:
+            return
+        try:
+            total = self.history.bring_old_log(own_log(), {c.room: c.slug for c in self.settings.cameras})
+            log(f'Log das versões anteriores copiado para o banco: {total} registros. Daqui em diante, no log ficam a partida, os avisos e os erros')
+        except Exception as e:  # noqa: BLE001 - tenta de novo na próxima partida
+            log(f'Log das versões anteriores não copiado para o banco ({type(e).__name__}: {e}). Nova tentativa na próxima partida')
+
     def run(self) -> None:
+        threading.Thread(target=self.bring_old_log, name='log antigo', daemon=True).start()
         try:
             self.loop()
         finally:  # App parando: grava o que ainda esperava o próximo intervalo
@@ -242,6 +255,7 @@ class HomeAssistantApp:
                 self.guarded('gravar o segundo modelo', self.hub.second.save, True)
             self.guarded('vídeo do Juntar amostras', self.video.stop)
             self.guarded('gravar as vistas da região de exclusão', self.panel.save_views)
+            keep_records(None)  # o que vier depois daqui sai no log
             self.guarded('fechar o histórico', self.history.close)
 
     def restart(self) -> None:

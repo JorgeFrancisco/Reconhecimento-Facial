@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from ..config import clean_name
-from ..log import error_text, log
+from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
 from .photos import PhotoStore
 from .sample import (
@@ -442,7 +442,7 @@ class Gallery:
             self.quarantine.forget(identity.id)
             self.store.forget(identity.id)
             self._dirty = removed = True
-            log(f'ID apagado: {identity.id} ({self.display_name(identity)})')
+            note(f'ID apagado: {identity.id} ({self.display_name(identity)})')
         self.save(force=True)
         if removed and not self.unsaved:
             self.mark_dirty()  # a segunda gravação tira os dados também do .bak

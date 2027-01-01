@@ -94,7 +94,7 @@ class DesktopTest(unittest.TestCase):
         for module in (desktop, room_module, engine_module, hub_module):
             mock.patch.object(module, 'time', self.clock.module).start()
         mock.patch.object(room_module, 'Camera', FakeCamera).start()
-        mock.patch.object(room_module, 'log', lambda msg: None).start()
+        mock.patch('facerec.log.log', lambda msg: None).start()
         mock.patch.object(sources, '_webcam_works', lambda i: i == 1).start()
         mock.patch.object(WebcamFinder, 'search', lambda finder, in_use=None: finder._run(in_use)).start()  # sem thread
         self.ana, self.detector, self.recognizer = random_person(), FakeDetector(), FakeRecognizer()

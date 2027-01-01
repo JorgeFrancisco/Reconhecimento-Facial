@@ -20,7 +20,7 @@ from .gallery.suspects import (
     plan_suspensions, snapshot,
 )
 from .gallery.suspended import FROM_GALLERY, SuspendedSample
-from .log import error_text, log
+from .log import error_text, log, note
 
 CHECK_INTERVAL = 60.0  # s entre conferências, e só se alguma amostra mudou
 MAX_HISTORY = 200  # alertas encerrados que ficam no registro
@@ -122,13 +122,13 @@ class SuspectWatch:
                 continue  # já está no histórico como suspensa
             why = 'as evidências não existem mais' if left else 'a amostra não está mais na galeria'
             self.history.append({**alert, 'ate': now, 'fim': why})
-            log(f'Suspeita encerrada em {alert["pessoa"]} ({alert["id"]}): {why}')
+            note(f'Suspeita encerrada em {alert["pessoa"]} ({alert["id"]}): {why}')
         self.history = [a for a in self.history if a['id'] in people][-MAX_HISTORY:]
         self.alerts, self.checked_at, self.checked_samples = current, now, len(self._rows)
         self.cost_ms = round(self._spent * 1000, 1)
         self.version += 1
         if current.keys() != before.keys() or not self.path.exists():
-            log(f'Amostras conferidas: {self.checked_samples} em {self.cost_ms:.0f} ms, {self.count} sob suspeita')
+            note(f'Amostras conferidas: {self.checked_samples} em {self.cost_ms:.0f} ms, {self.count} sob suspeita')
         self._save()
 
     def _suspend(self) -> dict[tuple, Strong]:
@@ -156,7 +156,7 @@ class SuspectWatch:
                 'id': r.identity_id, 'pessoa': r.person, 'tipo': OTHER_PERSON, 'parece_id': r.resembles_id,
                 'parece': r.resembles, 'evidencias': r.evidence, 'medidas': r.measures, 'desde': r.since, 'ate': r.since,
                 'amostras': [self._place(r)], 'fim': 'suspensa automaticamente', 'origem': r.origin})
-            log(f'Amostra {r.code} de {r.person} ({r.identity_id}) {SUSPENDED}. Parece {r.resembles}: {"; ".join(r.evidence)}')
+            note(f'Amostra {r.code} de {r.person} ({r.identity_id}) {SUSPENDED}. Parece {r.resembles}: {"; ".join(r.evidence)}')
 
     def note_restored(self, records: list[SuspendedSample]) -> str:
         """Registra a restauração feita pelo usuário. Devolve a mensagem para ele."""
@@ -165,7 +165,7 @@ class SuspectWatch:
                 'id': r.identity_id, 'pessoa': r.person, 'tipo': OTHER_PERSON, 'parece_id': r.resembles_id,
                 'parece': r.resembles, 'evidencias': r.evidence, 'medidas': r.measures, 'desde': r.since,
                 'ate': time.time(), 'amostras': [self._place(r)], 'fim': 'restaurada pelo usuário', 'origem': r.origin})
-            log(f'Amostra {r.code} de {r.person} ({r.identity_id}) restaurada: volta a ser usada e não será mais suspensa')
+            note(f'Amostra {r.code} de {r.person} ({r.identity_id}) restaurada: volta a ser usada e não será mais suspensa')
         self.version += 1
         self._save()
         n = len(records)
@@ -235,7 +235,7 @@ class SuspectWatch:
             text = f'Confirmado: {first} e {second} são pessoas diferentes. Amostra de um no cadastro do outro pode ser suspensa'
         else:
             text = f'Confirmado: {first} e {second} são pessoas diferentes. A suspensão está desligada, então o App só avisa'
-        log(f'{text} ({ids[0]} e {ids[1]})')
+        note(f'{text} ({ids[0]} e {ids[1]})')
         return text
 
     def _current(self, now: float, plan: dict[tuple, Strong]) -> dict[str, dict]:
@@ -256,7 +256,7 @@ class SuspectWatch:
             current[key] = alert
             if key not in self.alerts:
                 why = f'. Não foi suspensa: {alert["nao_suspensa"]}' if 'nao_suspensa' in alert else ''
-                log(f'Amostra suspeita: {s.text()}{why}. {ONLY_WARNING}')
+                note(f'Amostra suspeita: {s.text()}{why}. {ONLY_WARNING}')
         return current
 
     def _still_there(self, alert: dict) -> list[dict]:
@@ -293,7 +293,7 @@ class SuspectWatch:
             self.alerts[f'{identity.id}|{samples[0]["amostra"]}|{ENTRY}|{who}'] = {
                 'id': identity.id, 'pessoa': name, 'tipo': ENTRY, 'parece_id': resembles.id if resembles else None,
                 'parece': who, 'evidencias': evidence, 'medidas': measures, 'amostras': samples, 'desde': time.time()}
-            log(f'Amostras suspeitas: {len(samples)} novas em {name} ({identity.id}): {ENTRY}'
+            note(f'Amostras suspeitas: {len(samples)} novas em {name} ({identity.id}): {ENTRY}'
                 f'{f" ({who})" if who else ""}. {"; ".join(evidence)}. {ONLY_WARNING}')
             like = f' e parecem {who}' if who else ''
             warnings.append(f'ATENÇÃO: as amostras novas não combinam com {name}{like}. Confira em Amostras suspeitas')

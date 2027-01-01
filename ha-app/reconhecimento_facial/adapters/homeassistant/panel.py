@@ -28,7 +28,8 @@ import cv2
 
 from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, valid_cells
 from facerec.history import History
-from facerec.log import error_text, log
+from facerec.log import error_text, log, note
+from facerec.records import TABLES
 from facerec.ptz import DEFAULT_STEP, DIRECTIONS, STEPS, Motor, NoAnswer
 from facerec.render import to_jpeg
 from facerec.room import RoomVideo
@@ -388,7 +389,7 @@ class Panel:
             raise Refused('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
         self.saved = saved
         done = 'apagada' if not cells else f'{"revalidada" if again else "marcada"}: {len(exclusion.cells)} quadradinhos'
-        log(f'[{room.camera.room}] Região de exclusão {done}')
+        note(f'[{room.camera.room}] Região de exclusão {done}')
         return self._region(room) if cells else {**self._region(room), 'text': 'Região apagada.'}
 
     # ------------------------------------------------------- servidor ---
@@ -507,6 +508,17 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refused('Estatísticas indisponíveis')
         return self.panel.stats.show(*(query.get(name, [''])[0] for name in ('part', 'period', 'room')))
 
+    def _records(self, query: dict[str, list[str]]) -> dict:
+        """Os registros de uma tabela (ver facerec/records.py): `table`, `room`, `start` e `end` (segundos desde 1970) e `limit`."""
+        history, given = self.panel.history, {name: values[0] for name, values in query.items()}
+        if history is None or given.get('table') not in TABLES:
+            raise Refused(f'Informe a tabela em "table": {", ".join(TABLES)}')
+        try:
+            start, end, limit = float(given.get('start', 0)), float(given.get('end', 'inf')), int(given.get('limit', 100))
+        except ValueError:
+            raise Refused('"start", "end" e "limit" precisam ser números') from None
+        return history.records(given['table'], given.get('room', ''), start, end, limit)
+
     def _config(self) -> ConfigPage:
         if self.panel.config is None:
             raise Refused('Ajustes indisponíveis')
@@ -619,6 +631,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(lambda: self.panel.past(slug, kind, limit))
         elif path == 'api/stats':  # só lê o banco: fora do laço principal, para não atrasar o reconhecimento
             self._reply(lambda: self._json(200, self._stats(query)))
+        elif path == 'api/records':
+            self._reply(lambda: self._json(200, self._records(query)))
         elif path == 'api/people':
             self._answer(lambda: self._gallery().overview())
         elif path == 'api/person':

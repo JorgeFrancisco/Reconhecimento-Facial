@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import IO
 
-from facerec.log import error_text, log
+from facerec.log import error_text, log, note
 from facerec.vision.camera import READ_TIMEOUT_MS, hide_password
 
 from . import mode, storage
@@ -85,7 +85,7 @@ class GuidedVideo:
             errors.close()
             raise
         self._errors, self.identity_id, self._until = errors, identity_id, time.monotonic() + seconds + OVERTIME
-        log(f'Vídeo do Juntar amostras: gravando {room} para {identity_id}')
+        note(f'Vídeo do Juntar amostras: gravando {room} para {identity_id}')
 
     def stop(self, discard: bool = False) -> None:
         """Para de gravar e guarda o vídeo no lugar do anterior, ou joga fora (`discard`)."""
@@ -106,7 +106,7 @@ class GuidedVideo:
         part = self._part
         if discard:
             part.unlink(missing_ok=True)
-            log('Vídeo do Juntar amostras descartado')
+            note('Vídeo do Juntar amostras descartado')
         elif not part.exists() or part.stat().st_size == 0:
             part.unlink(missing_ok=True)
             log(f'Vídeo do Juntar amostras não gravado: {hide_password(said[-1]) if said else "a câmera não mandou vídeo"}')
@@ -117,7 +117,7 @@ class GuidedVideo:
             for old in self._of(identity_id):
                 if old != ready:  # o anterior, gravado com outra pasta escolhida
                     old.unlink(missing_ok=True)
-            log(f'Vídeo do Juntar amostras gravado {next((place for folder, place in FOLDERS.values() if folder == part.parent), "")}: '
+            note(f'Vídeo do Juntar amostras gravado {next((place for folder, place in FOLDERS.values() if folder == part.parent), "")}: '
                 f'{ready.name} ({size:.0f} MB), apagado em 1 hora')
 
     def forget(self, identity_id: str) -> bool:
@@ -128,7 +128,7 @@ class GuidedVideo:
         found = self._of(identity_id)
         for kept in found:
             kept.unlink(missing_ok=True)
-            log(f'{kept.name} apagado antes do prazo')
+            note(f'{kept.name} apagado antes do prazo')
         return bool(found) or recording
 
     def tick(self) -> None:
@@ -157,7 +157,7 @@ class GuidedVideo:
                     os.utime(path)
                 elif age >= KEEP:
                     path.unlink()
-                    log(f'{path.name} apagado: o vídeo do Juntar amostras fica 1 hora')
+                    note(f'{path.name} apagado: o vídeo do Juntar amostras fica 1 hora')
             except OSError as e:
                 if (text := error_text(f'apagar o vídeo {path.name}', e)) is not None:
                     log(text)

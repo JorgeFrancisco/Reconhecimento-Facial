@@ -32,6 +32,14 @@ class Seen:
         return (f'Ignorado na região de exclusão: {since}, {self.last - self.start:.0f} s, {len(self.boxes)} leituras, '
                 f'{min(sides):.0f} a {max(sides):.0f} px, {where}')
 
+    def row(self) -> dict:
+        """O mesmo, em colunas."""
+        sides = [max(x2 - x1, y2 - y1) for x1, y1, x2, y2 in self.boxes]
+        (ax, ay), (bx, by) = _center(self.boxes[0]), _center(self.boxes[-1])
+        return {'event': 'Região de exclusão', 'seconds': round(self.last - self.start, 1), 'frames': len(self.boxes), 'side': round(min(sides)),
+                'side_max': round(max(sides)), 'x': ax, 'y': ay, 'x_end': bx, 'y_end': by,
+                'moved': round(max(moved(self.boxes[0], box) for box in self.boxes), 2)}
+
 
 class IgnoredFaces:
     def __init__(self) -> None:
@@ -46,11 +54,11 @@ class IgnoredFaces:
         near.boxes.append(box)
         near.last = now
 
-    def finished(self, now: float) -> list[str]:
-        """As linhas do log de quem já saiu, ou está ali há muito tempo."""
+    def finished(self, now: float) -> list[Seen]:
+        """Quem já saiu, ou está ali há muito tempo."""
         done = [s for s in self._seen if now - s.last >= GONE_AFTER or now - s.start >= LONGEST]
         self._seen = [s for s in self._seen if s not in done]
-        return [s.text() for s in done]
+        return done
 
 
 def _center(box: tuple) -> tuple[int, int]:

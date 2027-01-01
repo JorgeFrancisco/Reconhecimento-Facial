@@ -21,7 +21,7 @@ import numpy as np
 
 from .config import Settings
 from .gallery import Gallery, Identity, Match
-from .log import error_text, log
+from .log import error_text, log, note
 from .refusal_log import RefusalLog
 from .vision.quality import MIN_LIVE, QualityModels, face_side, too_close
 
@@ -176,7 +176,7 @@ class Confirmer:
         if identity is not None and live is not None and live < MIN_LIVE:
             del self._confirmed[identity.id]
             self.refused['prova_de_vida'] += 1
-            log(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
+            note(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
             self._refusals.write(frame, face, 'prova_de_vida', match.sim, now, live)
 
     def _refusal(self, frame, face, match: Match, reliable: bool, synced: bool,
@@ -214,5 +214,5 @@ class Confirmer:
         found = self.last = Confirmation(identity.id, name, self.room, now, sequence.sim, sequence.live, child)
         self._confirmed[identity.id] = _Visit(found, now)
         self._waiting = (self._waiting + [found])[-MAX_WAITING:]
-        log(f'[{self.room}] Pessoa confirmada: {name} ({sequence.frames} quadros, semelhança mínima '
+        note(f'[{self.room}] Pessoa confirmada: {name} ({sequence.frames} quadros, semelhança mínima '
             f'{sequence.sim:.2f}, rosto de verdade {sequence.live:.0%}{", parece criança" if child else ""})')

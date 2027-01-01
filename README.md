@@ -105,7 +105,9 @@ ha-app/reconhecimento_facial/
     suspect_watch.py       amostras que podem ser de outra pessoa
     exclusion.py           região de exclusão (rosto pequeno ali não conta)
     room_light.py          luz do ambiente e em que conjunto cada amostra fica
-    history.py             histórico, só com texto e números
+    history.py             banco do histórico e dos registros, só com texto e números
+    records.py             as tabelas de registros, com o que antes ia para o log
+    old_log.py             cópia única do log das versões antigas para o banco
     stats.py               resumo de cada dia, para as estatísticas
     ptz.py                 girar a câmera (ONVIF)
     render.py              recorte, cor e malha dos rostos
@@ -302,7 +304,7 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
   pessoa nova, e digitando o nome dela as amostras vão para o ID que já existe. Ou, a pedido,
   o botão *Juntar amostras* guarda, pelo tempo escolhido (30 s no início), os rostos bons de quem está sozinho na frente
   da câmera no ID escolhido (cadastro guiado).
-- **Passagens:** cada rosto que sai de vista vira uma linha no histórico da página (e no log)
+- **Passagens:** cada rosto que sai de vista vira uma linha no histórico da página
   com quem era ou por que não foi reconhecido, a semelhança com cada pessoa e o que houve com
   o aprendizado. Só texto, nenhuma imagem.
 - **Luz:** a página diz se a câmera vê luminosidade normal, luminosidade baixa ou infravermelho, e o histórico guarda a hora de

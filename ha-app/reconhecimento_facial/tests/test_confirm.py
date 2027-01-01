@@ -170,9 +170,9 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(self.engine.confirmer.last.name, 'Ana')
 
     def refusals(self, *args, **kwargs) -> list[str]:
-        with mock.patch('facerec.refusal_log.log') as log:
+        with mock.patch('facerec.log.log') as log:
             self.play(*args, **kwargs)
-        return [c.args[0] for c in log.call_args_list]
+        return [c.args[0] for c in log.call_args_list if 'Não confirmou' in c.args[0]]
 
     def test_refusal_is_logged_with_what_was_measured(self):
         self.quality.alive, self.quality.pose = 0.4, (-10.0, 5.0)
@@ -189,7 +189,7 @@ class ConfirmTest(unittest.TestCase):
 
     def test_logged_refusals_have_a_limit_per_minute(self):
         refusals = RefusalLog(self.quality, 'Sala')
-        with mock.patch('facerec.refusal_log.log') as log:
+        with mock.patch('facerec.log.log') as log:
             for i in range(MAX_LINES + 10):
                 refusals.write(image(), FakeFace(100, 100), 'semelhança', 0.5, 1000.0 + i / 10)
             self.assertEqual(log.call_count, MAX_LINES)
@@ -208,10 +208,10 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(len(self.play(4, self.ana)), 1)
         self.play(confirm.REARM + 1)
         confirmer, self.quality.alive = self.engine.confirmer, 0.3
-        with mock.patch.object(confirm, 'log') as log:
+        with mock.patch('facerec.log.log') as log:
             confirmer.check(image(), FakeFace(100, 100, 120), sample_of(self.ana), 99, self.now, reliable=True,
                             synced=True, infrared=False)
-        log.assert_not_called()
+        self.assertFalse([c for c in log.call_args_list if 'não está mais' in c.args[0]])
         self.quality.alive = 0.95
         self.assertEqual(len(self.play(4, self.ana)), 1)
 

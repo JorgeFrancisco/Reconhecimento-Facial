@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .gallery import Gallery, Identity
-from .log import log
+from .log import note
 from .vision.quality import photo_label
 
 DURATION = 120.0  # s (padrão; o usuário pode mudar entre MIN_DURATION e MAX_DURATION)
@@ -61,7 +61,7 @@ class PhotoSwap:
         self.swap = _Swap(identity, now + self.duration, identity.photo_score, room, self.gallery.photo(identity))
         self.gallery.demote_photo(identity)
         where = f' na câmera {room}' if room else ''
-        log(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável{where}')
+        note(f'Trocar foto de {name} ({identity.id}): {self.duration:g} s esperando uma foto aceitável{where}')
         self._last = self._running_text(self.swap)
         return self._last
 
@@ -102,7 +102,7 @@ class PhotoSwap:
         name = self.gallery.display_name(s.identity)
         if s.old_photo is not None:
             self.gallery.restore_photo(s.identity, s.old_photo, s.old_score)
-        log(f'Trocar foto de {name} cancelado: voltou a foto anterior')
+        note(f'Trocar foto de {name} cancelado: voltou a foto anterior')
         self._last = f'Troca cancelada: {name} voltou para a foto anterior'
         return self._last
 
@@ -118,11 +118,11 @@ class PhotoSwap:
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
             label = photo_label(s.identity.photo_score)
-            log(f'Foto de {name} trocada (nota {s.identity.photo_score:.0f}, {label})')
+            note(f'Foto de {name} trocada (nota {s.identity.photo_score:.0f}, {label})')
             return f'Foto de {name} trocada (foto {label})'
         s.identity.photo_score = s.old_score  # nenhuma aceitável: volta a nota da foto anterior
         self.gallery.mark_dirty()
         when = 'até parar' if stopped else f'em {self.duration:g} s'
-        log(f'Trocar foto de {name}: nenhuma foto aceitável {when}, ficou a anterior')
+        note(f'Trocar foto de {name}: nenhuma foto aceitável {when}, ficou a anterior')
         return (f'Nenhuma foto aceitável de {name} {when}: ficou a anterior. '
                 'Tente de frente para a câmera, perto e com luz')

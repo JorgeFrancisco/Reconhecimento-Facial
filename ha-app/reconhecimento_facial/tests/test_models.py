@@ -243,10 +243,10 @@ class RoomTest(PatchedTest):
     def setUp(self):
         super().setUp()
         self.logged = []
-        mock.patch.object(room_module, 'log', self.logged.append).start()
+        mock.patch('facerec.log.log', self.logged.append).start()
         mock.patch.object(room_module, 'Camera', VideoStub).start()
         self.engine = mock.Mock(**{'detail_stuck.return_value': None, 'wants_detail.return_value': True,
-                                   'stats_report.return_value': '[Sala] resumo'})
+                                   'stats_report.return_value': '[Sala] resumo', 'minute_row': {}})
         self.engine.process.return_value = types.SimpleNamespace(detected=True, faces=[], marks=[])
 
     def room(self, detect='rtsp://sub', **kwargs):
@@ -313,6 +313,7 @@ class OpenCvCameraTest(PatchedTest):
         super().setUp()
         self.logged, self.waits = [], []
         mock.patch.object(camera, 'log', self.logged.append).start()
+        mock.patch('facerec.log.log', self.logged.append).start()
         mock.patch.object(camera.time, 'sleep', self.waits.append).start()
         mock.patch.object(camera.threading.Thread, 'start').start()
 
@@ -355,6 +356,7 @@ class FfmpegLoopTest(PatchedTest):
         super().setUp()
         self.logged, self.waits = [], []
         mock.patch.object(camera, 'log', self.logged.append).start()
+        mock.patch('facerec.log.log', self.logged.append).start()
         mock.patch.object(camera.time, 'sleep', self.waits.append).start()
 
     def test_video_card_failure_falls_back_step_by_step(self):

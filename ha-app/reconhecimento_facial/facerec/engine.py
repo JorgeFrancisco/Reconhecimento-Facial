@@ -26,15 +26,16 @@ from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import UNCLEAR, Guided, side_flaw
-from .log import error_text, log
+from .log import error_text, log, note, record
 from .models import face_crop, face_embedding
 from .passages import (
     BAD_FACE, GOOD_UNKNOWN, LOOKALIKE, MIN_FRAMES, NOT_LIVE, RECOGNIZED, TOO_CLOSE, UNCERTAIN, Reading, angle_label, angle_text,
-    light_text, place_text, readings_text, short_name, signed, summarize,
+    counted, light_text, passage_row, place_text, reading_rows, readings_text, short_name, signed, summarize,
 )
 from .pace import ACTIVE_AFTER_TRIGGER, DetectionPace
 from .photo_swap import PhotoSwap
 from .presence import Presence
+from .records import IGNORED, PASSAGES, READINGS, SECOND, SIMILARITIES
 from .room_light import RoomLight
 from .second_opinion import SecondOpinion
 from .still_photo import PHOTO_AFTER, PHOTO_AGAIN, PhotoPlaces
@@ -180,7 +181,7 @@ class Engine:
         self.motion.max_motion = 0.0
 
     def stats_report(self, now: float, every: float = 60.0) -> str | None:
-        """Resumo do último minuto (para o log); None se ainda não deu o tempo."""
+        """Resumo do último minuto por extenso (em colunas, fica em `minute_row`); None se ainda não deu o tempo."""
         if now - self._stats_since < every:
             return None
         s = self.stats
@@ -215,6 +216,18 @@ class Engine:
             + (f" nao_acompanhou=({', '.join(f'{r} {n}' for r, n in self.follow_misses.most_common())})"
                if self.follow_misses else '')
         )
+        frames = max(s['frames'], 1)
+        self.minute_row = {
+            'frames': s['frames'], 'detections': s['detections'], 'detection_ms': round(s['ms_det'] / max(s['detections'], 1), 1),
+            'faces': s['faces'], 'face_ms': round(s['ms_rec'] / max(s['faces'], 1), 1), 'followed': s['followed'], 'waited': s['waited'],
+            'ignored': s['ignored'], 'uncertain': s['uncertain'], 'learned': s['learned'], 'learn_refused': refused, 'learn_reasons': reasons or None,
+            'motion': round(self.motion.max_motion, 4), 'color': round(s['color'] / frames, 1), 'brightness': round(s['brightness'] / frames),
+            'bright_part': round(s['bright_part'] / frames), 'face_brightness': round(s['face_brightness'] / s['faces']) if s['faces'] else None,
+            'day_reference': round(ref) if ref else None, 'low_light': s['night_frames'], 'camera_motion': s['camera_motion'],
+            'saved': s['quiet_frames'], 'unsynced': s['unsynced'], 'crop_missed': s['refine_miss'], 'no_main': s['no_detail'],
+            'excluded': s['excluded'], 'region': self.exclusion.state if self.exclusion.cells else None, 'second_named': s['second_named'],
+            'not_confirmed': counted(self.confirmer.refused), 'not_followed': counted(self.follow_misses),
+        }
         self.follow_misses, self.confirmer.refused = Counter(), Counter()
         self.minute = s
         self._reset_stats(now)
@@ -239,7 +252,7 @@ class Engine:
         if score > identity.photo_score * PHOTO_IMPROVEMENT and self.gallery.save_photo(
             identity, face_crop_jpeg(frame, face), score
         ):
-            log(f'Foto de {name} melhorada (nota {score:.0f}, {pose_txt})')
+            note(f'Foto de {name} melhorada (nota {score:.0f}, {pose_txt})', self.camera.slug)
             self.photos_version += 1
 
     # ----------------------------------------------------------- quadro ---
@@ -304,12 +317,12 @@ class Engine:
         """Os rostos sem os pequenos da região de exclusão: para o motor, eles nem foram achados."""
         height, width = detail_size or frame.shape[:2]
         self.seen = frame, width / height
-        for line in self.hidden.finished(now):
-            log(f'[{self.camera.room}] {line}')
+        for seen in self.hidden.finished(now):
+            record(IGNORED, self.camera.slug, f'[{self.camera.room}] {seen.text()}', [seen.row()], at=seen.start)
         if not self.exclusion.cells:
             return faces
         if (state := self.exclusion.check(frame, self.motion.motion, now)) is not None:
-            log(f'[{self.camera.room}] Região de exclusão: {state}')
+            note(f'[{self.camera.room}] Região de exclusão: {state}', self.camera.slug)
         kept = []
         for face in faces:
             if self.exclusion.blocks(face.bbox, width, height):
@@ -356,7 +369,8 @@ class Engine:
             track.passage.recognized[name] += 1
             track.passage.outcomes[RECOGNIZED] += 1
             self.stats['second_named'] += 1
-            log(f'[{self.camera.room}] Segundo modelo: {name} (semelhança {sim:.2f})')
+            record(SECOND, self.camera.slug, f'[{self.camera.room}] Segundo modelo: {name} (semelhança {sim:.2f})',
+                   [{'name': name, 'similarity': round(sim, 2)}])
 
     def _keep_crop(self, emb, frame, face, reliable: bool) -> None:
         """Guarda o rosto junto: se virar amostra da galeria, o segundo modelo faz o par dela."""
@@ -450,8 +464,8 @@ class Engine:
             if self.false_faces.missed(box_of(face), now):
                 self.stats['objects'] += 1
                 x1, y1, x2, _y2 = (int(v) for v in box_of(face))
-                log(f'[{self.camera.room}] Objeto confundido com rosto ({x2 - x1} px em {x1},{y1}): não conta como '
-                    'pessoa nem acelera a busca')
+                record(IGNORED, self.camera.slug, f'[{self.camera.room}] Objeto confundido com rosto ({x2 - x1} px em {x1},{y1}): '
+                       'não conta como pessoa nem acelera a busca', [{'event': 'Objeto', 'side': x2 - x1, 'x': x1, 'y': y1}])
         return None
 
     def _clock_went_back(self, now: float) -> None:
@@ -653,8 +667,9 @@ class Engine:
         p = track.passage
         if track.ignored:
             self._remember_spot(track)
-            log(f'[{self.camera.room}] Rosto ignorado saiu de vista ({p.frames} quadros analisados, '
-                f'semelhança máxima {max(p.best.values(), default=0.0):.2f})')
+            best = max(p.best.values(), default=0.0)
+            record(IGNORED, self.camera.slug, f'[{self.camera.room}] Rosto ignorado saiu de vista ({p.frames} quadros analisados, '
+                   f'semelhança máxima {best:.2f})', [{'event': 'Saiu de vista', 'frames': p.frames, 'similarity': round(best, 2)}])
             return
         if p.frames < MIN_FRAMES:
             return
@@ -667,10 +682,13 @@ class Engine:
             p.by_face = LOW if p.face_bright / p.light_frames < REF_LOW * ref else NORMAL
         passage = summarize(p, self.camera.room, track.created, track.seen, MIN_SAMPLES_ENROLL)
         self.passages = (self.passages + [passage])[-MAX_PASSAGES:]
-        log(f'[{self.camera.room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}'
-            f'{place_text(passage)}')
+        room, slug = self.camera.room, self.camera.slug
+        record(PASSAGES, slug, f'[{room}] Passagem: {passage["texto"]}{light_text(passage)}{angle_text(passage)}{place_text(passage)}',
+               [{**passage_row(passage, track.seen), 'started': p.started or None}], at=track.created)
+        record(SIMILARITIES, slug, '', [{'name': name, 'value': value} for name, value in passage['semelhanca'].items()], at=track.created)
         if p.readings:
-            log(f'[{self.camera.room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}')
+            record(READINGS, slug, f'[{room}] Leituras da passagem {passage["inicio"]}: {readings_text(p, track.created)}',
+                   reading_rows(p, track.created), at=track.created)
 
     def _process_face(self, frame, face, now: float, exposure_stable: bool,
                       faces_in_frame: int, synced: bool) -> tuple[FaceView, Track]:
@@ -803,8 +821,9 @@ class Engine:
         if not photo and (reliable or sim >= IGNORE_MAX_SIM or track.name or track.samples):
             if track.ignored:
                 track.ignored = False
-                log(f'[{self.camera.room}] Rosto ignorado voltou a ser analisado (semelhança {sim:.2f}, '
-                    f'{"rosto bom" if reliable else "rosto ruim"})')
+                what = 'rosto bom' if reliable else 'rosto ruim'
+                record(IGNORED, self.camera.slug, f'[{self.camera.room}] Rosto ignorado voltou a ser analisado (semelhança {sim:.2f}, {what})',
+                       [{'event': 'Voltou a ser analisado', 'reason': what, 'similarity': round(sim, 2)}])
             return
         steady = p.frames >= IGNORE_AFTER_FRAMES and p.good_frames == 0 and best < IGNORE_MAX_SIM
         if track.ignored:
@@ -816,7 +835,8 @@ class Engine:
             track.checked_box = track.ignored_box = track.box
             reason = self._why_ignored(track, photo, steady, best)
             x1, y1, x2, _y2 = (int(v) for v in track.box)
-            log(f'[{self.camera.room}] Rosto ignorado ({reason}, {x2 - x1} px em {x1},{y1})')
+            record(IGNORED, self.camera.slug, f'[{self.camera.room}] Rosto ignorado ({reason}, {x2 - x1} px em {x1},{y1})',
+                   [{'event': 'Ignorado', 'reason': reason, 'side': x2 - x1, 'x': x1, 'y': y1}])
 
     def _classify(self, frame, face, now: float, exposure_stable: bool, faces_in_frame: int):
         """O que é este rosto: (FaceView, trilha, comparação com a galeria, rosto bom)."""

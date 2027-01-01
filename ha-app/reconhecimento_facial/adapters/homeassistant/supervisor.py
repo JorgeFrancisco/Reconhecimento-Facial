@@ -17,6 +17,7 @@ SUPERVISOR = 'http://supervisor'
 HA_EVENTS = 'ws://supervisor/core/websocket'
 EVENTS_ANSWER = 10  # s de espera por uma resposta do HA
 EVENTS_QUIET = 30  # s sem nenhum aviso até perguntar ao HA se a conexão ainda vale
+ALL_LINES = 200_000  # linhas do log pedidas ao HA: tudo o que ele ainda tiver
 MQTT_RETRY = 10  # s entre tentativas de achar o broker MQTT
 
 
@@ -118,3 +119,11 @@ def migrate_options(schema_keys: set[str]) -> dict | None:
     except Exception as e:  # noqa: BLE001 - sem migração, o App segue com as opções que recebeu
         log(f'Não foi possível converter as opções antigas do App: {e}')
         return None
+
+
+def own_log() -> list[str]:
+    """O log do App que o HA ainda guarda, com a hora de cada linha."""
+    answer = requests.get(f'{SUPERVISOR}/addons/self/logs', params={'lines': str(ALL_LINES), 'verbose': '', 'no_colors': ''},
+                          headers={**_headers(), 'Accept': 'text/x-log'}, timeout=60)
+    answer.raise_for_status()
+    return answer.content.decode('utf-8', 'replace').splitlines()

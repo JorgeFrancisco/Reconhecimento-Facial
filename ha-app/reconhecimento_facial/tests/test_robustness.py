@@ -18,6 +18,7 @@ import requests
 from adapters.homeassistant import __main__ as app_module
 from adapters.homeassistant import mqtt as mqtt_module
 from adapters.homeassistant import storage, supervisor
+from facerec import log as log_module
 from facerec import room as room_module
 from facerec.config import CameraConfig, Settings
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
@@ -52,8 +53,9 @@ class TempDataTest(unittest.TestCase):
         mock.patch.object(storage, 'RESTORE', self.dir / 'share' / 'juntar_amostras.json').start()
         mock.patch.object(storage, 'INITIAL_GALLERIES', ()).start()  # nunca a galeria local de verdade
         self.logged = []
-        for module in (app_module, mqtt_module, storage, supervisor, camera_module, room_module):
+        for module in (app_module, mqtt_module, storage, supervisor, camera_module, log_module):
             mock.patch.object(module, 'log', self.logged.append).start()
+        mock.patch.object(app_module, 'keep_records').start()  # os registros saem por extenso, em self.logged
 
 
 # ------------------------------------------------------------- galeria ---

@@ -26,7 +26,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from ..log import log
+from ..log import log, note
 from .compact import CompactImage
 
 OPEN_TIMEOUT_MS = 10000  # limite para abrir o stream
@@ -351,7 +351,7 @@ class Camera:
                 time.sleep(wait)
                 wait = min(wait * 2, MAX_RETRY)
                 continue
-            log('Câmera conectada')
+            note('Câmera conectada')
             self.status, self.connected, wait = 'Conectado', True, FIRST_RETRY
             failures, last_ok = 0, time.monotonic()
             while self.running and failures < MAX_FAILED_READS and time.monotonic() - last_ok < NO_FRAME_RECONNECT:
@@ -465,7 +465,7 @@ class Camera:
                     continue  # ainda sem imagem-chave
                 delivered += 1
                 if delivered == 1:
-                    log(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
+                    note(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
                         f'{self._color_text(messages.color) if compact else ""}até {self.max_fps:g} quadros/s), abriu em {arrived - opened:.1f} s')
                     self.status, self.connected = 'Conectado', True
                 with self.cond:

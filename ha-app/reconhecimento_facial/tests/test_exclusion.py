@@ -339,7 +339,7 @@ class IgnoredTest(unittest.TestCase):
             self.see(1431 + n % 2, 431, 34, 100.0 + n / 4)
             self.see(1540 - 20 * n, 400, 60 + n, 100.0 + n / 4)
         self.assertEqual(self.faces.finished(103.0), [])
-        photo, person = self.faces.finished(107.0)
+        photo, person = (seen.text() for seen in self.faces.finished(107.0))
         self.assertIn('2 s, 8 leituras, 34 a 34 px, parado em 1431,431', photo)
         self.assertIn('8 leituras, 60 a 67 px, de 1540,400 a 1400,400, afastou-se 2.', person)
         self.assertEqual(self.faces.finished(200.0), [])
@@ -393,7 +393,7 @@ class PanelTest(base.AppTest):
         self.assertEqual((engine.exclusion.state, engine.tracker.tracks), (ON, []))
         self.assertGreater(engine.stats['excluded'], 0)
         self.assertIn('na_exclusao=', engine.stats_report(time.time() + 61))
-        with mock.patch('facerec.engine.log') as written:
+        with mock.patch('facerec.log.log') as written:
             engine._outside_region([], self.image, None, time.time() + GONE_AFTER + 60)
         self.assertIn('[Sala] Ignorado na região de exclusão: ', written.call_args_list[0].args[0])
         self.assertTrue(self.app.rooms[1].engine.tracker.tracks)  # a região é só daquele ambiente

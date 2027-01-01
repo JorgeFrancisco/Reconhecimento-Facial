@@ -94,7 +94,7 @@ class CpuPartsTest(unittest.TestCase):
         logged, parts = [], mock.Mock(take=mock.Mock(side_effect=[None, {'reconhecer': 3.0, 'laço': 6.0, 'gravar': 0.0}]))
         report = room_module.MinuteReport(parts)
         with mock.patch.object(room_module, 'process_cpu_seconds', side_effect=[0.0, 9.0]), \
-                mock.patch.object(room_module, 'log', logged.append), \
+                mock.patch('facerec.log.log', logged.append), \
                 mock.patch.object(room_module.time, 'time', side_effect=[0, 60]):
             report.log_cpu([])
             report.log_cpu([])

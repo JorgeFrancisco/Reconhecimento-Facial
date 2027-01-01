@@ -1,11 +1,44 @@
-"""Log simples com a data e o horário (no HA, aparece na aba Log do App)."""
+"""Log simples com a data e o horário (no HA, aparece na aba Log do App), e os registros, que vão para o banco.
+
+No log ficam a partida, os avisos e os erros. O resto é registro (`record` e `note`): vai para as tabelas do banco (ver
+records.py) e só sai no log se não houver banco ou se ele falhar.
+"""
 
 import sys
 import time
 import traceback
+from collections.abc import Callable
+
+from . import records
+
+Keep = Callable[[str, list[dict]], bool]  # grava as linhas numa tabela; devolve se conseguiu
 
 REPEAT_ERROR = 60.0  # s até escrever de novo o mesmo erro
 _reported: dict[str, float] = {}  # erro -> quando foi escrito
+
+
+class _Store:
+    keep: Keep | None = None
+
+
+def keep_records(keep: Keep | None) -> None:
+    """Para onde vão os registros (None: para o log)."""
+    _Store.keep = keep
+
+
+def record(table: str, room: str, text: str, rows: list[dict], at: float | None = None) -> None:
+    """Guarda as linhas na tabela. `text`: o mesmo por extenso, para o log, se não der para guardar ('': só na tabela)."""
+    if rows and _Store.keep is not None:
+        moment = time.time() if at is None else at
+        if _Store.keep(table, [{'at': moment, 'room': room, **row} for row in rows]):
+            return
+    if text:
+        log(text)
+
+
+def note(text: str, room: str = '') -> None:
+    """Um acontecimento sem tabela própria."""
+    record(records.MESSAGES, room, text, [{'text': text}])
 
 
 def log(msg: str) -> None:

@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 
 from .config import CameraConfig
-from .log import log
+from .log import record
+from .records import LIGHTS
 from .vision.light import INFRARED, NORMAL, REF_LOW, LightReference, bright_part, light_level, light_mode
 
 LIGHT_STABLE = 10.0  # s com a mesma luz até o sensor de luz do ambiente mudar (ignora oscilações)
@@ -41,7 +42,8 @@ class RoomLight:
             ref = self.reference.value
             light = (f'parte clara {self.bright:.0f}, {100 * self.bright / ref:.0f}% da referência {ref:.0f}' if ref
                      else f'brilho {self.brightness:.0f}, ainda sem referência')
-            log(f'[{self.camera.room}] Luz: {mode} (cor {self.color:.1f}, {light})')
+            record(LIGHTS, self.camera.slug, f'[{self.camera.room}] Luz: {mode} (cor {self.color:.1f}, {light})',
+                   [{'light': mode, 'color': round(self.color, 1), 'bright_part': round(self.bright), 'day_reference': round(ref) if ref else None}])
             self.current = mode
 
     def restart(self, now: float) -> None:

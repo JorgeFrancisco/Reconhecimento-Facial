@@ -16,7 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from facerec.log import log
+from facerec.log import log, note
 
 from . import storage
 
@@ -66,7 +66,7 @@ class GalleryBackup:
                 if photo.is_file() and PHOTO.fullmatch(f'photos/{photo.name}'):
                     pack.write(photo, f'photos/{photo.name}')
         os.replace(part, target)
-        log(f'Cópia da galeria gravada: {target.name}')
+        note(f'Cópia da galeria gravada: {target.name}')
 
 
 def restore(source: Path) -> int:

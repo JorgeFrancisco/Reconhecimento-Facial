@@ -253,6 +253,35 @@ def readings_text(log: PassageLog, start: float) -> str:
     return f'começou: {log.started or "-"} | ' + '; '.join(rows)
 
 
+def reading_rows(log: PassageLog, start: float) -> list[dict]:
+    """As mesmas leituras, em colunas."""
+    return [{'second': round(r.at - start, 1), 'side': round(r.side), 'sharpness': round(r.sharpness, 2), 'norm': round(r.norm, 1),
+             'speed': None if r.speed is None else round(r.speed, 1), 'similarity': round(r.sim, 2)} for r in log.readings]
+
+
+def counted(numbers: dict | None) -> str | None:
+    """"motivo 3, outro 1", ou None sem nada."""
+    return ', '.join(f'{name} {value}' for name, value in sorted((numbers or {}).items(), key=lambda kv: -kv[1])) or None
+
+
+def passage_row(passage: dict, ended: float) -> dict:
+    """O resumo da passagem em colunas (ver records.py)."""
+    light, angle, place = passage['luz_rosto'] or {}, passage['angulo_rosto'] or {}, passage['posicao'] or {}
+    frontal, light_frames = light['de_frente'].split('/') if light else (None, None)
+    return {
+        'ended': ended, 'result': passage['resultado'], 'reason': passage['motivo'], 'guided': passage['cadastro_guiado'],
+        'frames': passage['quadros'], 'good_frames': passage['quadros_bons'], 'side': passage['maior_rosto_px'],
+        'photo_score': passage['melhor_nota_foto'], 'outcomes': counted(passage['classificacao_dos_quadros']),
+        'learning': str(passage['aprendizado']) if passage['aprendizado'] else None,
+        'brightness': light.get('brilho'), 'sides': light.get('lados'), 'frontal': frontal, 'light_frames': light_frames,
+        'contrast': light.get('contraste'), 'quality': light.get('qualidade'), 'light': light.get('luz'), 'by_face': light.get('pelo_rosto'),
+        'yaw': angle.get('lateral'), 'yaw_min': angle.get('lateral_min'), 'yaw_max': angle.get('lateral_max'),
+        'pitch': angle.get('vertical'), 'pitch_min': angle.get('vertical_min'), 'pitch_max': angle.get('vertical_max'),
+        'front': angle.get('ate_25'), 'turned': angle.get('de_25_a_50'), 'profile': angle.get('mais_de_50'),
+        'x': place.get('x'), 'y': place.get('y'), 'x_end': place.get('x_final'), 'y_end': place.get('y_final'), 'moved': place.get('andou_rostos'),
+    }
+
+
 def signed(value: int) -> str:
     """O número com o sinal: +30, -30 ou 0."""
     return f'{value:+d}' if value else '0'

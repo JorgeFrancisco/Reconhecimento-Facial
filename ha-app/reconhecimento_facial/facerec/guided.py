@@ -25,7 +25,7 @@ import numpy as np
 
 from .gallery import VARIED_PER_CAPTURE, Gallery, Identity, normalize
 from .gallery.sample import SAMPLE_FORMAT, format_of, info_of, sides_text
-from .log import log
+from .log import note
 
 TRACK_GONE = 3.0  # s sem ver a trilha da pessoa: ela se perdeu e o próximo rosto bom vira a trilha
 DURATION = 30.0  # s juntando amostras (padrão; o usuário pode mudar entre MIN_DURATION e MAX_DURATION)
@@ -83,7 +83,7 @@ class Guided:
         name, duration = self.gallery.display_name(identity), self.duration
         self.capture = GuidedCapture(identity, name, now + duration, duration, where=where)
         place = f' {where}' if where else ''
-        log(f'Cadastro guiado de {name} ({identity.id}){place}: juntando amostras por {duration:.0f} s')
+        note(f'Cadastro guiado de {name} ({identity.id}){place}: juntando amostras por {duration:.0f} s')
         self.status = (f'Juntando amostras de {name}{place} por {duration:.0f} s: peça para a pessoa ficar sozinha '
                        'na frente da câmera, olhando para ela')
         return self.status
@@ -93,7 +93,7 @@ class Guided:
         c, self.capture = self.capture, None
         if c is None:
             return 'Nenhum Juntar amostras em andamento'
-        log(f'Cadastro guiado de {c.name} cancelado: {len(c.samples)} rostos descartados')
+        note(f'Cadastro guiado de {c.name} cancelado: {len(c.samples)} rostos descartados')
         self.status = f'{c.name}: cancelado, {len(c.samples)} rostos descartados, nada guardado'
         return self.status
 
@@ -102,7 +102,7 @@ class Guided:
         c = self.capture
         if c is None:
             return 'Nenhum Juntar amostras em andamento'
-        log(f'Cadastro guiado de {c.name} parado antes do tempo')
+        note(f'Cadastro guiado de {c.name} parado antes do tempo')
         self.status = self._finish(c)
         return self.status
 
@@ -149,9 +149,9 @@ class Guided:
             c.refused[flaw or FRONT_FIRST] += 1
             return False
         if c.track_id is None:
-            log(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
+            note(f'Cadastro guiado de {c.name}: rosto encontrado {where}')
         else:
-            log(f'Cadastro guiado de {c.name}: trilha perdida, seguindo o rosto que apareceu {where}')
+            note(f'Cadastro guiado de {c.name}: trilha perdida, seguindo o rosto que apareceu {where}')
         c.track_id = track.id
         return True
 
@@ -182,13 +182,13 @@ class Guided:
         head = f'{c.name}: {_count(len(c.samples), "rosto bom", "rostos bons")} em {c.elapsed:.0f} s'
         seen = _refused_text(c)
         if len(c.samples) < MIN_SAMPLES:
-            log(f'Cadastro guiado: {head}, nada guardado. {seen}')
+            note(f'Cadastro guiado: {head}, nada guardado. {seen}')
             return (f'{head} (mínimo {MIN_SAMPLES}), nada guardado. {seen} Tente novamente com a pessoa de frente, '
                     'perto da câmera e com luz')
         mean = normalize(np.mean(c.samples, axis=0))
         same = [float(e @ mean) >= SIM_SAME_PERSON for e in c.samples]
         if sum(same) < MIN_SAMPLES:
-            log(f'Cadastro guiado de {c.name}: amostras muito diferentes entre si, nada guardado')
+            note(f'Cadastro guiado de {c.name}: amostras muito diferentes entre si, nada guardado')
             return f'{c.name}: as amostras ficaram muito diferentes entre si (possivelmente havia outra pessoa na imagem), nada guardado'
         before = c.identity.samples_text()
         parts = []
@@ -199,7 +199,7 @@ class Guided:
         if odd := len(same) - sum(same):
             parts.append(f'{_count(odd, "rosto destoava", "rostos destoavam")} dos outros e não {"entrou" if odd == 1 else "entraram"}.')
         total = c.identity.samples_text()
-        log(f'Cadastro guiado: {head}. ' + ' '.join(parts) + f' {seen} ({before} -> {total})')
+        note(f'Cadastro guiado: {head}. ' + ' '.join(parts) + f' {seen} ({before} -> {total})')
         return f'{head}. ' + ' '.join(parts) + f' Agora: {total}. {seen}'
 
     def _store(self, identity: Identity, group: list, night: bool) -> str:

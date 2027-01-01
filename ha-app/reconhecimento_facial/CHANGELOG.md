@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- **Registros no banco, e não mais no log:** o resumo de cada minuto, as passagens com todas as leituras, os rostos ignorados, a luminosidade e os
+  acontecimentos do dia a dia passam a ficar em tabelas do banco do App, pelo prazo de **Dias guardados**. No log ficam a partida, os
+  avisos e os erros. Se o banco falhar, os registros voltam a sair no log.
+- **Log das versões anteriores:** na primeira partida, o App copia para o banco o que o HA ainda guarda. O log antigo em si não pode ser apagado
+  pelo App: o HA o remove com o tempo.
+- **Estatísticas:** a barra de **Vídeo de alta qualidade aberto** não passa mais de 100%.
+
 ## 1.5.0
 
 - **Estatísticas:** aba nova, por dia, 7 dias ou 30 dias, para todos os ambientes ou um só:

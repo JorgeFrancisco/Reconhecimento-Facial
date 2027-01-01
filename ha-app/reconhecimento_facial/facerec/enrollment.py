@@ -39,7 +39,7 @@ import numpy as np
 
 from .config import reserved_name
 from .gallery import MIN_PHOTO_SCORE, Gallery, Identity, normalize, unknown_label
-from .log import log
+from .log import note
 from .presence import NEW_PERSON, Presence
 from .tracking import Track
 from .vision.quality import LEARN_MIN_QUALITY, photo_label
@@ -167,7 +167,7 @@ class Enrollment:
         """Cadastro recusado: a mensagem fica no status por um tempo e vai para o log."""
         self.status = self.notice = msg
         self.notice_until = now + NOTICE_HOLD
-        log(f'Cadastro de {name} recusado: {msg}')
+        note(f'Cadastro de {name} recusado: {msg}')
         return False
 
     def belongs_to_candidate(self, track: Track) -> bool:
@@ -196,21 +196,21 @@ class Enrollment:
         if c.identity is None and len(c.samples) >= MIN_SAMPLES_VISITOR:
             good = c.good_samples(self.min_quality)
             if len(good) < MIN_SAMPLES_VISITOR:
-                log(f'Visitante não guardado: só {len(good)} de {len(c.samples)} amostras com qualidade '
+                note(f'Visitante não guardado: só {len(good)} de {len(c.samples)} amostras com qualidade '
                     f'(mínimo {MIN_SAMPLES_VISITOR})')
             elif c.photo is None:
-                log('Visitante não guardado: nenhuma foto do rosto (sem foto não é possível saber quem é)')
+                note('Visitante não guardado: nenhuma foto do rosto (sem foto não é possível saber quem é)')
             else:
                 identity = self.gallery.enroll(good, night=c.night)  # sem nome: "Visitante"
                 photo_status = self._store_photo(identity)
-                log(f'Visitante sem nome guardado: {identity.id} ({len(good)} amostras, {photo_status})')
+                note(f'Visitante sem nome guardado: {identity.id} ({len(good)} amostras, {photo_status})')
                 self.photos_version += 1
         c.presence.forget(NEW_PERSON)
         self.close(READY)
 
     def _cancel(self, c: Candidate, name: str) -> None:
         """A "pessoa nova" era alguém conhecido: encerra sem guardar visitante."""
-        log(f'A pessoa nova era {name}: oferta de cadastro cancelada')
+        note(f'A pessoa nova era {name}: oferta de cadastro cancelada')
         c.presence.forget(NEW_PERSON)
         self.close(READY)
 
@@ -223,7 +223,7 @@ class Enrollment:
             if c.photo is None:
                 return '', 'Ainda não há foto do rosto. Aguarde alguns segundos com a pessoa diante da câmera'
             identity = self.gallery.enroll(good, night=c.night)
-            log(f'Pessoa nova guardada como visitante para informar quem é: {identity.id} ({len(good)} amostras, {self._store_photo(identity)})')
+            note(f'Pessoa nova guardada como visitante para informar quem é: {identity.id} ({len(good)} amostras, {self._store_photo(identity)})')
             c.identity, c.samples, c.qualities, c.night_samples = identity, [], [], 0  # já estão no visitante: não entram de novo
             c.presence.forget(NEW_PERSON)
             self.photos_version += 1
@@ -239,7 +239,7 @@ class Enrollment:
         if self.gallery.has_photo(identity):
             label = photo_label(identity.photo_score)
             return 'com foto boa' if label == 'boa' else f'com foto {label} (substituída automaticamente quando houver uma boa)'
-        log(f'{self.gallery.display_name(identity)} sem foto: nenhum quadro bom (rosto de frente, nítido e com luz estável)')
+        note(f'{self.gallery.display_name(identity)} sem foto: nenhum quadro bom (rosto de frente, nítido e com luz estável)')
         return 'sem foto ainda (aparece quando a pessoa for vista de frente e com boa luz)'
 
     def _name_tracks(self, engines: list, name: str, now: float, extra_name: str | None = None) -> None:
@@ -259,14 +259,14 @@ class Enrollment:
             if c is not None and self._resembles(identity):
                 self._cancel(c, self.gallery.display_name(identity))
             elif c is not None:
-                log('Outra pessoa nova apareceu: o cadastro passa para ela')
+                note('Outra pessoa nova apareceu: o cadastro passa para ela')
                 self._finish(c)
             photo = self.gallery.photo(identity)
             c = self.candidate = Candidate(
                 track_id=track.id, seen=now, presence=presence, identity=identity, photo=photo,
                 photo_score=identity.photo_score, offered=True,  # visitante guardado sempre tem foto
             )
-            log(f'Visitante {identity.id} visto: cadastro disponível até aparecer outra pessoa')
+            note(f'Visitante {identity.id} visto: cadastro disponível até aparecer outra pessoa')
         c.add([emb], [None], night)  # rosto já reconhecido como esse visitante
         c.seen, c.presence = now, presence
 
@@ -287,7 +287,7 @@ class Enrollment:
                                    or ((c.presence is presence or arrived) and self._resembles(identity))):
             self._cancel(c, name)
         elif arrived and c.presence is presence:
-            log(f'{name} apareceu depois da pessoa nova: oferta de cadastro encerrada')
+            note(f'{name} apareceu depois da pessoa nova: oferta de cadastro encerrada')
             self._finish(c)
 
     def _of_quality(self, track: Track) -> tuple[list, list]:
@@ -333,7 +333,7 @@ class Enrollment:
         if joined or not same:
             return joined
         if c is not None:
-            log('Outra pessoa nova apareceu: o cadastro passa para ela')
+            note('Outra pessoa nova apareceu: o cadastro passa para ela')
             self._finish(c)
         c = self.candidate = Candidate(track_id=track.id, seen=now, presence=presence)
         for piece in same:
@@ -341,7 +341,7 @@ class Enrollment:
             if piece.photo and piece.photo_score > c.photo_score:
                 c.photo, c.photo_score = piece.photo, piece.photo_score
         self.pieces = [p for p in self.pieces if not any(p is s for s in same)]
-        log(f'Pessoa nova vista em {len(same) + 1} passagens: {len(c.samples) + len(samples)} imagens boas somadas')
+        note(f'Pessoa nova vista em {len(same) + 1} passagens: {len(c.samples) + len(samples)} imagens boas somadas')
         return True
 
     def collect(self, tracks: list[Track], now: float, presence: Presence, night: bool = False) -> None:
@@ -360,11 +360,11 @@ class Enrollment:
                     if c.presence is not presence:
                         c.presence.forget(NEW_PERSON)
                 else:
-                    log('Outra pessoa nova apareceu: o cadastro passa para ela')
+                    note('Outra pessoa nova apareceu: o cadastro passa para ela')
                     self._finish(c)
             if self.candidate is None:
                 self.candidate = Candidate(track_id=t.id, seen=now, presence=presence)
-                log('Pessoa nova vista: juntando imagens boas para oferecer o cadastro')
+                note('Pessoa nova vista: juntando imagens boas para oferecer o cadastro')
             c = self.candidate
             done = len(c.from_tracks.get(t.id, []))
             c.from_tracks[t.id] = list(t.samples)
@@ -417,7 +417,7 @@ class Enrollment:
         if not c.offered:
             c.offered = True
             label = 'aceitável' if c.has_photo() else f'ruim, nota {c.photo_score:.0f}'
-            log(f'Pessoa nova com foto {label}: cadastro disponível até aparecer outra pessoa')
+            note(f'Pessoa nova com foto {label}: cadastro disponível até aparecer outra pessoa')
         n = len(c.samples)
         missing = [] if good >= MIN_SAMPLES_ENROLL else [f'faltam {MIN_SAMPLES_ENROLL - good} amostras com qualidade']
         existing = self.gallery.by_name(typed_name, exclude=c.identity) if typed_name else None
@@ -475,7 +475,7 @@ class Enrollment:
                 engine.presence.rename(old_label, display)
             self._name_tracks(engines, display, now, extra_name=old_label)
             photo_status = self._store_photo(identity)
-            log(f'Visitante {c.identity.id} agora é {name} ({identity.id}, {photo_status})')
+            note(f'Visitante {c.identity.id} agora é {name} ({identity.id}, {photo_status})')
             self.close(f'{name} cadastrado(a), {photo_status}')
             self.photos_version += 1
             return True
@@ -504,10 +504,10 @@ class Enrollment:
             if existing is not None:
                 total = identity.samples_text()
                 entered = len(self.gallery.entries[-1][2]) if self.gallery.blocked else len(good)
-                log(f'Cadastro de {name} completado: +{entered} amostras ({identity.id}, {total})')
+                note(f'Cadastro de {name} completado: +{entered} amostras ({identity.id}, {total})')
                 self.close(f'Cadastro de {name} completado com mais {entered} amostras ({total})')
             else:
-                log(f'{name} cadastrado(a) com {len(good)} amostras ({identity.id}, {photo_status})')
+                note(f'{name} cadastrado(a) com {len(good)} amostras ({identity.id}, {photo_status})')
                 self.close(f'{name} cadastrado(a) com {len(good)} amostras, {photo_status}')
             self.photos_version += 1
             return True

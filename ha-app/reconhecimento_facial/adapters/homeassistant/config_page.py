@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from facerec.camera_address import filled, masked, take_picture
 from facerec.config import CameraConfig, Settings, clean_name, migrate_option_keys
-from facerec.log import log
+from facerec.log import log, note
 from facerec.tuning import BY_KEY, OPTIONS
 
 from . import mode, storage
@@ -50,7 +50,7 @@ def load(options: dict) -> Settings:
         kept = {'shared': cameras[0].slug if cameras else mode.SHARED, 'cameras': [camera_options(c) for c in cameras],
                 **{o.key: getattr(first, o.key) for o in OPTIONS}}
         if storage.save_settings(kept) and cameras:
-            log('Câmeras e ajustes copiados das opções do App no HA. Daqui em diante, vale o que estiver na página do App')
+            note('Câmeras e ajustes copiados das opções do App no HA. Daqui em diante, vale o que estiver na página do App')
     elif not kept.get('cameras') and (cameras := given_cameras(options, kept.get('shared', ''))):
         kept = {**kept, 'cameras': [camera_options(c) for c in cameras]}
         if storage.save_settings(kept):
@@ -96,7 +96,7 @@ class ConfigPage:
         if not changes:
             return {'message': 'Nenhuma alteração', 'restarting': False}
         self._keep(changes)
-        log('Ajustes alterados na página: ' + ', '.join(f'{BY_KEY[key].label} = {value}' for key, value in changes.items()))
+        note('Ajustes alterados na página: ' + ', '.join(f'{BY_KEY[key].label} = {value}' for key, value in changes.items()))
         # o segundo modelo guarda uma cópia do limiar e da margem
         if all(BY_KEY[key].live for key in changes) and not (self.app.hub.second is not None and {'threshold', 'margin'} & changes.keys()):
             self._apply(changes)
@@ -180,7 +180,7 @@ class ConfigPage:
         if new == old:
             return {'message': 'Nenhuma alteração', 'restarting': False}
         self._keep({'cameras': [camera_options(c) for c in cameras]})
-        log(f'Câmera {new.of_room} {"alterada" if old else "acrescentada"} na página do App')
+        note(f'Câmera {new.of_room} {"alterada" if old else "acrescentada"} na página do App')
         return self._restart()
 
     def delete_camera(self, request) -> dict:
@@ -190,5 +190,5 @@ class ConfigPage:
         self._keep({'cameras': [camera_options(c) for c in self.settings.cameras if c is not old]})
         self.app.panel.forget_camera(old.slug)
         self.app.pub.forget_room(old.slug)
-        log(f'Câmera {old.of_room} removida na página do App')
+        note(f'Câmera {old.of_room} removida na página do App')
         return self._restart()

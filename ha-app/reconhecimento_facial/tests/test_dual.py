@@ -230,7 +230,7 @@ class MainStreamTest(unittest.TestCase):
         self.room = RoomVideo(camera, self.engine, fps=4)
         self.room.on, self.room.detect = True, mock.Mock()
         mock.patch('facerec.room.Camera', side_effect=lambda *a, **k: mock.Mock()).start()  # sem ffmpeg
-        mock.patch('facerec.room.log').start()
+        mock.patch('facerec.log.log').start()
         self.addCleanup(mock.patch.stopall)
 
     def test_stuck_main_stream_is_reopened(self):

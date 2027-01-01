@@ -136,7 +136,7 @@ seja um nome".
 O sensor **Quem está no ambiente Sala** só mostra o nome de quem foi reconhecido e a pessoa nova do cadastro.
 Quem passa sem ser reconhecido (rosto de lado, longe, parecido com alguém mas sem certeza)
 aparece como "Alguém não identificado", se não houver ninguém com nome no ambiente. Para contar a história toda, toda vez que um rosto sai de vista, a aba
-**Histórico** da página do App e o log recebem uma linha como
+**Histórico** da página do App recebe uma linha como
 
 - `13:00:50 Ana (semelhança: Ana 0.71, Fulana 0.03)`
 - `13:38:31 Desconhecido: parecido com Fulana, sem semelhança suficiente para dar o nome (semelhança: Fulana 0.44, Ana 0.02)`
@@ -188,8 +188,8 @@ o que ainda não foi salvo.
   seguidos nessa situação e serve para uma automação avisar no celular, por exemplo.
 - A imagem vai da memória para a página e não é gravada. Ficam guardados os quadradinhos e pontos numéricos de até 6 vistas do
   lugar, com luzes diferentes, que servem para perceber o giro. Eles continuam guardados se o App reiniciar.
-- O log diz quando a região passa a ser válida e quando deixa de ser, e o resumo de cada minuto mostra quantos rostos ela ignorou
-  (`na_exclusao=`). Cada rosto ignorado ganha uma linha, com o tamanho e a posição. `parado em` é a foto da tela; se ele
+- O banco guarda quando a região passa a ser válida e quando deixa de ser (`messages`) e quantos rostos ela ignorou em cada minuto
+  (`minutes`, coluna `excluded`). Cada rosto ignorado é uma linha de `ignored`, com o tamanho e a posição. Com `moved` perto de 0, é a foto da tela; se ele
   andou, pode ser uma pessoa: refaça a região com menos folga.
 
 ## Cadastrar uma pessoa nova
@@ -361,7 +361,7 @@ Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abr
     recentes) e que ficariam suspensas por parecerem de outra pessoa, o cadastro hoje e depois, e se a foto mudaria. Também diz se recomenda juntar.
     Os números são os do momento: se o visitante estiver diante da câmera, podem mudar um pouco até a confirmação.
   - **Juntar ao cadastro** passa as amostras, e a foto, se for melhor que a atual. Ajuda quando o App ainda não conhece a pessoa naquele ambiente.
-  - **Não juntar e apagar o visitante** não muda o cadastro. Quem era fica anotado no log.
+  - **Não juntar e apagar o visitante** não muda o cadastro. Quem era fica anotado no banco.
 - Também dá para apagar pela opção **Apagar IDs** (um por linha), reiniciando o App.
 
 ## Aprendizado
@@ -374,7 +374,7 @@ máscara ou mão cobrindo e sem óculos escuros. Foto ou tela diante da câmera 
 (prova de vida; não vale no infravermelho), nem abre oferta de cadastro, e o rosto não pode
 encher a imagem. Também precisa estar parecido o bastante com o
 cadastro (opção **Limiar para aprender**, 0,6) e não ser quase igual a uma amostra que já
-existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras de luminosidade normal e de luminosidade baixa**). O log mostra a cada minuto quantas vezes aprendeu e quantas recusou,
+existe (0,85 ou mais), a não ser que possa tomar o lugar dela (veja **Amostras de luminosidade normal e de luminosidade baixa**). O banco guarda a cada minuto quantas vezes aprendeu e quantas recusou,
 com o motivo (`rosto_ruim`, `poucos_quadros_bons`, `filtro`, `semelhança_baixa`,
 `quase_igual`, `foto_ou_tela`, `perto_demais`), e cada passagem diz o que houve em cada tentativa.
 
@@ -455,7 +455,7 @@ luminosidade baixa: as amostras vão para a gaveta de luminosidade baixa e não 
 A aba **Agora** mostra a luz que cada câmera vê: **Luminosidade normal**, **Luminosidade
 baixa** (imagem colorida, mas escura) ou **Infravermelho ligado** (imagem sem cor). Ela só muda depois de
 10 s com a mesma luz, então tentativas rápidas da câmera de sair do infravermelho não aparecem; o
-aba **Histórico** guarda a hora de cada troca, e o log do App registra cada uma com a cor e o brilho.
+aba **Histórico** guarda a hora de cada troca, e a tabela `lights`, a cor e o brilho.
 
 ### Recuperar amostras de um backup
 
@@ -479,8 +479,24 @@ Com alguém já reconhecido com certeza, o App economiza de duas formas:
   exemplo), a detecção cai para 1 vez por segundo. Qualquer movimento volta ao ritmo normal
   na hora.
 
-O log mostra a cada minuto, por ambiente, quantas detecções rodaram e quanto tempo levou cada
-uma, quantos rostos foram reconhecidos e quantos foram só acompanhados (`acompanhados=`).
+A aba **Estatísticas** mostra quantas vezes cada modelo rodou, quanto tempo levou e o uso do processador.
+
+### Registros no banco
+
+O log do App tem só a partida, os avisos e os erros. Os registros ficam em tabelas do banco (`history.db`), pelo prazo de **Dias guardados** e
+só com texto e números. Cada linha tem a hora (`at`, em segundos desde 1970) e o ambiente (`room`).
+
+| Tabela | O que guarda |
+|---|---|
+| `minutes` | O resumo de cada minuto de um ambiente: procuras, rostos, tempos, luz e aprendizado |
+| `cpu` e `delays` | Uso do processador por parte do App e por vídeo, e o atraso de cada vídeo, a cada minuto |
+| `passages`, `similarities` e `readings` | Cada passagem, a semelhança com cada pessoa e cada leitura do rosto, ligadas pela hora de início |
+| `ignored` | Rostos ignorados, objetos confundidos com rosto e rostos na região de exclusão |
+| `second_model`, `lights` e `refusals` | Nomes dados pelo segundo modelo, trocas de luminosidade e recusas da confirmação |
+| `messages` | Os outros acontecimentos, por extenso |
+
+Para consultar, a página responde em `api/records?table=passages&room=sala&limit=100`, com o mesmo acesso dela (`start` e `end` limitam o período).
+Se o banco falhar, os registros voltam a sair no log.
 
 ### Desligar o reconhecimento
 

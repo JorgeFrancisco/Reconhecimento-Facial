@@ -334,7 +334,7 @@ class _View:
             self.columns('Uso do processador', series, lambda v: f'{decimal(v)}%', f'Em % de um núcleo. Este computador tem {cores}: 100% aqui são {decimal(100 / cores)}% dele.',
                          scale=lambda v: f'{v:.0f}%'),
             {**bars('O que o App faz', [(name, v, f'{decimal(v)}%') for name, v in parts if v >= 0.05], 'Em % de um núcleo, sem contar os vídeos.'), 'half': True},
-            *([{**bars('Vídeo de alta qualidade aberto', [(name, v, lasting(v)) for name, v in detail], 'Só abre com movimento ou alguém no ambiente.', max(1.0, measured)),
+            *([{**bars('Vídeo de alta qualidade aberto', [(name, min(v, measured), lasting(v)) for name, v in detail], 'Só abre com movimento ou alguém no ambiente.', max(1.0, measured)),
                 'half': True}] if detail else []),
             table('Modelos', ['Modelo', 'Vezes', 'Cada vez', 'Tempo total'], self._models()),
         ]
