@@ -87,6 +87,7 @@ class Stop(BaseException):
 class FakeCamera:
     def __init__(self, source, max_fps=5.0, compact=False):
         self.source, self.connected, self.seq, self.frame_time = source, True, 0, 0.0
+        self.pid = None
 
     def read(self):
         self.seq += 1

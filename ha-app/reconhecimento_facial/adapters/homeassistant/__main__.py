@@ -23,6 +23,7 @@ from . import mode, storage, terms
 
 os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
 
+from facerec import stats  # noqa: E402
 from facerec.confirm import Confirmation  # noqa: E402
 from facerec.cpu_parts import CpuParts  # noqa: E402
 from facerec.config import OPTION_KEYS, Settings, clean_name  # noqa: E402
@@ -41,6 +42,7 @@ from facerec.room import MinuteReport, RoomVideo  # noqa: E402
 from facerec.ptz import Motor  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
+from facerec.vision.card_time import CardTime, memory_mb  # noqa: E402
 from facerec.vision.quality import MODEL_METHODS, QualityModels  # noqa: E402
 
 from .access import Access  # noqa: E402
@@ -53,6 +55,7 @@ from .motion import CameraMotion  # noqa: E402
 from .mqtt import Listed, Publisher, accepted_cameras  # noqa: E402
 from .panel import Panel, in_full  # noqa: E402
 from .people import PeoplePage  # noqa: E402
+from .stats_page import StatsPage  # noqa: E402
 from .supervisor import migrate_options  # noqa: E402
 from .tasks import Tasks  # noqa: E402
 
@@ -74,6 +77,11 @@ def load_settings() -> Settings:
     raw = json.loads((storage.DATA / 'options.json').read_text(encoding='utf-8'))
     migrated = migrate_options(OPTION_KEYS)
     return load({**raw, **migrated} if migrated else raw)
+
+
+def open_stats(history: History, settings: Settings, people: PeoplePage) -> StatsPage:
+    names, dual = {c.slug: c.room for c in settings.cameras}, {c.slug for c in settings.cameras if c.detect_source}
+    return StatsPage(stats.Statistics(history), names, dual, people.for_stats)
 
 
 def open_gallery(settings: Settings) -> Gallery:
@@ -209,9 +217,12 @@ class HomeAssistantApp:
         self.task_of = {'guided': '', 'photo': ''}  # de quem é o último Juntar amostras e o último Trocar foto
         self.panel.gallery = PeoplePage(self)
         self.history = self.panel.history = History(storage.HISTORY, s.history_days)
+        self.panel.stats = open_stats(self.history, s, self.panel.gallery)
         self.panel.config = ConfigPage(self)
         self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
-        self.report = MinuteReport(cpu)
+        self.report = MinuteReport(cpu, self.keep_minute)
+        self.card = CardTime()  # uso da placa de vídeo, para as estatísticas
+        self.second_done = 0, 0.0  # quanto o segundo modelo já trabalhou no último resumo
         self.motion = CameraMotion([] if mode.STANDALONE else [c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
         log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
         for line in video_card_report():
@@ -374,6 +385,20 @@ class HomeAssistantApp:
         light_days = self.hub.take_light_days()
         if light_days is not None:  # um minuto novo na referência de luz (sobrevive ao reinício)
             storage.save_light_days(light_days)
+
+    def keep_minute(self, numbers: dict[tuple[str, str], float], seconds: float) -> None:
+        """Guarda os números do último minuto, para a aba Estatísticas."""
+        pids: list[int | str] = ['self', *(video.pid for room in self.rooms for _name, video in room.videos() if video.pid is not None)]
+        used = {stats.CARD + part: spent for part, spent in self.card.take(pids).items()}
+        if seconds:
+            used |= {stats.SECONDS: seconds, stats.MEMORY: seconds * sum(map(memory_mb, pids))}
+        else:
+            used = {}  # sem o tempo medido, a média sairia errada
+        if self.hub.second is not None:
+            (calls, ms), worker = self.second_done, self.hub.second.worker
+            self.second_done = worker.calls, worker.ms
+            used |= {stats.SECOND: worker.calls - calls, stats.SECOND_MS: worker.ms - ms}
+        self.history.count({**numbers, **{('', name): value for name, value in used.items()}}, time.time())
 
     def process_room(self, room: RoomRuntime) -> None:
         """Um quadro novo da câmera, se houver: analisa e publica os quadrados do painel."""

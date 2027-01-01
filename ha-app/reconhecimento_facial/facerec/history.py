@@ -1,5 +1,7 @@
 """Histórico: quem esteve em cada ambiente, cada passagem e cada mudança de luz. Só texto e números, sem imagem.
 
+Guarda também contadores por hora (rostos, tempo de cada modelo, processador), para as estatísticas.
+
 Fica num banco SQLite ao lado da galeria, e o que passa do prazo (`days`) é apagado sozinho. Um problema no banco nunca
 para o reconhecimento: o erro vai para o log e o App segue sem guardar.
 """
@@ -72,6 +74,8 @@ class History:
             db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL NOT NULL, room TEXT NOT NULL, '
                        'kind TEXT NOT NULL, title TEXT NOT NULL, lines TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS events_at ON events (at)')
+            db.execute('CREATE TABLE IF NOT EXISTS counts (at INTEGER NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, '
+                       'PRIMARY KEY (at, room, name)) WITHOUT ROWID')
             for old, new in OLD_LIGHTS.items():
                 db.execute('UPDATE events SET title = ? WHERE kind = ? AND title = ?', (new, LIGHT, old))
             db.execute('SELECT count(*) FROM events').fetchone()
@@ -118,13 +122,42 @@ class History:
                                 'ORDER BY at DESC, id DESC LIMIT ?', (room, room, kind, kind, min(max(limit, 1), MAX_ROWS)))
         return [Event(at, where, what, title, json.loads(lines)) for at, where, what, title, lines in rows]
 
+    def between(self, start: float, end: float) -> list[Event]:
+        """Tudo de um intervalo, do mais antigo ao mais novo."""
+        rows = self._run('ler', 'SELECT at, room, kind, title, lines FROM events WHERE at >= ? AND at < ? ORDER BY at, id', (start, end))
+        return [Event(at, where, what, title, json.loads(lines)) for at, where, what, title, lines in rows]
+
+    def states_before(self, at: float) -> list[tuple[str, str, str]]:
+        """Como cada ambiente estava nessa hora: (tipo, ambiente, título)."""
+        return self._run('ler', 'SELECT kind, room, title FROM events WHERE id IN '
+                                '(SELECT max(id) FROM events WHERE at < ? AND kind IN (?, ?) GROUP BY kind, room)', (at, PRESENCE, LIGHT))
+
+    def count(self, numbers: dict[tuple[str, str], float], now: float) -> None:
+        """Soma na hora atual: (ambiente, ou '' para o App; contador) -> valor."""
+        rows = [(room, name, value) for (room, name), value in numbers.items() if value]
+        if rows:
+            moment = time.localtime(now)
+            hour = int(now) - moment.tm_min * 60 - moment.tm_sec
+            self._run('gravar', f'INSERT INTO counts (at, room, name, value) VALUES {", ".join(["(?, ?, ?, ?)"] * len(rows))} '
+                                'ON CONFLICT (at, room, name) DO UPDATE SET value = value + excluded.value',
+                      tuple(v for room, name, value in rows for v in (hour, room, name, value)))
+
+    def counts(self, start: float, end: float) -> list[tuple[int, str, str, float]]:
+        return self._run('ler', 'SELECT at, room, name, value FROM counts WHERE at >= ? AND at < ?', (start, end))
+
+    def counting_since(self) -> float | None:
+        """A primeira hora com contadores guardados."""
+        rows = self._run('ler', 'SELECT min(at) FROM counts', ())
+        return rows[0][0] if rows else None
+
     def clean(self, now: float | None = None) -> None:
         """Apaga o que passou do prazo, no máximo uma vez por hora."""
         if now is None:
             if time.monotonic() < self._clean_at:
                 return
             self._clean_at, now = time.monotonic() + CLEAN_INTERVAL, time.time()
-        self._run('limpar', 'DELETE FROM events WHERE at < ?', (now - self.days * 86400,))
+        for table in ('events', 'counts'):
+            self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (now - self.days * 86400,))
 
     def keep(self, days: float) -> None:
         self.days = min(max(days, MIN_DAYS), MAX_DAYS)

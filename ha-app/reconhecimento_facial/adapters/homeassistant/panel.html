@@ -28,7 +28,7 @@ canvas{display:block;width:100%;cursor:crosshair}
 nav{display:flex;flex-direction:column;gap:4px;padding:20px 10px;border-right:1px solid var(--linha)}
 nav button{flex:none;border:0;background:none;text-align:left}
 nav button[aria-current=page]{background:var(--destaque);color:var(--sobre);font-weight:600}
-@media (max-width:760px){main{display:block;min-height:0}nav{flex-direction:row;overflow-x:auto;gap:0;justify-content:space-between;padding:8px 6px;border:0;border-bottom:1px solid var(--linha)}nav button{padding:0 clamp(5px,2.2vw,14px);font-size:clamp(.88rem,4vw,1rem)}}
+@media (max-width:760px){main{display:block;min-height:0}nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px 6px;border:0;border-bottom:1px solid var(--linha)}nav button{text-align:center;padding:0 4px;font-size:clamp(.88rem,4vw,1rem)}}
 h2{font-size:1.1rem;margin:0}
 .titulo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}.titulo h1{margin:0}
 .cartao .barra:first-child{margin-top:0}.cartao .barra:last-child{margin-bottom:0}.cartao+.cartao{margin-top:12px}.grade .cartao{margin:0}
@@ -112,6 +112,26 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 #recado{min-height:1.45em}#recado.erro{color:var(--erro);font-weight:600}
 /* só visual: todo campo começa com maiúscula */
 :is(td,th,dt,dd,.item p,.registro b,.registro small,.pessoa small,.retrato small,.linha small,.andamento)::first-letter{text-transform:uppercase}
+:root{--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2;--c8:#ec4647}
+@media (prefers-color-scheme:dark){:root{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263}}
+.periodo{display:flex}.periodo button{border-radius:0;margin-left:-1px}.periodo button:first-child{border-radius:8px 0 0 8px;margin:0}.periodo button:last-child{border-radius:0 8px 8px 0}
+.periodo button[aria-pressed=true]{background:var(--destaque);border-color:var(--destaque);color:var(--sobre);font-weight:600;box-shadow:none}
+.numeros{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.numeros .cartao{margin:0;padding:12px 14px}
+.numeros span{display:block;color:var(--fraco);font-size:.92rem}.numeros b{display:block;font-size:1.6rem;font-weight:600;line-height:1.25}.numeros small{color:var(--fraco)}
+#quadros>*+*{margin-top:12px}#quadros h2+*{margin-top:8px}.ponto{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--cor)}td .ponto{border-radius:50%;width:10px;height:10px}
+.legenda{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0;color:var(--fraco);font-size:.92rem}
+.grafico{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;font-size:.78rem;color:var(--fraco);padding-top:8px}
+.escala{display:flex;flex-direction:column;justify-content:space-between;height:calc(170px + 1.4em);text-align:right;margin:-.7em 0;white-space:nowrap}
+.colunas{display:flex;gap:2px;height:170px;background:linear-gradient(var(--linha),var(--linha)) 0 0/100% 1px no-repeat,linear-gradient(var(--linha),var(--linha)) 0 50%/100% 1px no-repeat;border-bottom:1px solid var(--fraco)}
+.colunas button{flex:1 1 0;min-width:0;min-height:0;padding:0;border:0;border-radius:0;background:none;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.colunas i{display:block;width:100%;max-width:26px;margin:0 auto;background:var(--cor)}.colunas i:first-child{border-radius:4px 4px 0 0}
+.colunas button[aria-pressed=true]{background:color-mix(in srgb,var(--texto) 9%,transparent);box-shadow:none}
+.eixo{grid-column:2;display:flex;gap:2px;padding-top:4px}.eixo span{flex:1 1 0;min-width:0;white-space:nowrap;display:flex;justify-content:center}
+.cartao p.lido{min-height:2.9em;margin:8px 0 0;color:var(--texto);font-size:.95rem}
+.faixa{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:7px 0}.faixa div{grid-column:1/-1;height:8px;border-radius:4px;background:color-mix(in srgb,var(--fraco) 18%,transparent);overflow:hidden}.faixa i{display:block;height:100%;background:var(--c1);border-radius:0 4px 4px 0}
+.numerica{max-height:none}details .numerica{max-height:420px}.numerica td:first-child{white-space:normal}.numerica :is(td,th):last-child{padding-right:0}
+@media (max-width:520px){#temas{gap:0;justify-content:space-between}#temas button{padding:0 5px;font-size:clamp(.8rem,3.7vw,1rem)}.numerica{font-size:.9rem}.numerica :is(td,th){padding-right:9px}}
+.numerica :is(td,th).n{text-align:right;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -132,6 +152,12 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 <h1>Histórico</h1>
 <div class="barra" id="filtros"></div>
 <div id="registros"></div>
+</section>
+<section id="estatisticas" aria-label="Estatísticas" hidden>
+<h1>Estatísticas</h1>
+<div class="barra" id="recorte"></div>
+<div class="partes" id="temas" role="group" aria-label="Partes das estatísticas"></div>
+<div id="quadros"></div>
 </section>
 <section id="pessoa" aria-label="Ficha da pessoa" hidden>
 <div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
@@ -332,7 +358,7 @@ $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
-const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', cameras: 'Câmeras', ajustes: 'Ajustes'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', estatisticas: 'Estatísticas', cameras: 'Câmeras', ajustes: 'Ajustes'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
 const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
 const DENTRO = {regiao: 'cameras', camera: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
@@ -353,6 +379,7 @@ function abrir(nome, alvo) {
   if (aba === 'pessoa') { ficha = alvo; limparFicha(); }
   if (aba === 'camera') { editada = alvo || ''; limparCamera(); }
   if (aba === 'ajustes') limparAjustes();
+  if (aba === 'estatisticas') lidoEm = 0;
   history.replaceState(null, '', '#' + aba + (aba === 'pessoa' ? '/' + ficha : aba === 'camera' ? '/' + editada : ''));
   scrollTo(0, 0);
   recado('');
@@ -885,6 +912,71 @@ function mostrarHistorico(d) {
     return [criar('p', d.note), c];
   });
 }
+// ------------------------------------------------------- Estatísticas ---
+const recorte = {part: '', period: '', room: ''}, NOVAS = 30000;  // ms entre leituras: os números mudam a cada minuto
+let lidoEm = 0;
+function escolher(qual, valor) { recorte[qual] = valor; lidoEm = 0; atualizar(); }
+function opcoesDe(qual, itens, atual) {
+  return itens.map(o => { const b = criar('button', o.name); b.setAttribute('aria-pressed', o.value === atual); b.onclick = () => escolher(qual, o.value); return b; });
+}
+function ponto(cor) { const i = criar('i', '', 'ponto'); i.style.setProperty('--cor', cor); return i; }
+const corDa = n => `var(--c${n})`;
+function grafico(q) {
+  const g = criar('div', '', 'grafico'), escala = criar('div', '', 'escala'), colunas = criar('div', '', 'colunas'), eixo = criar('div', '', 'eixo');
+  const lido = criar('p', '', 'lido'), partes = [g, lido], series = q.series, tabelada = criar('details');
+  const ler = n => {
+    [...colunas.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n));
+    lido.replaceChildren(criar('b', q.names[n] + ': '), ...series.flatMap((s, i) => [i ? ' · ' : '', ponto(corDa(s.color)), (series.length > 1 ? s.name + ' ' : '') + s.texts[n]]));
+  };
+  if (series.length > 1) {
+    const l = criar('div', '', 'legenda'); l.append(...series.map(s => { const r = criar('span'); r.append(ponto(corDa(s.color)), s.name); return r; })); partes.unshift(l);
+  }
+  escala.append(...q.scale.map(t => criar('span', t))); eixo.append(...q.labels.map(t => criar('span', t)));
+  colunas.append(...q.names.map((nome, n) => {
+    const b = criar('button'); b.setAttribute('aria-label', nome + ': ' + series.map(s => s.name + ' ' + s.texts[n]).join(', '));
+    b.append(...series.filter(s => s.heights[n]).reverse().map(s => { const i = criar('i'); i.style.height = s.heights[n] + '%'; i.style.setProperty('--cor', corDa(s.color)); return i; }));
+    b.onclick = b.onpointerenter = () => ler(n); return b;
+  }));
+  ler(q.selected); g.append(escala, colunas, eixo);
+  tabelada.append(criar('summary', 'Ver em tabela'), numerica({head: ['', ...series.map(s => s.name)], rows: q.names.map((nome, n) => [nome, ...series.map(s => s.texts[n])]), left: 1}));
+  return [...partes, tabelada];
+}
+function numerica(q) {  // tabela com as colunas de números à direita e a cor de cada pessoa
+  const t = tabela({head: q.head, rows: q.rows.map(l => l.map(c => c.text ?? c))}); t.classList.add('numerica');
+  for (const l of t.querySelectorAll('tr')) [...l.cells].forEach((c, i) => c.classList.toggle('n', i >= q.left));
+  q.rows.forEach((l, y) => l.forEach((c, x) => { if (c.color) t.querySelector('tbody').rows[y].cells[x].prepend(ponto(c.color)); }));
+  return t;
+}
+const QUADROS = {
+  numbers(q) {
+    const g = criar('div', '', 'numeros');
+    g.append(...q.items.map(i => { const c = criar('div', '', 'cartao'); c.append(criar('span', i.name), criar('b', i.value), criar('small', i.note)); return c; })); return g;
+  },
+  text: q => cartao(q.title, criar('p', q.text)),
+  columns: q => cartao(q.title, ...(q.note ? [criar('p', q.note)] : []), ...(q.empty ? [criar('p', q.empty)] : grafico(q))),
+  table: q => cartao(q.title, q.rows.length ? numerica(q) : criar('p', q.empty), ...(q.note && q.rows.length ? [criar('p', q.note)] : [])),
+  bars: q => cartao(q.title, ...(q.items.length ? q.items.map(i => {
+    const f = criar('div', '', 'faixa'), trilho = criar('div'), b = criar('i'); b.style.width = i.width + '%'; trilho.append(b); f.append(criar('span', i.name), criar('span', i.text), trilho); return f;
+  }) : [criar('p', q.empty)]), ...(q.note && q.items.length ? [criar('p', q.note)] : [])),
+};
+function mostrarEstatisticas(d) {
+  renovar('recorte', [d.periods, d.rooms, d.period, recorte.room], () => {
+    const p = criar('div', '', 'periodo'), r = criar('label', 'Ambiente', 'escolha'), s = criar('select'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', 'Período');
+    p.append(...opcoesDe('period', d.periods, d.period)); s.append(...d.rooms.map(o => new Option(o.name, o.value))); s.value = recorte.room;
+    s.onchange = () => escolher('room', s.value); r.append(s); return [p, r];
+  });
+  renovar('temas', [d.parts, d.part], () => opcoesDe('part', d.parts, d.part));
+  renovar('quadros', [d.blocks, d.note], () => {
+    const todos = []; let par = null;
+    for (const q of d.blocks) {
+      const c = QUADROS[q.type](q);
+      if (!q.half) { par = null; todos.push(c); continue; }
+      if (!par) { par = criar('div', '', 'par'); todos.push(par); }
+      par.append(c);
+    }
+    return d.note ? [criar('p', d.note), ...todos] : todos;
+  });
+}
 // ---------------------------------------------------- Câmera e ajustes ---
 let editada = '', reinicio = '';
 function limparCamera() { $('qual').textContent = ''; for (const id of ['formulario', 'prova', 'remocao']) $(id).replaceChildren(); $('prova').hidden = true; }
@@ -955,6 +1047,10 @@ async function lerPessoas() {
   if (aba === 'camera' && !$('formulario').children.length) { const qual = editada, d = await chamar('api/camera?room=' + encodeURIComponent(qual)); if (aba === 'camera' && qual === editada && !$('formulario').children.length) mostrarCamera(d); }
   if (aba === 'ajustes' && !$('opcoes').children.length) { const d = await chamar('api/settings'); if (aba === 'ajustes' && !$('opcoes').children.length) mostrarAjustes(d); }
   if (aba === 'historico') { const d = await chamar('api/history?' + new URLSearchParams(filtros)); if (aba === 'historico') mostrarHistorico(d); }
+  if (aba === 'estatisticas' && Date.now() - lidoEm > NOVAS) {
+    const pedida = JSON.stringify(recorte); lidoEm = Date.now();
+    try { const d = await chamar('api/stats?' + new URLSearchParams(recorte), null, 60); if (aba === 'estatisticas' && pedida === JSON.stringify(recorte)) mostrarEstatisticas(d); } catch (e) { lidoEm = 0; throw e; }
+  }
   if (aba === 'pessoas') { const d = await chamar('api/people'); if (aba === 'pessoas') mostrarPessoas(d); }
   if (aba !== 'pessoa') return;
   const quem = ficha;
@@ -996,7 +1092,7 @@ async function ler() {
     // uma leitura pedida antes de um botão ser apertado traria o estado antigo de volta
     if (esta !== leitura || mudando) return;
     pagina ||= dados.page;  // o App foi atualizado: abre a página nova, menos onde se escreve ou marca algo
-    if (dados.page !== pagina && ['agora', 'historico', 'cameras'].includes(aba) && !document.fullscreenElement) { location.reload(); return; }
+    if (dados.page !== pagina && ['agora', 'historico', 'estatisticas', 'cameras'].includes(aba) && !document.fullscreenElement) { location.reload(); return; }
     if (reinicio && dados.started !== reinicio) { reinicio = ''; recado('O App reiniciou. As alterações estão em uso'); if (aba === 'ajustes') limparAjustes(); }
     if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
     mostrar(dados);

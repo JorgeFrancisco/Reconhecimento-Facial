@@ -20,6 +20,7 @@ from facerec.vision.light import LOW, NORMAL
 from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
 from . import who
+from .stats_page import Person
 
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
@@ -191,6 +192,11 @@ class PeoplePage:
     def colors(self) -> dict[str, str]:
         """Nome e cor de quem está cadastrado."""
         return {self.gallery.display_name(i): hex_color(self.gallery.color(i)) for i in list(self.gallery.identities) if self.gallery.has_name(i)}
+
+    def for_stats(self) -> list[Person]:
+        """Quem tem nome, para a aba Estatísticas. Cópia das listas: a página lê fora do laço principal."""
+        return [Person(self.gallery.display_name(i), hex_color(self.gallery.color(i)), i.last_seen, i.last_room or '', list(i.prototypes))
+                for i in list(self.gallery.identities) if self.gallery.has_name(i)]
 
     def _card(self, identity: Identity) -> dict:
         row = self.app.person_row(self.gallery.display_name(identity), '')

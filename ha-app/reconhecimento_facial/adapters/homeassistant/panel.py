@@ -42,6 +42,7 @@ from . import byte_range, storage
 from .access import COOKIE, SESSION, Access
 from .config_page import ConfigPage
 from .history_page import history_rows
+from .stats_page import StatsPage
 from .mqtt import Publisher, Room
 from .people import PeoplePage, Refused
 
@@ -102,6 +103,7 @@ class Panel:
         self.entities: dict[str, Room] = {room.slug: room for room in pub.rooms}
         self.gallery: PeoplePage | None = None  # aba Pessoas
         self.history: History | None = None  # aba Histórico
+        self.stats: StatsPage | None = None  # aba Estatísticas
         self.config: ConfigPage | None = None  # câmeras e ajustes
         self.access: Access | None = None  # login próprio, no modo avulso (None: o do HA)
         self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
@@ -500,6 +502,11 @@ class _Handler(BaseHTTPRequestHandler):
             raise Refused('Galeria indisponível')
         return self.panel.gallery
 
+    def _stats(self, query: dict[str, list[str]]) -> dict:
+        if self.panel.stats is None:
+            raise Refused('Estatísticas indisponíveis')
+        return self.panel.stats.show(*(query.get(name, [''])[0] for name in ('part', 'period', 'room')))
+
     def _config(self) -> ConfigPage:
         if self.panel.config is None:
             raise Refused('Ajustes indisponíveis')
@@ -610,6 +617,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/history':
             kind, limit = query.get('kind', [''])[0], query.get('limit', [''])[0]
             self._answer(lambda: self.panel.past(slug, kind, limit))
+        elif path == 'api/stats':  # só lê o banco: fora do laço principal, para não atrasar o reconhecimento
+            self._reply(lambda: self._json(200, self._stats(query)))
         elif path == 'api/people':
             self._answer(lambda: self._gallery().overview())
         elif path == 'api/person':

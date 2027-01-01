@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- **Estatísticas:** aba nova, por dia, 7 dias ou 30 dias, para todos os ambientes ou um só:
+  - **Resumo:** passagens com e sem nome, rostos detectados e rejeitados, pessoas em cada ambiente e quem foi visto por último.
+  - **Ambientes:** comparação entre eles, com tempo com alguém, horário mais ocupado, tempo de cada pessoa e luminosidade.
+  - **Reconhecimento:** quanto cada pessoa é reconhecida e por que um rosto ficou sem nome.
+  - **Consumo:** processador, memória e placa de vídeo usados pelo App, por câmera e por modelo.
+- As passagens e o tempo em cada ambiente aproveitam o que já está no Histórico. Rostos e consumo são contados a partir desta versão.
+- **Abas no celular:** em duas linhas, todas à vista.
+
 ## 1.4.15
 
 - **Ver vídeo:** o vídeo do Juntar amostras pode ser visto na ficha da pessoa, no player do navegador, até ser apagado.

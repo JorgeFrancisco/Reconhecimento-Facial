@@ -2,26 +2,24 @@
 
 from __future__ import annotations
 
-import re
 import time
 
 from facerec.config import CameraConfig
 from facerec.history import LIGHT, MAX_ROWS, PASSAGE, PRESENCE, History
 from facerec.render import hex_color, name_color
+from facerec.stats import NAMELESS, who_is_in
 from facerec.vision.light import INFRARED, LOW, NORMAL
 
 KINDS = {PRESENCE: 'Quem está no ambiente', PASSAGE: 'Passagens', LIGHT: 'Luminosidade'}
 ICONS = {NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared', 'Ninguém': 'home', 'Câmera desconectada': 'camera-lost', 'Reconhecimento desligado': 'camera-off'}
-NAMELESS = ('Desconhecido', 'Visitante', 'Pessoa nova', 'Alguém não identificado')  # começo do texto de quem não tem nome
 
 
 def marks(kind: str, title: str, colors: dict[str, str]) -> list[dict]:
     """Os desenhos de um registro: um por pessoa, com a mesma cor da aba Agora (a dos demais é a do próprio desenho)."""
     if kind == LIGHT or title in ICONS:
         return [{'icon': ICONS.get(title, 'sun'), 'color': ''}]
-    known = ''.join(re.escape(name) + '|' for name in sorted(colors, key=len, reverse=True))  # um nome pode ter " e " no meio
     return [{'icon': 'unknown', 'color': ''} if who.startswith(NAMELESS) else {'icon': 'person', 'color': colors.get(who) or hex_color(name_color(who))}
-            for who in re.findall(rf'({known}.+?)(?:, | e |$)', title)]
+            for who in who_is_in(title, colors)]
 
 
 def history_rows(history: History, cameras: list[CameraConfig], room: str, kind: str, limit: str, colors: dict[str, str]) -> dict:

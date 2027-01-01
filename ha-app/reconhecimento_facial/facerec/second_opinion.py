@@ -74,6 +74,7 @@ class Worker:
         self._load = load
         self._model: Callable[[np.ndarray], np.ndarray] | None = None
         self._retry_at = 0.0
+        self.calls, self.ms = 0, 0.0  # quanto trabalhou, para as estatísticas
         self._doubts: deque[Job] = deque()
         self._pairs: deque[Job] = deque()
         self._news = threading.Condition()
@@ -106,7 +107,9 @@ class Worker:
                 self._model = self._load()
                 log(f'Segundo modelo carregado em {time.monotonic() - start:.0f} s')
             if self._model is not None:
+                start = time.perf_counter()
                 job.result = self._model(job.crop)
+                self.calls, self.ms = self.calls + 1, self.ms + (time.perf_counter() - start) * 1000
         except Exception as e:  # noqa: BLE001 - sem o segundo modelo, vale só o de sempre
             if self._model is None:
                 self._retry_at = time.monotonic() + LOAD_RETRY

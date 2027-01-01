@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import cv2
 import numpy as np
 
+from . import stats
 from .engine import DETAIL_IDLE, FrameResult
 from .log import log
 from .presence import PresenceState
@@ -28,6 +29,7 @@ from .vision.dual import SYNC_TOLERANCE, scale_face, stretch
 
 MAIN_MISSING = 15.0  # s com o principal aberto e sem imagem até contar como câmera desconectada
 FRAME_GAP = 2.0  # s entre imagens que ainda é o ritmo normal; mais que isso, o App ficou sem ver o ambiente
+LONG_MINUTE = 180.0  # s: mais que isso entre dois resumos é tempo com tudo desligado, e não entra na média
 IN_VIEW = 1.5  # s desde o último quadro com o rosto para contar como "na imagem agora"
 
 
@@ -41,6 +43,8 @@ class RoomVideo:
         self.on = False  # reconhecimento do ambiente ligado
         self.main_size: tuple[int, int] | None = None  # altura e largura do principal (última imagem)
         self.main_at = 0.0  # última imagem do principal, ou quando ele foi aberto (relógio monotônico)
+        self._detail_since: float | None = None  # desde quando o principal está aberto (só com dois streams)
+        self._detail_time = 0.0  # s aberto, até a próxima leitura das estatísticas
         self.last_seq = 0
         # tempo sem imagem não é ausência (ver presence_state); tudo no relógio monotônico
         self.seen_at = 0.0  # último quadro novo que deu para analisar por inteiro
@@ -100,6 +104,7 @@ class RoomVideo:
             if video is not None:
                 video.stop()
         self.video = self.detect = None
+        self._detail_open(False)
         self.engine.pause()
         self.frame, self.faces, self.faces_at = None, [], 0.0
 
@@ -123,12 +128,26 @@ class RoomVideo:
             log(f'Reconhecimento {self.camera.of_room}: abrindo o stream principal')
             self.video = Camera(self.camera.source, max_fps=self.fps, compact=True)
             self.main_at = self.main_new_at = time.monotonic()
+            self._detail_open(True)
             self.engine.forget_detail_misses()
         elif not wanted and self.video is not None:
             log(f'Reconhecimento {self.camera.of_room}: stream principal fechado '
                 f'({DETAIL_IDLE / 60:.0f} min sem movimento e ninguém no ambiente)')
             self.video.stop()
             self.video = None
+            self._detail_open(False)
+
+    def _detail_open(self, is_open: bool) -> None:
+        now = time.monotonic()
+        if self._detail_since is not None:
+            self._detail_time += now - self._detail_since
+        self._detail_since = now if is_open else None
+
+    def take_detail_time(self) -> float:
+        """Segundos com o principal aberto desde a última chamada."""
+        self._detail_open(self._detail_since is not None)
+        spent, self._detail_time = self._detail_time, 0.0
+        return spent
 
     def videos(self) -> list[tuple[str, Camera]]:
         """Os streams abertos, com o nome para o log."""
@@ -223,39 +242,55 @@ class RoomVideo:
 
 
 class MinuteReport:
-    """Resumo de cada minuto no log: o do motor de cada ambiente, a CPU e o atraso de cada stream."""
+    """Resumo de cada minuto no log: o do motor de cada ambiente, a CPU e o atraso de cada stream.
 
-    def __init__(self, cpu_parts: CpuParts | None = None) -> None:
+    `keep` recebe os mesmos números, para as estatísticas: (ambiente, ou '' para o App; contador) -> valor, e os
+    segundos medidos (0 se não deu para medir o processador).
+    """
+
+    def __init__(self, cpu_parts: CpuParts | None = None, keep: Callable[[dict[tuple[str, str], float], float], None] | None = None) -> None:
         self._cpu_mark: tuple | None = None
-        self.cpu_parts = cpu_parts
+        self.cpu_parts, self.keep = cpu_parts, keep
 
     def run(self, rooms: Sequence[RoomVideo]) -> None:
+        numbers: dict[tuple[str, str], float] = {}
         reported = False
         for room in rooms:
             report = room.engine.stats_report(time.time())
             if report and room.on:  # desligado: sem resumo de minuto zerado
                 log(report)
                 reported = True
+                if self.keep is not None:
+                    numbers.update(room_numbers(room))
         if reported:
-            self.log_cpu(rooms)
+            spent, seconds = self.log_cpu(rooms)
+            if self.keep is not None:
+                self.keep({**numbers, **spent}, seconds)
 
-    def log_cpu(self, rooms: Sequence[RoomVideo]) -> None:
-        """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada stream."""
+    def log_cpu(self, rooms: Sequence[RoomVideo]) -> tuple[dict[tuple[str, str], float], float]:
+        """CPU do último minuto, em % de um núcleo: o App (Python) e o ffmpeg de cada stream.
+
+        Devolve os segundos de CPU, para as estatísticas, e quanto tempo foi medido."""
         spent, now = process_cpu_seconds(), time.time()
         mark, self._cpu_mark = self._cpu_mark, (spent, now)
-        parts = []
-        if spent is not None and mark is not None and mark[0] is not None:
-            parts.append(f'App {100 * (spent - mark[0]) / (now - mark[1]):.0f}%')
+        parts, numbers, seconds = [], {}, 0.0
+        if spent is not None and mark is not None and mark[0] is not None and 0 < now - mark[1] < LONG_MINUTE:
+            seconds = now - mark[1]
+            numbers['', stats.APP_CPU] = spent - mark[0]
+            parts.append(f'App {100 * (spent - mark[0]) / seconds:.0f}%')
         for room in rooms:
             for name, video in room.videos():
                 cpu = video.ffmpeg_cpu()
                 if cpu is not None:
                     parts.append(f'ffmpeg {name} {cpu:.0f}%')
+                    key = room.camera.slug, stats.VIDEO_CPU
+                    numbers[key] = numbers.get(key, 0.0) + cpu / 100 * seconds
         if parts:
             log(f'[CPU 1 min, % de um núcleo] {", ".join(parts)}')
         inside = self.cpu_parts.take() if self.cpu_parts is not None else None
-        if inside and mark is not None:
-            share = sorted(((100 * v / (now - mark[1]), name) for name, v in inside.items()), reverse=True)
+        if inside and seconds:
+            numbers.update({('', stats.PART + name): v for name, v in inside.items()})
+            share = sorted(((100 * v / seconds, name) for name, v in inside.items()), reverse=True)
             log('[CPU do App por parte] ' + ', '.join(f'{name} {v:.1f}%' for v, name in share if v >= 0.05))
         delays = []
         for room in rooms:
@@ -265,3 +300,13 @@ class MinuteReport:
                     delays.append(f'{name} médio {delay[0]:.1f} s, máximo {delay[1]:.1f} s')
         if delays:
             log(f'[Atraso do vídeo 1 min] {"; ".join(delays)}')
+        return numbers, seconds
+
+
+def room_numbers(room: RoomVideo) -> dict[tuple[str, str], float]:
+    """Os contadores do último minuto do ambiente, para as estatísticas."""
+    slug, minute = room.camera.slug, room.engine.minute
+    names = {stats.DETECTIONS: 'detections', stats.DETECTION_MS: 'ms_det', stats.FOUND: 'found', stats.READ: 'faces',
+             stats.READ_MS: 'ms_rec', stats.OBJECTS: 'objects', stats.EXCLUDED: 'excluded'}
+    return {**{(slug, name): minute[key] for name, key in names.items()}, (slug, stats.DETAIL): room.take_detail_time(),
+            **{(slug, stats.REJECTED + why): n for why, n in minute['rejected'].items()}}

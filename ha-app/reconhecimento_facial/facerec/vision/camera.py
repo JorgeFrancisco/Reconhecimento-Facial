@@ -540,6 +540,12 @@ class Camera:
         delays, self._delays = self._delays, []
         return (sum(delays) / len(delays), max(delays)) if delays else None
 
+    @property
+    def pid(self) -> int | None:
+        """O processo do ffmpeg, se está rodando."""
+        proc = self._proc
+        return proc.pid if proc is not None and proc.poll() is None else None
+
     def ffmpeg_cpu(self) -> float | None:
         """CPU do ffmpeg desde a última chamada, em % de um núcleo (None sem ffmpeg ou na primeira medida)."""
         proc = self._proc

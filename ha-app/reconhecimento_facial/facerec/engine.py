@@ -165,6 +165,7 @@ class Engine:
         self.seen: tuple[np.ndarray, float] | None = None  # última imagem analisada e a proporção certa dela
         self._ignored_spots: list[tuple[tuple, float]] = []  # (caixa, até quando) de rostos ignorados
         self.false_faces = FalseFaces()  # objetos confundidos com rosto: não contam como mais uma pessoa
+        self.minute: dict[str, Any] = {}  # os contadores do último minuto fechado, para as estatísticas
         self._reset_stats(time.time())
 
     # ------------------------------------------------------------ apoio ---
@@ -173,7 +174,8 @@ class Engine:
                       'waited': 0, 'uncertain': 0, 'learned': 0, 'learn_refused': Counter(), 'ignored': 0,
                       'color': 0.0, 'brightness': 0.0, 'bright_part': 0.0, 'face_brightness': 0.0, 'night_frames': 0,
                       'color_frames': 0, 'color_bright_part': 0.0, 'camera_motion': 0, 'quiet_frames': 0,
-                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0, 'second_named': 0, 'excluded': 0}
+                      'unsynced': 0, 'refine_miss': 0, 'no_detail': 0, 'second_named': 0, 'excluded': 0,
+                      'found': 0, 'objects': 0, 'rejected': Counter()}
         self._stats_since = now
         self.motion.max_motion = 0.0
 
@@ -214,6 +216,7 @@ class Engine:
                if self.follow_misses else '')
         )
         self.follow_misses, self.confirmer.refused = Counter(), Counter()
+        self.minute = s
         self._reset_stats(now)
         return line
 
@@ -282,6 +285,7 @@ class Engine:
                 if not thing:
                     self._face_seen(face, now)
                 continue
+            self.stats['found'] += 1
             view, mark = self._look_at(face, source, now)
             if mark is None:
                 ignored += 1
@@ -444,6 +448,7 @@ class Engine:
             if not self.false_faces.already_checked(box_of(face), now):
                 self.detail_watch.missed(face.confidence, now)
             if self.false_faces.missed(box_of(face), now):
+                self.stats['objects'] += 1
                 x1, y1, x2, _y2 = (int(v) for v in box_of(face))
                 log(f'[{self.camera.room}] Objeto confundido com rosto ({x2 - x1} px em {x1},{y1}): não conta como '
                     'pessoa nem acelera a busca')
@@ -606,6 +611,14 @@ class Engine:
         """Grande e com certeza um rosto, em qualquer ângulo."""
         return face_side(face) >= self.settings.min_enroll_face_size and face.confidence >= MIN_ENROLL_CONFIDENCE
 
+    def _why_rejected(self, face, outcome: str) -> str:
+        """Em duas ou três palavras, para as estatísticas."""
+        if outcome != BAD_FACE:
+            return 'Foto, tela ou sem detalhe' if outcome == NOT_LIVE else 'Perto demais'
+        if face_side(face) < self.settings.min_enroll_face_size:
+            return 'Pequeno'
+        return 'Borrado ou coberto' if is_frontal(face) else 'De lado'
+
     def _offer_guided(self, emb, frame, face, track: Track, reliable: bool, faces_in_frame: int, recognized_as: str | None,
                       bright: float, now: float) -> None:
         """Oferece o rosto ao *Juntar amostras*, se há um: de frente ou de lado, com o ângulo e a nota medidos."""
@@ -672,6 +685,8 @@ class Engine:
         p.add_place(box_of(face))
         self._update_ignored(track, reliable, m.sim if m.name else 0.0, now)
         p.outcomes[view.outcome] += 1
+        if view.outcome in (BAD_FACE, NOT_LIVE, TOO_CLOSE):
+            self.stats['rejected'][self._why_rejected(face, view.outcome)] += 1
         if view.outcome == RECOGNIZED:
             p.recognized[track.name or m.name] += 1
         elif view.outcome == UNCERTAIN:

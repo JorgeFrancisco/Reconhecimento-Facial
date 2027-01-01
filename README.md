@@ -106,6 +106,7 @@ ha-app/reconhecimento_facial/
     exclusion.py           região de exclusão (rosto pequeno ali não conta)
     room_light.py          luz do ambiente e em que conjunto cada amostra fica
     history.py             histórico, só com texto e números
+    stats.py               resumo de cada dia, para as estatísticas
     ptz.py                 girar a câmera (ONVIF)
     render.py              recorte, cor e malha dos rostos
     gallery/               pessoas, amostras, fotos e gravação segura em disco
@@ -250,6 +251,7 @@ Abre pelo menu lateral do HA, com o login dele.
 | **Agora** | Quem está em cada ambiente, vídeo ao vivo, luminosidade e botões para girar a câmera |
 | **Pessoas** | Pessoa nova, ficha de cada pessoa (Juntar amostras, Trocar foto, Renomear, Amostras e Apagar), amostras suspeitas e pares parecidos |
 | **Histórico** | Quem esteve em cada ambiente, passagens e trocas de luz |
+| **Estatísticas** | Passagens, tempo com alguém em cada ambiente, quanto cada pessoa é reconhecida e o consumo do App, por dia, 7 ou 30 dias |
 | **Câmeras** | Acrescentar, testar e editar câmeras, os interruptores de cada uma e a região de exclusão |
 | **Ajustes** | Limiares, ritmo, modelos e prazo do histórico |
 

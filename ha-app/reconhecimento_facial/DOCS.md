@@ -156,6 +156,10 @@ Abra em **Configurações > Apps > Reconhecimento Facial > Abrir interface web**
 - **Pessoas:** a galeria, a pessoa nova para cadastrar, as amostras suspeitas e suspensas e os pares parecidos. Toque em uma pessoa para abrir a
   ficha: renomear, apagar, Juntar amostras, Trocar foto e a origem de cada amostra.
 - **Histórico:** quem esteve em cada ambiente, as passagens e as mudanças de luz dos últimos 30 dias, só com texto e números.
+- **Estatísticas:** os números de hoje, de 7 ou de 30 dias, de todos os ambientes ou de um só. **Resumo** traz as passagens, os rostos detectados e quem
+  foi visto por último; **Ambientes** compara o tempo com alguém, o horário mais ocupado e a luminosidade; **Reconhecimento** mostra quanto cada
+  pessoa é reconhecida e por que um rosto ficou sem nome; **Consumo** mostra o processador, a memória, a placa de vídeo e cada modelo. O App guarda um total por
+  hora, só com números, pelo mesmo prazo do histórico. O percentual de cada pessoa é uma estimativa: a passagem sem nome conta para a pessoa mais parecida.
 - **Ajustes:** os limites do reconhecimento, do aprendizado, do ritmo e do processamento, com o valor padrão de cada um.
 - **Câmeras:** acrescentar, testar, editar e remover câmeras, o interruptor geral, os botões de cada câmera e a região de exclusão. **Reconhecer rostos**, **Confirmar pessoas** e o geral
   também são interruptores do Home Assistant: mudar em um lugar muda no outro. O botão **Usar o sensor de movimento da câmera** só aparece nas câmeras com a opção `motion_entity`.
