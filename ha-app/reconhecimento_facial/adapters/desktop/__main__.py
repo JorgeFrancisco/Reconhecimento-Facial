@@ -27,7 +27,7 @@ import numpy as np
 
 from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
-from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore
+from facerec.gallery import Gallery, GalleryRefused, PeopleStore
 from facerec.device import CPU, NAMES, Devices
 from facerec.log import log
 from facerec.models import DETECTORS, REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
@@ -192,9 +192,9 @@ def main() -> None:
         source = Source(source.name, source.source, args.detect_source)
     settings = load_settings(args, source)
     limit_cpu(settings.threads)
-    store = GalleryStore(args.data / 'gallery.json', model=recognizer_model())
+    store = PeopleStore(args.data / 'gallery.json', model=recognizer_model())
     try:
-        gallery = Gallery(store, PhotoStore(args.data / 'photos'), settings.fixed_names)
+        gallery = Gallery(store, store.photos, settings.fixed_names)
     except GalleryRefused as e:
         raise SystemExit(f'Programa parado: {e}. Nada foi alterado na galeria') from None
     if samples_command(args, gallery):

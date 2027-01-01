@@ -55,8 +55,7 @@ class ExportedCopy:
         self._warn_forgotten()
 
     def _export(self) -> None:
-        photos = sorted(p for p in storage.PHOTOS.iterdir() if p.is_file()) if storage.PHOTOS.is_dir() else []
-        sources = {f'photos/{p.name}': p for p in photos} | {storage.GALLERY.name: storage.GALLERY}  # galeria por último
+        sources = storage.people().photo_files() | {storage.GALLERY.name: storage.GALLERY}  # galeria por último
         if storage.SUSPENDED.exists():
             sources = {storage.SUSPENDED.name: storage.SUSPENDED} | sources
         # anotado antes de copiar: se o App parar no meio, o que já foi copiado também é apagado
@@ -69,7 +68,10 @@ class ExportedCopy:
             for name, source in sources.items():
                 target = storage.SHARE / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
+                if source == storage.GALLERY:
+                    target.write_text(storage.people().bundle(), encoding='utf-8')  # todas as pessoas num arquivo só
+                else:
+                    shutil.copy2(source, target)
                 self.state['files'][name] = self._mark(target)
         except OSError as e:
             if (text := error_text('exportar a galeria', e)) is not None:

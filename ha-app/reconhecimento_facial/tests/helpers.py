@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import unittest
@@ -111,6 +112,12 @@ class FakeQuality:
     def learn_check(self, _frame, _face, _min_quality=0.35):
         self.learn_checks += 1
         return (True, '') if self.learn_ok else (False, 'qualidade 0.30')
+
+
+def on_disk(path) -> list[dict]:
+    """As pessoas gravadas no disco, em pastas ao lado de `path` (onde ficava o arquivo único)."""
+    from facerec.gallery import PeopleStore
+    return json.loads(PeopleStore(path).bundle())['items']
 
 
 def taken(engine) -> list[dict]:

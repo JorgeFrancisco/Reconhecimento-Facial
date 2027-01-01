@@ -12,6 +12,7 @@ from .gallery import (
     normalize,
     unknown_label,
 )
+from .people_store import PeopleStore
 from .photos import PhotoStore
 from .store import EmbeddingModel, GalleryRefused, GalleryStore, NewerGalleryError, OtherModelError
 
@@ -29,6 +30,7 @@ __all__ = [
     'Match',
     'NewerGalleryError',
     'OtherModelError',
+    'PeopleStore',
     'PhotoStore',
     'normalize',
     'unknown_label',

@@ -21,10 +21,11 @@ from adapters.homeassistant import storage, supervisor
 from facerec import log as log_module
 from facerec import room as room_module
 from facerec.config import CameraConfig, Settings
+from facerec.history import History
 from facerec.gallery import Gallery, GalleryStore, PhotoStore
 from facerec.vision import camera as camera_module
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, on_disk
 
 ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [[1.0, 0.0]], 'recognitions': 3, 'created_at': 1.0,
         'photo_score': 200.0, 'photo_score_version': 6}
@@ -159,19 +160,25 @@ class LoopTest(AppTest):
 
     def test_full_disk_does_not_stop_the_app(self):
         self.detector.faces = [FakeFace(100, 100)]
-        self.app.gallery._saved_at = 0.0
+        self.app.gallery._saved_at, self.app.gallery._dirty = 0.0, True  # ex.: uma amostra aprendida
         with mock.patch.object(self.app.gallery.store, 'save', side_effect=OSError(28, 'No space left')) as save:
             self.assertEqual(self.turns(4), 4)
         self.assertEqual(save.call_count, 2)  # uma no laço (não a cada volta) e a última ao parar
         self.app.gallery.save(force=True)
-        self.assertIn('Ana', storage.GALLERY.read_text(encoding='utf-8'))  # nada se perdeu
+        self.assertEqual([d['name'] for d in on_disk(storage.GALLERY)], ['Ana'])  # nada se perdeu
 
     def test_stopping_saves_what_was_not_saved_yet(self):
         self.detector.faces = [FakeFace(100, 100)]
         self.app.gallery.save(force=True)  # acabou de gravar: a próxima automática seria daqui a 60 s
+        ana = self.app.gallery.by_name('Ana')
+        file = self.app.gallery.store.folder / ana.id / 'person.json'
+        before = file.read_bytes()
         self.turns(2)
-        saved = json.loads(storage.GALLERY.read_text(encoding='utf-8'))['items'][0]
-        self.assertIsNotNone(saved['last_seen'])
+        self.assertIsNotNone(ana.last_seen)
+        self.assertEqual(file.read_bytes(), before)  # ser reconhecida não regrava o arquivo dela: fica no banco
+        kept = History(storage.HISTORY)
+        self.addCleanup(kept.close)
+        self.assertEqual(kept.activity(), self.app.gallery.activity())
 
     def test_clock_going_back_does_not_put_the_loop_to_sleep(self):
         # o relógio volta 1 h no meio de uma volta: a pausa até a próxima seria de 1 h

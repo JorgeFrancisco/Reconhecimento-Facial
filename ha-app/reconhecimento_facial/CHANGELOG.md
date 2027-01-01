@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0
+
+- **Uma pasta por pessoa:** as amostras e a foto de cada pessoa ficam juntas, numa pasta com o ID dela, e com a versão anterior ao lado. Um
+  arquivo estragado não afeta as outras pessoas, e apagar alguém apaga a pasta inteira.
+- **Menos gravações:** o total de reconhecimentos, o último visto e a luminosidade do rosto em cada câmera passam para o banco. Antes, cada
+  reconhecimento fazia regravar o cadastro inteiro. Agora o arquivo só muda quando o cadastro da pessoa muda.
+- **Conversão automática:** na primeira partida, o App confere cada amostra e cada foto antes de usar as pastas, e guarda os arquivos anteriores
+  por 30 dias. Se algo der errado, continua com os de antes e tenta de novo.
+
 ## 1.7.1
 
 - **Log das versões anteriores:** a cópia para o banco falhava e era desfeita quando o histórico tinha uma passagem muito curta. Ela é feita de novo

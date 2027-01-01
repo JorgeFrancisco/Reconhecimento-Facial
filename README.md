@@ -285,7 +285,7 @@ cadastro, galeria, histórico, câmeras e ajustes ficam na página do App.
   Só aprende com rosto grande, de frente, nítido, descoberto e sem óculos escuros.
 - **Duas pessoas se cruzando:** um rosto bom que aparece no lugar de outro e não se parece com
   ele vira outra trilha e não herda o nome de quem estava ali.
-- **Galeria segura:** gravação atômica, cópia da versão anterior (`gallery.json.bak`) e conversão
+- **Galeria segura:** gravação atômica, cópia da versão anterior (`person.json.bak`, uma pasta por pessoa) e conversão
   automática de formatos antigos; arquivo ilegível nunca é apagado.
 - **Segundo modelo na dúvida** (vem desligado): um modelo maior confere os rostos em que o primeiro achou alguém parecido, mas sem
   certeza. Ele pode confirmar esse nome, nunca dar o de outra pessoa.

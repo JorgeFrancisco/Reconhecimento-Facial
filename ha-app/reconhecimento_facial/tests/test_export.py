@@ -1,9 +1,10 @@
 """Cópia da galeria no /share: feita uma vez, apagada em 24 h, e nunca o que não é do App."""
 
-import shutil
+import json
 import types
 from unittest import mock
 
+from facerec.gallery import PeopleStore
 from adapters.homeassistant import export, storage
 
 from tests import test_robustness as base
@@ -19,9 +20,10 @@ class ExportTest(base.TempDataTest):
         mock.patch.object(export, 'time', clock).start()
         mock.patch.object(export, 'log', self.logged.append).start()
         mock.patch.object(export, 'error_text', lambda what, e: f'{what}: {e}').start()
-        storage.GALLERY.write_text('galeria')
-        storage.PHOTOS.mkdir()
-        (storage.PHOTOS / 'FACE-1.jpg').write_bytes(b'jpeg')
+        self.person = storage.people().folder / 'FACE-1'
+        self.person.mkdir(parents=True)
+        (self.person / 'person.json').write_text('{"version": 4, "model": "m", "items": [{"id": "FACE-1"}]}')
+        (self.person / 'photo.jpg').write_bytes(b'jpeg')
 
     def start(self, wanted=True) -> export.ExportedCopy:
         """O App abrindo (o que foi anotado vem do disco)."""
@@ -44,7 +46,7 @@ class ExportTest(base.TempDataTest):
         self.now += 60
         copy.tick()
         self.assertFalse(storage.SHARE.exists())
-        self.assertTrue(storage.GALLERY.exists() and (storage.PHOTOS / 'FACE-1.jpg').exists())  # a de verdade fica
+        self.assertEqual(len(list(self.person.iterdir())), 2)  # a de verdade fica
         self.assertTrue(self.said('Cópia da galeria apagada'))
 
     def test_daily_restart_with_the_option_on_neither_renews_nor_repeats_it(self):
@@ -64,10 +66,10 @@ class ExportTest(base.TempDataTest):
         self.now += HOUR
         self.start(wanted=False)
         self.assertEqual(len(self.shared()), 2)  # desligar não apaga antes do prazo
-        storage.GALLERY.write_text('galeria nova')
+        (self.person / 'person.json').write_text('{"version": 4, "model": "m", "items": [{"id": "FACE-1", "name": "Nova"}]}')
         self.now += HOUR
         copy = self.start()
-        self.assertEqual((storage.SHARE / 'gallery.json').read_text(), 'galeria nova')
+        self.assertEqual(json.loads((storage.SHARE / 'gallery.json').read_text()), {'version': 4, 'model': 'm', 'items': [{'id': 'FACE-1', 'name': 'Nova'}]})
         self.now += 23 * HOUR
         copy.tick()
         self.assertEqual(len(self.shared()), 2)  # o prazo é o da cópia nova
@@ -96,13 +98,7 @@ class ExportTest(base.TempDataTest):
         self.assertFalse(storage.SHARE.exists())
 
     def test_failed_copy_leaves_nothing_and_the_next_start_tries_again(self):
-        def full(source, target):
-            if source == storage.GALLERY:
-                raise OSError('disco cheio')
-            return copy2(source, target)
-
-        copy2 = shutil.copy2
-        with mock.patch.object(export.shutil, 'copy2', full):
+        with mock.patch.object(PeopleStore, 'bundle', side_effect=OSError('disco cheio')):
             self.start()
         self.assertFalse(storage.SHARE.exists())
         self.start()

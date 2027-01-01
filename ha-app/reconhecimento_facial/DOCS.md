@@ -19,13 +19,13 @@ O HA recebe só o que serve às automações. Vídeo, cadastro, galeria, histór
 
 **Nenhum vídeo nem captura é gravado**, a não ser que você marque **Gravar vídeo** no Juntar amostras (vem desmarcado; veja
 **Vídeo do Juntar amostras**). Ficam salvos, dentro do App, só a galeria de
-embeddings (vetores numéricos dos rostos, em `/data/gallery.json`) e **uma foto por ID**
-(a melhor até agora, em `/data/photos`).
+embeddings (vetores numéricos dos rostos) e **uma foto por pessoa** (a melhor até agora). Cada pessoa tem uma pasta com o ID dela,
+`/data/people/<ID>`, com as amostras em `person.json` e a foto em `photo.jpg`.
 
-A galeria é gravada de forma segura: a versão anterior fica em `/data/gallery.json.bak` e é
+O cadastro é gravado de forma segura: só muda o arquivo de quem mudou, a versão anterior fica ao lado (`person.json.bak`) e é
 usada se o arquivo principal estiver ilegível. Um arquivo ilegível nunca é apagado: ele é
 renomeado e fica guardado ao lado. Se só uma parte estiver estragada, só ela sai: as outras pessoas
-continuam, e o arquivo original fica guardado como `gallery.json.invalida-<data>`. Com o disco cheio,
+continuam, e o arquivo original fica guardado como `person.json.invalida-<data>`. Com o disco cheio,
 o App continua funcionando e tenta gravar de novo a cada minuto.
 
 O arquivo diz também qual modelo de reconhecimento gerou as amostras. Se ele for de outro modelo, o App
@@ -342,6 +342,11 @@ Na primeira abertura, a galeria é convertida para o formato novo, com as mesmas
 `/data/gallery.json.formato3` (quem for apagado sai dela também). As versões até a 1.3.32 não abrem o formato novo: para
 voltar, restaure um backup do App feito antes da atualização. O que foi aprendido depois dele se perde.
 
+Desde a 1.8.0, cada pessoa tem uma pasta própria. Na primeira partida, o cadastro é passado para as pastas e conferido, com as mesmas
+amostras e fotos, e os arquivos anteriores ficam 30 dias em `/data/gallery.json.anterior` e `/data/photos.anterior` (quem for apagado
+sai deles também). A cópia exportada e a cópia diária continuam com todas as pessoas num `gallery.json` só. As versões até a 1.7.1 não
+leem as pastas: para voltar, restaure um backup do App feito antes da atualização.
+
 ## Gerenciar os cadastrados
 
 Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abrir a ficha. Ela tem as abas
@@ -459,7 +464,7 @@ aba **Histórico** guarda a hora de cada troca, e a tabela `lights`, a cor e o b
 
 ### Recuperar amostras de um backup
 
-Para devolver amostras perdidas, tire o `gallery.json` de um backup do App e copie para
+Para devolver amostras perdidas, tire o `people/<ID>/person.json` da pessoa (ou, até a 1.7.1, o `gallery.json`) de um backup do App e copie para
 `/share/reconhecimento_facial/juntar_amostras.json`. Na próxima vez que o App iniciar, as
 amostras de cada ID que ainda existe voltam (a do cadastro original em primeiro) e o arquivo
 ganha o final `.juntado`. Nada é criado: IDs que não existem mais são ignorados.
@@ -500,7 +505,8 @@ Para consultar, a página responde em `api/records?table=passages&room=sala&limi
 Se o banco falhar, os registros voltam a sair no log.
 
 Os registros são ligados à pessoa pelo ID: ao renomear alguém, as estatísticas continuam somando tudo na mesma pessoa. Ao apagar um ID, os
-registros antigos ficam só com o nome da época. O cadastro, com as amostras, continua em `gallery.json`, com a versão anterior ao lado.
+registros antigos ficam só com o nome da época. O total de reconhecimentos e o último visto também ficam
+nessa tabela. O cadastro, com as amostras e a foto, fica em arquivos, numa pasta por pessoa.
 
 Quando uma versão nova muda as tabelas, o App converte o banco na partida, tudo ou nada, e guarda o de antes por 7 dias em
 `history.db.antes`.

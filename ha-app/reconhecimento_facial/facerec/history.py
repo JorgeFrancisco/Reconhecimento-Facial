@@ -7,6 +7,7 @@ cadastro. Um problema no banco nunca para o reconhecimento: o erro vai para o lo
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import old_history, old_log, records
+from .gallery.people_store import ACTIVITY
 from .log import error_text, log
 
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
@@ -68,6 +70,7 @@ class History:
         """`people`: ID -> nome de quem está no cadastro, para ligar os registros antigos, que só tinham o nome."""
         self.path, self.days, self.people = path, days, people or {}
         self._synced: dict[str, str] | None = None
+        self._activity: dict[str, tuple] = {}
         self._writing = threading.RLock()  # uma gravação por vez: a conexão é dividida entre o laço e a página
         self._last: dict[tuple[str, str], str] = {}  # último título de cada (tipo, ambiente): só entra o que mudou
         self._clean_at = 0.0
@@ -102,7 +105,8 @@ class History:
 
     def _prepare(self, db: sqlite3.Connection) -> None:
         """Banco novo, ou de uma versão antiga: cria as tabelas ou converte, tudo ou nada."""
-        old = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is not None
+        version, = db.execute('PRAGMA user_version').fetchone()
+        old = not version and db.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is not None
         if old:
             db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             shutil.copyfile(self.path, self._copy)
@@ -110,6 +114,9 @@ class History:
         try:
             if old:
                 old_history.convert(db, {name: ident for ident, name in self.people.items()})
+            elif version == 2:
+                for column in records.PEOPLE_ACTIVITY:
+                    db.execute(f'ALTER TABLE people ADD COLUMN {column}')
             else:
                 records.create(db)
             if wrong := db.execute('PRAGMA foreign_key_check').fetchall():
@@ -153,7 +160,7 @@ class History:
                 log(text)
             return []
 
-    def _write(self, what: str, work: Callable[[sqlite3.Connection], None]) -> bool:
+    def _write(self, what: str, work: Callable[[sqlite3.Connection], object]) -> bool:
         """Grava tudo ou nada; False se não deu."""
         if self._db is None:
             return False
@@ -199,6 +206,21 @@ class History:
             db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', people.items())
         if self._write('as pessoas', sync):
             self._synced = dict(people)
+
+    def activity(self) -> dict[str, dict] | None:
+        """O que muda a cada reconhecimento (ver gallery.people_store.ACTIVITY), por ID; None sem banco."""
+        if self._db is None:
+            return None
+        rows = self._run('ler', f'SELECT id, {", ".join(ACTIVITY)} FROM people WHERE recognitions IS NOT NULL', ())
+        return {ident: {**dict(zip(ACTIVITY, values)), 'face_light': json.loads(values[-1] or '{}')} for ident, *values in rows}
+
+    def save_activity(self, activity: dict[str, dict]) -> None:
+        """Só de quem mudou desde a última vez."""
+        rows = {ident: (*(d[name] for name in ACTIVITY[:-1]), json.dumps(d['face_light'])) for ident, d in activity.items()}
+        changed = [(*values, ident) for ident, values in rows.items() if self._activity.get(ident) != values]
+        if changed and self._write('a atividade das pessoas', lambda db: db.executemany(
+                f'UPDATE people SET {", ".join(f"{name} = ?" for name in ACTIVITY)} WHERE id = ?', changed)):
+            self._activity = rows
 
     def records_since(self) -> float | None:
         """Desde quando os registros vêm para cá em vez do log; None se o log de antes já foi trazido, ou se não há banco."""

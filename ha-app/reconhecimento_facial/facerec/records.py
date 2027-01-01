@@ -2,8 +2,8 @@
 
 Quase todo registro tem a hora (`at`, em segundos desde 1970) e o ambiente (`room`: o nome, ou '' para o App inteiro).
 `passage_people` e `readings` pertencem a uma passagem, e `event_people`, a um registro do histórico: saem junto com ele.
-`people` não vence com o histórico. Ela é o espelho do cadastro, que continua em gallery.json, e liga cada registro ao ID da
-pessoa: o nome pode mudar, e o ID não.
+`people` não vence com o histórico. O ID e o nome são um espelho do cadastro, que fica em arquivos (ver gallery/people_store.py), e
+ligam cada registro à pessoa: o nome pode mudar, e o ID não. O que muda a cada reconhecimento fica só nela.
 
 Ao mudar uma tabela: some 1 a VERSION e escreva a conversão em old_history.py.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
-VERSION = 2  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0)
+VERSION = 3  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7)
 
 MINUTES, CPU, DELAYS = 'minutes', 'cpu', 'delays'
 PASSAGES, PASSAGE_PEOPLE, READINGS = 'passages', 'passage_people', 'readings'
@@ -33,8 +33,11 @@ def _numbers(names: str, kind: str = 'REAL') -> str:
     return ', '.join(f'{name} {kind}' for name in names.split())
 
 
+PEOPLE_ACTIVITY = ('recognitions INTEGER CHECK (recognitions >= 0)', 'last_seen REAL', 'last_room TEXT', 'face_light TEXT')  # da estrutura 3
+
 SCHEMA = {
-    PEOPLE: 'id TEXT PRIMARY KEY, name TEXT NOT NULL',
+    # face_light: o brilho do rosto em cada câmera, em JSON (ver gallery.Identity)
+    PEOPLE: 'id TEXT PRIMARY KEY, name TEXT NOT NULL, ' + ', '.join(PEOPLE_ACTIVITY),
     EVENTS: f"id INTEGER PRIMARY KEY, {WHEN}, kind TEXT NOT NULL CHECK (kind IN ('presence', 'light')), title TEXT NOT NULL",
     EVENT_PEOPLE: f'event_id INTEGER NOT NULL REFERENCES {EVENTS}(id) ON DELETE CASCADE, name TEXT NOT NULL, {PERSON}, PRIMARY KEY (event_id, name)',
     COUNTS: 'at INTEGER NOT NULL, room TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (at, room, name)',

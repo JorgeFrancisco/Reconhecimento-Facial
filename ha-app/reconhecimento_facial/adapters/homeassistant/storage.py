@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
 from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
@@ -140,7 +141,7 @@ def save_light_days(days: dict) -> None:
 
 def migrate_photo_folder() -> None:
     """Pasta de fotos com o nome antigo (fotos) -> nome novo (photos)."""
-    if LEGACY_PHOTOS.is_dir() and not PHOTOS.exists():
+    if LEGACY_PHOTOS.is_dir() and not PHOTOS.exists() and not people().folder.exists():
         os.replace(LEGACY_PHOTOS, PHOTOS)
         log('Pasta de fotos renomeada para o nome novo')
 
@@ -152,14 +153,19 @@ def remove_migrated_gallery() -> None:
     convertida há mais de uma hora (na própria conversão, ela fica como segurança).
     """
     migrated = LEGACY_GALLERY.with_name(LEGACY_GALLERY.name + '.migrada')
-    if migrated.exists() and GALLERY.exists() and time.time() - migrated.stat().st_mtime > MIGRATED_KEEP:
+    if migrated.exists() and (people().folder.exists() or GALLERY.exists()) and time.time() - migrated.stat().st_mtime > MIGRATED_KEEP:
         migrated.unlink()
         log(f'Galeria antiga apagada ({migrated.name}): a galeria nova já está em uso')
 
 
+def people() -> PeopleStore:
+    """O cadastro no disco, sem abrir a galeria."""
+    return PeopleStore(GALLERY)
+
+
 def import_from_share() -> None:
     """Instalação nova (sem galeria) e cópia exportada no /share: traz a galeria e as fotos."""
-    if GALLERY.exists() or LEGACY_GALLERY.exists() or GALLERY.with_name(GALLERY.name + '.bak').exists():
+    if people().folder.exists() or GALLERY.exists() or LEGACY_GALLERY.exists() or GALLERY.with_name(GALLERY.name + '.bak').exists():
         return
     source = next((p for p in (SHARE / GALLERY.name, SHARE / LEGACY_GALLERY.name) if p.exists()), None)
     if source is None:

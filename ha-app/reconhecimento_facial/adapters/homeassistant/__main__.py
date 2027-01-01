@@ -32,7 +32,7 @@ from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
-from facerec.gallery import Gallery, GalleryRefused, GalleryStore, PhotoStore  # noqa: E402
+from facerec.gallery import Gallery, GalleryRefused, PeopleStore  # noqa: E402
 from facerec.log import error_text, keep_records, log  # noqa: E402
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
@@ -88,9 +88,9 @@ def open_stats(history: History, settings: Settings, people: PeoplePage) -> Stat
 def open_gallery(settings: Settings) -> Gallery:
     storage.migrate_photo_folder()
     storage.import_from_share()
-    store = GalleryStore(storage.GALLERY, storage.LEGACY_GALLERY, storage.INITIAL_GALLERIES, recognizer_model())
+    store = PeopleStore(storage.GALLERY, storage.LEGACY_GALLERY, storage.INITIAL_GALLERIES, recognizer_model())
     try:
-        gallery = Gallery(store, PhotoStore(storage.PHOTOS), settings.fixed_names)
+        gallery = Gallery(store, store.photos, settings.fixed_names)
     except GalleryRefused as e:
         log(f'App parado: {e}. Nada foi alterado na galeria')
         raise SystemExit(1) from None
@@ -119,6 +119,7 @@ def camera_text(c) -> str:
     return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
 
 
+SAVE_ACTIVITY_EVERY = 60.0  # s entre gravações do total de reconhecimentos e do último visto
 RESTART_DELAY = 1.0  # s até reiniciar depois de um ajuste na página
 CLOSING = 1.5  # s para os leitores de vídeo e o MQTT terminarem
 CONNECTING = 30.0  # s depois de ligar o ambiente em que a câmera ainda sem imagem está só abrindo, não caiu
@@ -219,6 +220,10 @@ class HomeAssistantApp:
         self.panel.gallery = PeoplePage(self)
         self.history = self.panel.history = History(storage.HISTORY, s.history_days, self.names_by_id())
         keep_records(self.history.record)
+        self.activity_at = 0.0  # última gravação da atividade das pessoas
+        if (activity := self.history.activity()) is not None:  # sem banco, ela continua no arquivo de cada pessoa
+            self.gallery.take_activity(activity)
+            self.gallery.store.activity_apart = True
         self.panel.stats = open_stats(self.history, s, self.panel.gallery)
         self.panel.config = ConfigPage(self)
         self.restart_at: float | None = None  # quando reiniciar para aplicar o que mudou na página
@@ -237,6 +242,13 @@ class HomeAssistantApp:
 
     def names_by_id(self) -> dict[str, str]:
         return {i.id: self.gallery.display_name(i) for i in self.gallery.identities}
+
+    def keep_people(self, now: bool = False) -> None:
+        """O espelho do cadastro e, a cada minuto, o que mudou com os reconhecimentos."""
+        self.history.sync_people(self.names_by_id())
+        if now or not 0 <= time.monotonic() - self.activity_at < SAVE_ACTIVITY_EVERY:
+            self.activity_at = time.monotonic()
+            self.history.save_activity(self.gallery.activity())
 
     def bring_old_log(self) -> None:
         """Passa para o banco, uma vez, o que as versões antigas escreveram no log e o HA ainda guarda."""
@@ -258,6 +270,7 @@ class HomeAssistantApp:
                 self.guarded('gravar o segundo modelo', self.hub.second.save, True)
             self.guarded('vídeo do Juntar amostras', self.video.stop)
             self.guarded('gravar as vistas da região de exclusão', self.panel.save_views)
+            self.guarded('pessoas no banco', self.keep_people, True)
             keep_records(None)  # o que vier depois daqui sai no log
             self.guarded('fechar o histórico', self.history.close)
 
@@ -299,7 +312,7 @@ class HomeAssistantApp:
             self.guarded('gravar a galeria', self.gallery.save)
             self.guarded('cópia exportada', self.exported.tick)
             self.guarded('cópia da galeria', self.backup.tick)
-            self.guarded('pessoas no banco', lambda: self.history.sync_people(self.names_by_id()))
+            self.guarded('pessoas no banco', self.keep_people)
             self.guarded('limpar o histórico', self.history.clean)
             self.guarded('resumo de minuto', self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))

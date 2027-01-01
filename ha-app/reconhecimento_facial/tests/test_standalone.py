@@ -19,7 +19,7 @@ from adapters.homeassistant.access import FIRST_WAIT, FREE_TRIES, Access
 from adapters.homeassistant.backup import KEEP, GalleryBackup, restore
 from adapters.homeassistant.people import Refused
 from facerec import room as room_module
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.gallery import Gallery
 from tests.helpers import FakeDetector, FakeQuality, FakeRecognizer, random_person, sample_of
 from tests.test_robustness import FakeCamera, TempDataTest
 
@@ -224,7 +224,8 @@ class BackupTest(TempDataTest):
             mock.patch.object(storage, name, self.dir / getattr(storage, name).name).start()
         mock.patch.object(backup_module, 'log', self.logged.append).start()
         self.folder = self.dir / 'copias'
-        self.gallery = Gallery(GalleryStore(storage.GALLERY), PhotoStore(storage.PHOTOS))
+        store = storage.people()
+        self.gallery = Gallery(store, store.photos)
         self.ident = self.gallery.enroll([sample_of(random_person())], 'Ana').id
         self.gallery.photos.write(self.ident, b'foto')
         self.gallery.save(True)
@@ -248,7 +249,7 @@ class BackupTest(TempDataTest):
         self.gallery.delete([self.ident])
         self.gallery.save(True)
         GalleryBackup(self.folder).tick()
-        storage.GALLERY.unlink()
+        storage.people().folder.rmdir()
         GalleryBackup(self.folder).tick()
         self.assertFalse(self.folder.exists())
 
@@ -258,7 +259,8 @@ class BackupTest(TempDataTest):
         self.gallery.delete([self.ident])
         self.gallery.save(True)
         self.assertEqual(restore(copy), 2)
-        back = Gallery(GalleryStore(storage.GALLERY), PhotoStore(storage.PHOTOS))
+        store = storage.people()
+        back = Gallery(store, store.photos)
         self.assertEqual([i.id for i in back.identities], [self.ident])
         self.assertEqual(back.photos.read(self.ident), b'foto')
         with self.assertRaisesRegex(ValueError, 'ainda existe'):

@@ -23,7 +23,7 @@ from facerec import engine as engine_module
 from facerec import hub as hub_module
 from facerec import room as room_module
 from facerec.engine import FaceView
-from facerec.gallery import Gallery, GalleryStore, PhotoStore
+from facerec.gallery import Gallery, PeopleStore
 from facerec.gallery.suspects import Strong
 from facerec.hub import Hub
 from facerec.render import square_crop
@@ -117,7 +117,8 @@ class DesktopTest(unittest.TestCase):
     def app(self, *argv, source=Source('Webcam 0', '0')) -> desktop.DesktopApp:
         args = self.args(*argv)
         settings = desktop.load_settings(args, source)
-        gallery = Gallery(GalleryStore(self.data / 'gallery.json'), PhotoStore(self.data / 'photos'))
+        store = PeopleStore(self.data / 'gallery.json')
+        gallery = Gallery(store, store.photos)
         gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         cache = {}
         detector, refiner = desktop.load_detectors(settings, source, cache)
@@ -190,8 +191,8 @@ class MainTest(DesktopTest):
         return out.getvalue()
 
     def saved_gallery(self) -> Gallery:
-        gallery = Gallery(GalleryStore(self.data / 'gallery.json'), PhotoStore(self.data / 'photos'))
-        return gallery
+        store = PeopleStore(self.data / 'gallery.json')
+        return Gallery(store, store.photos)
 
     def enroll(self) -> str:
         gallery = self.saved_gallery()
@@ -275,7 +276,7 @@ class LoopTest(DesktopTest):
         app.run()
         self.assertTrue(all(c.stopped for c in FakeCamera.opened))
         self.destroyed.assert_called_once()
-        self.assertTrue((self.data / 'gallery.json').exists())
+        self.assertEqual(len(list((self.data / 'people').iterdir())), 1)
 
     def test_closing_the_window_ends_the_program(self):
         app = self.app()

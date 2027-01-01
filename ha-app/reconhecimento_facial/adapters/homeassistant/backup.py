@@ -50,21 +50,18 @@ class GalleryBackup:
     @staticmethod
     def _anyone() -> bool:
         """Galeria vazia não vira cópia: ocuparia o lugar da do dia e, com o tempo, tiraria as que têm pessoas."""
-        try:
-            return bool(json.loads(storage.GALLERY.read_text(encoding='utf-8')).get('items'))
-        except FileNotFoundError:
-            return False
+        return bool(json.loads(storage.people().bundle())['items'])
 
     def _write(self, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + '.part')
         with open(os.open(part, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600), 'w+b') as file, zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as pack:
+            pack.writestr(storage.GALLERY.name, storage.people().bundle())  # todas as pessoas num arquivo só
             for name, path in _files().items():
-                if path.exists():
+                if path.exists() and path != storage.GALLERY:
                     pack.write(path, name)
-            for photo in sorted(storage.PHOTOS.glob('*')) if storage.PHOTOS.is_dir() else ():
-                if photo.is_file() and PHOTO.fullmatch(f'photos/{photo.name}'):
-                    pack.write(photo, f'photos/{photo.name}')
+            for name, photo in storage.people().photo_files().items():
+                pack.write(photo, name)
         os.replace(part, target)
         note(f'Cópia da galeria gravada: {target.name}')
 
@@ -76,11 +73,12 @@ def restore(source: Path) -> int:
         if 'gallery.json' not in names or pack.testzip():
             raise ValueError('cópia incompleta ou estragada')
         content = {name: pack.read(name) for name in names if name in _files() or PHOTO.fullmatch(name)}
-    for path in (*_files().values(), storage.PHOTOS):
+    folder = storage.people().folder
+    for path in (*_files().values(), folder, storage.PHOTOS):
         before = path.with_name(path.name + '.antes')
         if before.exists():
             raise ValueError(f'{before.name} ainda existe: confira e apague antes de restaurar de novo')
-    for path in (*_files().values(), storage.PHOTOS):
+    for path in (*_files().values(), folder, storage.PHOTOS):
         if path.exists():
             os.replace(path, path.with_name(path.name + '.antes'))
     storage.PHOTOS.mkdir(parents=True)

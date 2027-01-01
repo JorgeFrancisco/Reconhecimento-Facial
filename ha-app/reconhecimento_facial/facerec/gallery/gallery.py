@@ -12,6 +12,7 @@ import numpy as np
 from ..config import clean_name
 from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
+from .people_store import ACTIVITY, PeopleStore
 from .photos import PhotoStore
 from .sample import (
     ENROLLED,
@@ -200,7 +201,7 @@ class Match:
 
 
 class Gallery:
-    def __init__(self, store: GalleryStore, photos: PhotoStore, fixed_names: dict[str, str] | None = None) -> None:
+    def __init__(self, store: GalleryStore | PeopleStore, photos: PhotoStore, fixed_names: dict[str, str] | None = None) -> None:
         self.store, self.photos = store, photos
         self.fixed_names = fixed_names or {}  # opção "Renomear IDs": ID -> nome
         data, self._dirty = store.load()
@@ -374,12 +375,24 @@ class Gallery:
         """Brilho do rosto num quadro bom e reconhecido, com cor, nesta câmera (base da referência)."""
         values = identity.face_light.get(room, []) + [round(float(brightness), 1)]
         identity.face_light[room] = values[-FACE_REF_KEEP:]
-        self._dirty = True
+        self._dirty |= not self.store.activity_apart
 
     def mark_seen(self, identity: Identity, now: float, room: str) -> None:
         """Guarda quando e onde a pessoa foi reconhecida pela última vez (gravado com o resto)."""
         identity.last_seen, identity.last_room = now, room
-        self._dirty = True
+        self._dirty |= not self.store.activity_apart
+
+    def activity(self) -> dict[str, dict]:
+        """O que muda a cada reconhecimento, por ID (ver people_store.ACTIVITY)."""
+        return {i.id: {name: getattr(i, name) for name in ACTIVITY} for i in self.identities}
+
+    def take_activity(self, found: dict[str, dict]) -> None:
+        """A atividade guardada no banco vale quando é mais nova que a do arquivo da pessoa."""
+        for identity in self.identities:
+            kept = found.get(identity.id)
+            if kept and (kept['last_seen'] or 0) >= (identity.last_seen or 0) and (kept['recognitions'] or 0) >= identity.recognitions:
+                for name in ACTIVITY:
+                    setattr(identity, name, kept[name])
 
     def learn(self, identity: Identity, emb: np.ndarray, sim: float, learn_threshold: float,
               night: bool = False) -> bool:

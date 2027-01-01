@@ -44,7 +44,7 @@ TERMS = {
 
 def needed() -> bool:
     """Instalação nova, ainda sem o aceite. Qualquer arquivo do App já em uso dispensa o aviso."""
-    in_use = (storage.TERMS, storage.GALLERY, storage.LEGACY_GALLERY, storage.SETTINGS, storage.SWITCHES, storage.HISTORY)
+    in_use = (storage.TERMS, storage.people().folder, storage.GALLERY, storage.LEGACY_GALLERY, storage.SETTINGS, storage.SWITCHES, storage.HISTORY)
     return not any(path.exists() for path in in_use)
 
 

@@ -21,8 +21,8 @@ class PhotoStore:
         return path.read_bytes() if path.exists() else None
 
     def write(self, identity_id: str, jpeg: bytes) -> None:
-        self.directory.mkdir(parents=True, exist_ok=True)
         path = self.path(identity_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + '.tmp')
         tmp.write_bytes(jpeg)
         os.replace(tmp, path)  # de uma vez: se a energia cair no meio, fica a foto anterior

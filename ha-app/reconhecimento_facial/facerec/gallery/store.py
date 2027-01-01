@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import shutil
@@ -147,7 +148,37 @@ def parse_gallery(text: str, accept_v1: bool = False, model: EmbeddingModel | No
     raise _Unreadable('desconhecida')
 
 
+def _aside(path: Path, reason: str) -> Path:
+    """Nome livre para guardar um arquivo com problema, sem tomar o lugar de outro do mesmo segundo."""
+    base = path.with_name(f'{path.name}.{reason}-{time.strftime("%Y%m%d-%H%M%S")}')
+    return next(p for n in itertools.count(1) if not (p := base if n == 1 else base.with_name(f'{base.name}-{n}')).exists())
+
+
+def expired(path: Path) -> bool:
+    """Uma galeria antiga, guardada para poder voltar, que passou do prazo."""
+    return path.exists() and time.time() - path.stat().st_mtime > OLD_COPY_KEEP
+
+
+def forget_in(path: Path, identity_id: str) -> None:
+    """Tira uma pessoa de uma galeria antiga guardada. O prazo dela continua o mesmo."""
+    if not path.exists():
+        return
+    kept_since = path.stat()
+    tmp = path.with_name(path.name + '.tmp')
+    try:
+        content = json.loads(path.read_text(encoding='utf-8'))
+        content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
+        tmp.write_text(json.dumps(content), encoding='utf-8')
+        os.utime(tmp, ns=(kept_since.st_atime_ns, kept_since.st_mtime_ns))
+        os.replace(tmp, path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        path.unlink(missing_ok=True)  # na dúvida, não fica cópia de quem foi apagado
+        tmp.unlink(missing_ok=True)
+
+
 class GalleryStore:
+    activity_apart = False  # ver people_store.py
+
     def __init__(self, path: Path, legacy_path: Path | None = None, initial_paths: tuple[Path, ...] = (),
                  model: EmbeddingModel | None = None) -> None:
         self.path = path
@@ -244,25 +275,13 @@ class GalleryStore:
 
     def remove_old_copy(self) -> None:
         """Apaga a cópia do formato 3 vencida, com a galeria atual em uso."""
-        if self.old_copy.exists() and self.path.exists() and time.time() - self.old_copy.stat().st_mtime > OLD_COPY_KEEP:
+        if self.path.exists() and expired(self.old_copy):
             self.old_copy.unlink()
             log(f'Galeria do formato antigo apagada ({self.old_copy.name})')
 
     def forget(self, identity_id: str) -> None:
         """O ID foi apagado: as amostras dele também saem da cópia do formato 3."""
-        if not self.old_copy.exists():
-            return
-        kept_since = self.old_copy.stat()
-        tmp = self.old_copy.with_name(self.old_copy.name + '.tmp')
-        try:
-            content = json.loads(self.old_copy.read_text(encoding='utf-8'))
-            content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
-            tmp.write_text(json.dumps(content), encoding='utf-8')
-            os.utime(tmp, ns=(kept_since.st_atime_ns, kept_since.st_mtime_ns))  # o prazo continua o mesmo
-            os.replace(tmp, self.old_copy)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            self.old_copy.unlink(missing_ok=True)  # na dúvida, não fica cópia de quem foi apagado
-            tmp.unlink(missing_ok=True)
+        forget_in(self.old_copy, identity_id)
 
     def _recover(self, lost: set[str]) -> list[dict]:
         """Pessoas que ficaram sem amostra nenhuma, como estavam na cópia de segurança."""
@@ -280,7 +299,7 @@ class GalleryStore:
     @staticmethod
     def _keep_original(path: Path, name: str, problems: list[str]) -> None:
         """Guarda o arquivo como estava antes de o App gravar sem as partes inválidas."""
-        aside = path.with_name(f'{path.name}.invalida-{time.strftime("%Y%m%d-%H%M%S")}')
+        aside = _aside(path, 'invalida')
         try:
             shutil.copy2(path, aside)
         except OSError:  # sem espaço para a cópia: o próprio arquivo muda de nome (não ocupa mais nada)
@@ -291,6 +310,6 @@ class GalleryStore:
 
     @staticmethod
     def _set_aside(path: Path, reason: str, name: str) -> None:
-        aside = path.with_name(f'{path.name}.{reason}-{time.strftime("%Y%m%d-%H%M%S")}')
+        aside = _aside(path, reason)
         os.replace(path, aside)
         log(f'A {name} está ilegível ({reason}): foi guardada como {aside.name}, sem apagar nada')
