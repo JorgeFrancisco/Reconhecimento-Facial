@@ -338,7 +338,19 @@ class _View:
             *([{**bars('Vídeo de alta qualidade aberto', [(name, min(v, measured), lasting(v)) for name, v in detail], 'Só abre com movimento ou alguém no ambiente.', max(1.0, measured)),
                 'half': True}] if detail else []),
             table('Modelos', ['Modelo', 'Vezes', 'Cada vez', 'Tempo total'], self._models()),
+            self._versions(),
         ]
+
+    def _versions(self) -> dict:
+        def ms(value: float | None) -> str:
+            return '-' if value is None else f'{whole(value)} ms'
+
+        def percent(value: float | None) -> str:
+            return '-' if value is None else f'{decimal(value)}%'
+        rows = [[v['version'] or 'Anteriores', lasting(60 * v['minutes']), percent(v['cpu']), percent(v['empty']), *(ms(v[k]) for k in ('detection', 'face', 'open', 'save'))]
+                for v in self.history.versions(self.days[0].start, self.now, self.rooms)]
+        return table('Versões do App', ['Versão', 'Medida por', 'Processador', 'Sem ninguém', 'Procurar rostos', 'Reconhecer', 'Abrir cadastro', 'Gravar cadastro'], rows,
+                     'Médias no período. Processador em % de um núcleo, sem contar os vídeos. Para comparar versões, prefira Sem ninguém: o movimento nos ambientes não interfere.')
 
     def _models(self) -> list[list[str]]:
         rows = [('Procurar rostos', self.total(st.DETECTIONS), self.total(st.DETECTION_MS)), ('Reconhecer', self.total(st.READ), self.total(st.READ_MS))]

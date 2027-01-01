@@ -13,11 +13,12 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
-VERSION = 3  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7)
+VERSION = 4  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7; 3: 1.8 e 1.9)
 
 MINUTES, CPU, DELAYS = 'minutes', 'cpu', 'delays'
 PASSAGES, PASSAGE_PEOPLE, READINGS = 'passages', 'passage_people', 'readings'
 IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES = 'ignored', 'second_model', 'lights', 'refusals', 'messages'
+STARTS, SAVES = 'starts', 'saves'
 EVENTS, EVENT_PEOPLE, COUNTS, PEOPLE, META = 'events', 'event_people', 'counts', 'people', 'meta'
 
 WHEN = 'at REAL NOT NULL, room TEXT NOT NULL'
@@ -62,13 +63,16 @@ SCHEMA = {
     LIGHTS: f"{WHEN}, light TEXT NOT NULL, {_numbers('color bright_part day_reference')}",
     REFUSALS: f"{WHEN}, reason TEXT NOT NULL, {_numbers('similarity live side x y yaw pitch brightness')}",  # x e y: de 0 a 1 na imagem
     MESSAGES: f'{WHEN}, text TEXT NOT NULL',  # tudo o que não tem tabela própria
+    # cada partida do App: a versão e quanto levou para abrir o cadastro. Não vence: são poucas linhas, e dizem de que versão é cada registro
+    STARTS: f'{WHEN}, version TEXT NOT NULL, open_ms REAL NOT NULL, {_amounts("people samples")}',
+    SAVES: f'{WHEN}, ms REAL NOT NULL',  # cada gravação do cadastro
     META: 'name TEXT PRIMARY KEY, value REAL',
 }
 KEYED = {EVENT_PEOPLE, COUNTS, MINUTES, CPU, DELAYS, PASSAGE_PEOPLE, READINGS}  # guardadas na ordem da chave, sem um índice à parte
-DATED = (EVENTS, PASSAGES, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES)  # com índice pela hora
-EXPIRES = (*DATED, COUNTS, MINUTES, CPU, DELAYS)  # o que vence com "Dias guardados"; o que pertence a elas sai junto
+DATED = (EVENTS, PASSAGES, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES, STARTS, SAVES)  # com índice pela hora
+EXPIRES = (*(table for table in DATED if table != STARTS), COUNTS, MINUTES, CPU, DELAYS)  # o que vence com "Dias guardados"; o que pertence a elas sai junto
 OF_A_PASSAGE = (PASSAGE_PEOPLE, READINGS)
-TABLES = (MINUTES, CPU, DELAYS, PASSAGES, PASSAGE_PEOPLE, READINGS, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES)  # os registros que a página consulta
+TABLES = (MINUTES, CPU, DELAYS, PASSAGES, PASSAGE_PEOPLE, READINGS, IGNORED, SECOND, LIGHTS, REFUSALS, MESSAGES, STARTS, SAVES)  # os registros que a página consulta
 
 
 def create(db: sqlite3.Connection) -> None:

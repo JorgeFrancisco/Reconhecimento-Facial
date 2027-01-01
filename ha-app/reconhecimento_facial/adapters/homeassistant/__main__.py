@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import zlib
+from pathlib import Path
 from typing import Any
 
 from . import mode, storage, terms
@@ -42,6 +43,7 @@ from facerec.render import Row, face_boxes, face_live, hex_color, row_color  # n
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import MinuteReport, RoomVideo  # noqa: E402
 from facerec.ptz import Motor  # noqa: E402
+from facerec.records import SAVES, STARTS  # noqa: E402
 from facerec.second_opinion import SecondOpinion, Worker  # noqa: E402
 from facerec.together import Together, cameras_at_once, cores_per_model  # noqa: E402
 from facerec.vision.card_time import CardTime, memory_mb  # noqa: E402
@@ -61,6 +63,7 @@ from .stats_page import StatsPage  # noqa: E402
 from .supervisor import migrate_options, own_log  # noqa: E402
 from .tasks import Tasks  # noqa: E402
 
+VERSION_FILE = Path(__file__).resolve().parents[2] / 'VERSAO'
 NEW_PERSON_TITLE = 'Pessoa nova'
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
 LIST_RESEND = 5.0  # s até a lista ser refeita sem mudança: tira o rosto ao vivo de quem saiu da imagem
@@ -84,6 +87,10 @@ def load_settings() -> Settings:
 def open_stats(history: History, settings: Settings, people: PeoplePage) -> StatsPage:
     names, dual = {c.slug: c.room for c in settings.cameras}, {c.slug for c in settings.cameras if c.detect_source}
     return StatsPage(stats.Statistics(history), names, dual, people.for_stats)
+
+
+def app_version() -> str:
+    return VERSION_FILE.read_text(encoding='utf-8').strip()
 
 
 def open_gallery(settings: Settings) -> Gallery:
@@ -198,12 +205,15 @@ class HomeAssistantApp:
         cpu.model(quality, 'ângulo', 'angles')
         cpu.model(quality, 'prova de vida', 'live')
         self.together.model(quality, *MODEL_METHODS)
+        began = time.perf_counter()
         self.gallery = open_gallery(s)
+        opened = 1000 * (time.perf_counter() - began)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo(s.video_folder)  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.history = History(storage.HISTORY, s.history_days, self.names_by_id())
+        self.record_start(opened)
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, self.history.light_days(), refiner,
                        open_second(s, self.gallery, devices))
         s.shared = s.shared or (s.cameras[0].slug if s.cameras else mode.SHARED)
@@ -260,6 +270,12 @@ class HomeAssistantApp:
             log(f'Log das versões anteriores copiado para o banco: {total} registros. Daqui em diante, no log ficam a partida, os avisos e os erros')
         except Exception as e:  # noqa: BLE001 - tenta de novo na próxima partida
             log(f'Log das versões anteriores não copiado para o banco ({type(e).__name__}: {e}). Nova tentativa na próxima partida')
+
+    def record_start(self, opened: float) -> None:
+        """A versão e os tempos do cadastro, para comparar uma versão com outra nas Estatísticas."""
+        self.history.record(STARTS, [{'at': time.time(), 'room': '', 'version': app_version(), 'open_ms': round(opened, 1), 'people': len(self.gallery.identities),
+                                      'samples': sum(len(i.all_prototypes) for i in self.gallery.identities)}])
+        self.gallery.on_saved = lambda ms: self.history.record(SAVES, [{'at': time.time(), 'room': '', 'ms': round(ms, 1)}])
 
     def run(self) -> None:
         threading.Thread(target=self.bring_old_log, name='log antigo', daemon=True).start()

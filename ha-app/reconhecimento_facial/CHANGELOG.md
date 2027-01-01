@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.0
+
+- **Comparar versões:** o App passa a registrar a versão a cada partida. Em **Estatísticas > Consumo**, a tabela **Versões do App** mostra o processador e os
+  tempos de cada uma.
+- **Tempos do cadastro:** o App mede quanto leva para abrir e para gravar o cadastro.
+- **Gráficos no celular:** a última data não passa mais da borda.
+
 ## 1.9.0
 
 - **Uma pasta por amostra:** os números da amostra e os do segundo modelo ficam juntos. O arquivo é gravado uma vez e não muda mais. Eliminar uma

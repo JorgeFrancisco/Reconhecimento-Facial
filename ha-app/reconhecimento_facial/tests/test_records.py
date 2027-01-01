@@ -118,11 +118,11 @@ class RecordTest(BaseTest):
             history.add(Event(at, 'sala', PRESENCE, 'Ana', people=[Person('Ana', 'FACE-1')]))
             for table in records.EXPIRES:
                 if table not in (records.PASSAGES, records.EVENTS, records.COUNTS):
-                    row = {'at': at, 'room': '', **dict.fromkeys(('event', 'name', 'light', 'reason', 'text'), 'x'), 'kind': 'App',
+                    row = {'ms': 1.0, 'at': at, 'room': '', **dict.fromkeys(('event', 'name', 'light', 'reason', 'text'), 'x'), 'kind': 'App',
                            **dict.fromkeys(('percent', 'average', 'longest', 'similarity'), 1)}
                     self.assertTrue(history.record(table, [{k: v for k, v in row.items() if k in records.COLUMNS[table]}]), table)
         history.clean(now)
-        for table in {*records.SCHEMA} - {records.COUNTS, records.META}:
+        for table in {*records.SCHEMA} - {records.COUNTS, records.META, records.STARTS}:
             self.assertEqual(len(self.rows(history, table)), 1, table)
         history.clean(now + 31 * 86400)
         self.assertEqual([len(self.rows(history, t)) for t in (records.PASSAGES, records.READINGS, records.EVENT_PEOPLE, records.PEOPLE)], [0, 0, 0, 1])
@@ -206,6 +206,18 @@ class OldDatabaseTest(BaseTest):
             self.assertEqual(self.open().find(), [])
         self.assertIn('sem alteração', self.logged[-1])
         self.assertEqual(len(self.open().find()), 6)
+
+    def test_the_database_of_1_9_gains_only_the_new_tables(self):
+        history = self.open()
+        history.record(records.MESSAGES, [{'at': SINCE, 'room': '', 'text': 'antes'}])
+        for table in (records.STARTS, records.SAVES):
+            history._db.execute(f'DROP TABLE {table}')
+        history._db.execute('PRAGMA user_version = 3')
+        history.close()
+        again = self.open()
+        self.assertTrue(again.record(records.SAVES, [{'at': SINCE, 'room': '', 'ms': 5.0}]))
+        self.assertIn((SINCE, '', 'antes'), again.records(records.MESSAGES)['rows'])
+        self.assertEqual(again._db.execute('PRAGMA user_version').fetchone(), (records.VERSION,))
 
     def test_a_newer_database_is_left_alone(self):
         self.open().close()

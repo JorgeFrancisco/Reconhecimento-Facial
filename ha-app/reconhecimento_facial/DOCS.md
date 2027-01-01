@@ -501,6 +501,7 @@ só com texto e números. Cada linha tem a hora (`at`, em segundos desde 1970) e
 | `passages`, `passage_people` e `readings` | Cada passagem, a semelhança com cada pessoa e cada leitura do rosto, ligadas pelo número da passagem |
 | `ignored` | Rostos ignorados, objetos confundidos com rosto e rostos na região de exclusão |
 | `second_model`, `lights` e `refusals` | Nomes dados pelo segundo modelo, trocas de luminosidade e recusas da confirmação |
+| `starts` e `saves` | Cada partida do App, com a versão e o tempo para abrir o cadastro, e o tempo de cada gravação dele. As partidas não vencem |
 | `messages` | Os outros acontecimentos, por extenso |
 
 Para consultar, a página responde em `api/records?table=passages&room=sala&limit=100`, com o mesmo acesso dela (`start` e `end` limitam o período).

@@ -18,7 +18,8 @@ from facerec.gallery.sample import SampleInfo, with_info
 from facerec.history import LIGHT, PRESENCE, Event, History, Person as Someone
 from facerec.vision import card_time
 from facerec.vision.light import INFRARED, NORMAL
-from facerec.records import PASSAGES
+from facerec.records import CPU, MINUTES, PASSAGES, SAVES, STARTS
+from adapters.homeassistant.__main__ import app_version
 from tests.helpers import FakeFace, passage
 from tests.test_robustness import AppTest
 
@@ -179,6 +180,45 @@ class StatsTest(unittest.TestCase):
         self.assertIn('guarda 5 dias', self.show('rooms', 'month')[1]['note'])
 
 
+class VersionsTest(StatsTest):
+    def minute(self, at, cpu, faces=0, room='sala', detection=50.0):
+        self.history.record(MINUTES, [{'at': at, 'room': room, 'detections': 60, 'detection_ms': detection, 'faces': faces, 'face_ms': 40.0 if faces else 0.0}])
+        self.history.record(CPU, [{'at': at + 1, 'room': '', 'kind': 'App', 'name': 'App', 'percent': cpu}])
+
+    def start(self, at, version, opened=100.0):
+        self.history.record(STARTS, [{'at': at, 'room': '', 'version': version, 'open_ms': opened, 'people': 2, 'samples': 300}])
+
+    def table(self, period='today', room=''):
+        self.history.count({('', st.SECONDS): 60, ('', st.APP_CPU): 6}, NOW)
+        return self.show('use', period, room)[0]['Versões do App']['rows']
+
+    def test_each_version_has_its_own_line(self):
+        self.minute(NOW - 3 * HOUR, 30.0)
+        self.start(NOW - 2 * HOUR, '1.10.0', 300.0)
+        self.minute(NOW - 1.9 * HOUR, 10.0)
+        self.minute(NOW - 1.8 * HOUR, 50.0, faces=20)
+        self.start(NOW - 1.5 * HOUR, '1.10.0', 100.0)  # só reiniciou: é a mesma versão
+        self.history.record(SAVES, [{'at': NOW - 1.4 * HOUR, 'room': '', 'ms': ms} for ms in (10.0, 30.0)])
+        self.start(NOW - HOUR, '1.11.0', 90.0)
+        self.minute(NOW - 0.5 * HOUR, 5.0, detection=40.0)
+        self.assertEqual(self.table(), [
+            ['1.11.0', '1 min', '5,0%', '5,0%', '40 ms', '-', '90 ms', '-'],
+            ['1.10.0', '2 min', '30,0%', '10,0%', '50 ms', '40 ms', '200 ms', '20 ms'],
+            ['Anteriores', '1 min', '30,0%', '30,0%', '50 ms', '-', '-', '-']])
+
+    def test_someone_in_another_room_is_not_empty_and_the_room_filters_the_models(self):
+        self.start(NOW - HOUR, '1.10.0')
+        self.minute(NOW - 0.5 * HOUR, 20.0)
+        self.history.record(MINUTES, [{'at': NOW - 0.5 * HOUR, 'room': 'quarto', 'detections': 60, 'detection_ms': 90.0, 'faces': 3, 'face_ms': 70.0}])
+        self.assertEqual(self.table(room='sala'), [['1.10.0', '1 min', '20,0%', '-', '50 ms', '-', '100 ms', '-']])
+
+    def test_the_version_outlives_the_records(self):
+        self.start(NOW - 90 * 86400, '1.10.0')
+        self.minute(NOW - HOUR, 20.0)
+        self.history.clean(NOW)
+        self.assertEqual([row[0] for row in self.table('month')], ['1.10.0'])
+
+
 class CardTimeTest(unittest.TestCase):
     def test_only_what_was_spent_since_the_last_time(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -261,3 +301,15 @@ class StatsInTheAppTest(AppTest):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_the_start_and_the_savings_are_kept(self):
+        app = self.app
+        app.history = History(self.dir / 'history.db')
+        self.addCleanup(app.history.close)
+        app.record_start(123.44)
+        app.gallery.mark_dirty()
+        app.gallery.save(force=True)
+        (_at, _room, version, opened, people, samples), = app.history.records(STARTS)['rows']
+        self.assertEqual((version, opened, people, samples), (app_version(), 123.4, 0, 0))
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        self.assertEqual(len(app.history.records(SAVES)['rows']), 1)

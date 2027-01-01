@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -206,6 +207,7 @@ class Gallery:
         data, self._dirty = store.load()
         self.identities = [Identity.from_dict(d) for d in data]
         self._saved_at = 0.0
+        self.on_saved: Callable[[float], object] = lambda ms: None  # recebe quanto levou cada gravação
         self.unsaved = False  # a última gravação falhou (disco cheio, sem permissão)
         # (pessoa, amostras que ela tinha, amostras que chegaram): o que entrou em cadastro que já existia, para
         # o SuspectWatch conferir. Só leitura: não muda o que é guardado
@@ -264,6 +266,7 @@ class Gallery:
             return
         self._give_colors()
         self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
+        began = time.perf_counter()
         try:
             self.store.save([i.to_dict() for i in self.identities])
         except OSError as e:
@@ -275,6 +278,7 @@ class Gallery:
         if self.unsaved:
             log('Galeria gravada: o que estava pendente está salvo')
         self._dirty = self.unsaved = False
+        self.on_saved(1000 * (time.perf_counter() - began))
 
     @staticmethod
     def _photo_done(action, *args) -> bool:

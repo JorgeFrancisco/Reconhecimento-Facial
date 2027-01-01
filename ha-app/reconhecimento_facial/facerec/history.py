@@ -117,8 +117,7 @@ class History:
             elif version == 2:
                 for column in records.PEOPLE_ACTIVITY:
                     db.execute(f'ALTER TABLE people ADD COLUMN {column}')
-            else:
-                records.create(db)
+            records.create(db)  # as tabelas que ainda não existem
             if wrong := db.execute('PRAGMA foreign_key_check').fetchall():
                 raise ValueError(f'{len(wrong)} registros sem o dono')
             db.execute("INSERT INTO meta VALUES ('records_since', ?) ON CONFLICT DO NOTHING", (time.time(),))
@@ -342,6 +341,35 @@ class History:
 
     def counts(self, start: float, end: float) -> list[tuple[int, str, str, float]]:
         return self._run('ler', 'SELECT at, room, name, value FROM counts WHERE at >= ? AND at < ?', (start, end))
+
+    def versions(self, start: float, end: float, rooms: list[str]) -> list[dict]:
+        """O uso de cada versão do App no período, da mais nova à mais antiga. `version` None: antes de o App registrar a versão."""
+        spans: list[list] = [[0.0, None]]
+        for at, version in self._run('ler', 'SELECT at, version FROM starts ORDER BY at', ()):
+            if version != spans[-1][1]:
+                spans.append([at, version])
+        marks = ', '.join('?' * len(rooms))
+        found: dict[str | None, dict[str, list[float]]] = {}
+        for (since, version), (until, _next) in zip(spans, [*spans[1:], [end, None]], strict=True):
+            a, b = max(since, start), min(until, end)
+            if a >= b:
+                continue
+            sums = {
+                'detection': f'sum(detections * detection_ms), sum(detections) FROM minutes WHERE at >= ? AND at < ? AND room IN ({marks})',
+                'face': f'sum(faces * face_ms), sum(faces) FROM minutes WHERE at >= ? AND at < ? AND room IN ({marks})',
+                'cpu': "sum(percent), count(*) FROM cpu WHERE at >= ? AND at < ? AND kind = 'App'",
+                # vazio: nenhum rosto em nenhum ambiente no mesmo minuto; só assim duas versões se comparam de verdade
+                'empty': "sum(percent), count(*) FROM cpu c WHERE at >= ? AND at < ? AND kind = 'App' AND NOT EXISTS "
+                         '(SELECT 1 FROM minutes m WHERE m.at > c.at - 70 AND m.at < c.at + 10 AND m.faces > 0)',
+                'open': 'sum(open_ms), count(*) FROM starts WHERE at >= ? AND at < ?',
+                'save': 'sum(ms), count(*) FROM saves WHERE at >= ? AND at < ?'}
+            total = found.setdefault(version, {name: [0.0, 0.0] for name in sums})
+            for name, sql in sums.items():
+                (amount, times), = self._run('ler', f'SELECT {sql}', (a, b, *(rooms if marks in sql and 'room IN' in sql else ()))) or [(0, 0)]
+                total[name][0] += amount or 0
+                total[name][1] += times or 0
+        return [{'version': version, 'minutes': total['cpu'][1], **{name: amount / times if times else None for name, (amount, times) in total.items()}}
+                for version, total in reversed(found.items()) if any(times for _amount, times in total.values())]
 
     def counting_since(self) -> float | None:
         """A primeira hora com contadores guardados."""
