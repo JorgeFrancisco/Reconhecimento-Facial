@@ -104,9 +104,13 @@ def _n(value: float) -> str:
 def _medians(block: np.ndarray, owner: np.ndarray, people: int, mine: np.ndarray, me: int) -> np.ndarray:
     """Mediana da semelhança de cada amostra da pessoa `me` com o conjunto de cada pessoa (sem ela mesma)."""
     table = np.empty((len(block), people))
-    for person in range(people):
-        if person != me:
-            table[:, person] = np.median(block[:, owner == person], axis=1)
+    order = np.argsort(owner, kind='stable')  # as amostras de cada pessoa, juntas
+    sizes = np.bincount(owner, minlength=people)
+    starts = np.cumsum(sizes) - sizes
+    for size in np.unique(sizes):  # todas as pessoas com essa quantidade de uma vez: uma por uma, seriam milhares de contas
+        who = np.flatnonzero(sizes == size)
+        columns = order[starts[who][:, None] + np.arange(size)]
+        table[:, who] = np.median(block[:, columns], axis=2)
     if len(mine) > 1:
         own = block[:, mine].copy()
         others = own[~np.eye(len(mine), dtype=bool)].reshape(len(mine), -1)

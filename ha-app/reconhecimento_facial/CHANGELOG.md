@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0
+
+- **Cadastros grandes:** cadastrar, renomear, aprender e apagar gravam só a pessoa alterada, sem preparar as amostras de todas. Com 5 mil pessoas,
+  renomear passou de 4 s para 14 ms.
+- **Menos memória:** as amostras não ficam mais guardadas duas vezes, em números e em texto. Com 5 mil pessoas, de 1,2 GB para 260 MB.
+- **Comparação e abertura mais rápidas:** uma amostra nova não refaz mais a comparação inteira, e a leitura do cadastro leva menos tempo. As regras de
+  reconhecimento são as mesmas.
+- **Correção:** com o disco cheio, um nome recusado pelo banco podia ser dado como gravado e se perder ao reiniciar. Agora ele é gravado de novo.
+
 ## 1.10.0
 
 - **Comparar versões:** o App passa a registrar a versão a cada partida. Em **Estatísticas > Consumo**, a tabela **Versões do App** mostra o processador e os

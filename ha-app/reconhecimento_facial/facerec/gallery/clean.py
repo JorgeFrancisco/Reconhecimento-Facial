@@ -42,7 +42,9 @@ FIELDS: dict[str, tuple[Callable[[Any], bool], Any]] = {
 
 def clean_sample(sample, size: int) -> list | None:
     """A amostra pronta para comparar (norma 1), ou None se não serve."""
-    if not isinstance(sample, list) or len(sample) != size or not all(map(_number, sample)):
+    if not isinstance(sample, list) or len(sample) != size:
+        return None
+    if set(map(type, sample)) != {float} and not all(map(_number, sample)):  # só float: NaN e valor absurdo param na norma, abaixo
         return None
     vector = np.asarray(sample, np.float64)
     norm = float(np.linalg.norm(vector))

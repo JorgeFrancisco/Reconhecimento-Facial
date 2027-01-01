@@ -18,7 +18,7 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -69,6 +69,7 @@ class _Person:
     light: dict[str, str] = field(default_factory=dict)  # código -> luminosidade
     original: str | None = None
     paired: set[str] = field(default_factory=set)  # com o par do segundo modelo
+    active: set[str] = field(default_factory=set)  # em uso, como foi lido ou gravado pela última vez
 
 
 def entries_of(item: dict) -> dict[str, tuple[str, dict]]:
@@ -95,7 +96,9 @@ class PeopleStore:
         self._single_suspended, self._single_second = path.with_name(SUSPENDED), path.with_name(SINGLE_SECOND)
         self._new = self.folder.with_name(FOLDER + '.tmp')
         self._people: dict[str, _Person] = {}
-        self._items: list[dict] = []  # como foram lidas ou gravadas pela última vez
+        self._items: list[dict] = []  # só até a conversão: as pessoas que ainda estão no formato anterior
+        self._touched: set[str] = set()  # com arquivo novo que o banco ainda não conhece, ou com amostra suspensa
+        self._owners: dict[str, str] | None = None  # código -> quem tem o par do segundo modelo (só durante uma gravação)
         self._unread: set[str] = set()  # sem nenhuma amostra legível: fora do reconhecimento, mas não apagadas
 
     # ----------------------------------------------------------- leitura ---
@@ -120,8 +123,7 @@ class PeopleStore:
         self._finish_conversion()
         if self.database.get('recovered'):
             self._adopt()
-        self._read()
-        return self._items, False
+        return self._read(), False
 
     def _sample_folders(self, identity_id: str) -> dict[str, Path]:
         folder = self.folder / identity_id / SAMPLES
@@ -143,14 +145,17 @@ class PeopleStore:
                 db.executemany('INSERT INTO samples (person_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING', [(identity_id, code) for code in samples])
             self.database.set(recovered=None)
 
-    def _read(self, repair: bool = True) -> None:
-        """Lê o banco e as amostras. `repair`: tira do disco a sobra de uma gravação interrompida."""
+    def _read(self, repair: bool = True) -> list[dict]:
+        """Lê o banco e as amostras. `repair`: tira do disco a sobra de uma gravação interrompida.
+
+        Devolve as pessoas, com as amostras já em números: em texto, elas ocupam oito vezes mais memória.
+        """
         rows: dict[str, list[tuple]] = {}
         for person_id, *sample in self.database.rows('SELECT s.person_id, code, original, released, since, origin, resembles_id, resembles, evidence, '
                                                      'measures FROM samples s LEFT JOIN suspensions ON sample_id = s.id'):
             rows.setdefault(person_id, []).append(tuple(sample))
         activity = self.database.get('activity', {})
-        self._people, self._items = {}, []
+        self._people, self._items, items = {}, [], []
         self.held.samples, self.held.released = [], {}
         for row in self.database.rows('SELECT id, name, hue, created_at, photo_score, photo_version FROM people ORDER BY created_at, id'):
             identity_id = row[0]
@@ -159,42 +164,46 @@ class PeopleStore:
                 self._unread.add(identity_id)
                 log(f'{identity_id}: nenhuma amostra legível, a pessoa ficou fora do reconhecimento. As outras não são afetadas')
                 continue
-            self._items.append({
+            items.append({
                 'id': identity_id, 'name': row[1], 'hue': row[2], 'created_at': row[3], 'photo_score': row[4], 'photo_score_version': row[5],
                 **{drawer: [entry for _, where, entry in chosen if where == light] for drawer, light in DRAWERS.items()},
                 **{k: v for k, v in activity.get(identity_id, {}).items() if k in ACTIVITY}})
         self.held.different = [list(pair) for pair in self.database.rows('SELECT one, other FROM different_people')]
+        self._touched = {s.identity_id for s in self.held.samples}
         if repair:
             self._clean()
+        return items
 
-    def _read_person(self, row: tuple, samples: list[tuple]) -> list[tuple[tuple, str, dict]]:
+    def _read_person(self, row: tuple, samples: list[tuple]) -> list[tuple[tuple, str, np.ndarray]]:
         """As amostras em uso de uma pessoa, na ordem; as suspensas vão para `held`."""
         identity_id, name = row[0], row[1]
         person = self._people[identity_id] = _Person(row)
-        active: list[tuple[tuple, str, dict]] = []
-        set_aside: list[tuple[tuple, str, dict]] = []
+        active: list[tuple[tuple, str, np.ndarray]] = []
+        set_aside: list[tuple[tuple, str, np.ndarray]] = []
         for code, original, released, since, origin, resembles_id, resembles, evidence, measures in samples:
             if (entry := self._read_sample(identity_id, code, person)) is None:
                 continue
-            light = person.light[code]
+            light, sample = person.light[code], unpack(entry)
             person.original = code if original else person.original
             if released:
                 self.held.released.setdefault(identity_id, []).append(code)
-            (active if since is None else set_aside).append(((not original, entry.get('at') or 0.0, code), light, entry))
+            (active if since is None else set_aside).append(((not original, entry.get('at') or 0.0, code), light, sample))
             if since is not None:
                 self.held.samples.append(SuspendedSample(
                     code, identity_id, name or f'Desconhecido ({identity_id})', origin, light == 'baixa', since, resembles, resembles_id,
-                    json.loads(evidence or '[]'), json.loads(measures or '{}'), unpack(entry), bool(original)))
-        return sorted(active or set_aside, key=lambda a: a[0])  # a única amostra de alguém continua em uso, mesmo suspensa
+                    json.loads(evidence or '[]'), json.loads(measures or '{}'), sample, bool(original)))
+        chosen = sorted(active or set_aside, key=lambda a: a[0])  # a única amostra de alguém continua em uso, mesmo suspensa
+        person.active = {key[2] for key, _, _ in chosen}
+        return chosen
 
     def _read_sample(self, identity_id: str, code: str, person: _Person) -> dict | None:
         folder = self.folder / identity_id / SAMPLES / code
         raw, reason = None, 'corrompida'
-        if not (folder / SAMPLE).exists():
-            log(f'{identity_id}: o arquivo da amostra {code} não existe mais. As outras continuam')
-            return None
         try:
             raw = json.loads(read_text(folder / SAMPLE))
+        except FileNotFoundError:
+            log(f'{identity_id}: o arquivo da amostra {code} não existe mais. As outras continuam')
+            return None
         except (ValueError, Unreadable):
             pass
         if isinstance(raw, dict) and isinstance(raw.get('version'), int):
@@ -232,38 +241,60 @@ class PeopleStore:
                 db.executemany('DELETE FROM samples WHERE person_id = ? AND code = ?', missing)
 
     # ---------------------------------------------------------- gravação ---
-    def save(self, items: list[dict]) -> None:
-        """Grava só o que mudou. Os arquivos que chegam, o banco (tudo ou nada) e só então a saída dos que sobraram."""
+    def save(self, items: list[dict], everyone: Collection[str] | None = None) -> None:
+        """Grava só o que mudou: `items`, as pessoas alteradas; `everyone`, os IDs de todas (sem ele, `items` é o cadastro inteiro). Os arquivos que chegam, o banco (tudo ou nada) e só então a saída dos que sobraram."""
         if not self.ready:
             self._items = items
             self._convert({})
             self._finish_conversion()
             self._read()
             return
-        wanted = {item['id']: entries_of(item) for item in items}
+        everyone = {item['id'] for item in items} if everyone is None else everyone
+        wanted, self._owners = {item['id']: entries_of(item) for item in items}, None
         for identity_id, entries in wanted.items():
             self._write_samples(identity_id, entries)
-        for s in self.held.samples:  # uma barrada na entrada ganha aqui o arquivo dela
-            self._write_samples(s.identity_id, {s.code: ('baixa' if s.night else 'normal', pack(s.vector))})
-        keep = {i: entries.keys() | {s.code for s in self.held.of(i)} for i, entries in wanted.items()}
-        gone = {i: self._people[i].light.keys() - codes for i, codes in keep.items()}
-        gone_people = self._people.keys() - wanted.keys() - self._unread
+        held = self._write_held()
+        self._owners = None
+        gone = self._left_over(wanted, held)
+        gone_people = self._people.keys() - set(everyone) - self._unread
         with self.database.change() as db:
-            for item in items:
-                self._save_row(db, item, next(iter(wanted[item['id']]), None))
+            saved = [self._save_row(db, item, next(iter(wanted[item['id']]), None)) for item in items]
             self._save_decisions(db)
             db.executemany('DELETE FROM samples WHERE person_id = ? AND code = ?', [(i, code) for i, codes in gone.items() for code in codes])
             db.executemany('DELETE FROM people WHERE id = ?', [(i,) for i in gone_people])
             if gone_people and (activity := self.database.get('activity')):
                 self.database.set(activity={i: a for i, a in activity.items() if i not in gone_people})
-        self._items = items
+        for item, (row, original) in zip(items, saved, strict=True):  # só agora: o banco pode ter recusado
+            person = self._people[item['id']]
+            person.row, person.original, person.active = row, original, set(wanted[item['id']])
+        self._touched = set(held)
         for identity_id, codes in gone.items():
-            self._drop_samples(identity_id, codes)
+            if identity_id not in gone_people:
+                self._drop_samples(identity_id, codes)
         for identity_id in gone_people:
             del self._people[identity_id]
             shutil.rmtree(self.folder / identity_id, ignore_errors=True)  # com a foto; se não der agora, sai na próxima partida
         if gone_people:
             self.database.tick(now=True)  # a cópia também não fica com quem foi apagado
+
+    def _write_held(self) -> dict[str, set[str]]:
+        """Uma amostra barrada na entrada ganha aqui o arquivo dela. Devolve as suspensas de cada pessoa."""
+        held: dict[str, set[str]] = {}
+        for s in self.held.samples:
+            light = 'baixa' if s.night else 'normal'
+            if s.identity_id not in self._people or self._people[s.identity_id].light.get(s.code) != light:
+                self._write_samples(s.identity_id, {s.code: (light, pack(s.vector))})
+            held.setdefault(s.identity_id, set()).add(s.code)
+        return held
+
+    def _left_over(self, wanted: dict[str, dict], held: dict[str, set[str]]) -> dict[str, set[str]]:
+        """As amostras que não estão em uso nem suspensas, só das pessoas que podem ter alguma."""
+        gone = {}
+        for identity_id in (wanted.keys() | held.keys() | self._touched) & self._people.keys():
+            person = self._people[identity_id]
+            kept = wanted[identity_id].keys() if identity_id in wanted else person.active
+            gone[identity_id] = person.light.keys() - kept - held.get(identity_id, set())
+        return gone
 
     def _write_samples(self, identity_id: str, entries: dict[str, tuple[str, dict]]) -> None:
         person = self._people.setdefault(identity_id, _Person())
@@ -273,26 +304,30 @@ class PeopleStore:
             folder = self.folder / identity_id / SAMPLES / code
             folder.mkdir(parents=True, exist_ok=True)
             if code not in person.light:  # veio de outra pessoa (visitante que ganhou nome): o par do segundo modelo vem junto
-                owner = next((i for i, p in self._people.items() if i != identity_id and code in p.paired), None)
-                if owner is not None:
+                if self._owners is None:
+                    self._owners = {c: i for i, p in self._people.items() for c in p.paired}
+                owner = self._owners.get(code)
+                if owner is not None and owner != identity_id:
                     shutil.copyfile(self.folder / owner / SAMPLES / code / SECOND, folder / SECOND)
                     person.paired.add(code)
             model = {'model': self.model.name} if self.model is not None else {}
+            self._touched.add(identity_id)
             write_json(folder / SAMPLE, {'version': SAMPLE_VERSION, **model, 'light': light, **entry})
             person.light[code] = light
 
-    def _save_row(self, db, item: dict, first: str | None) -> None:
+    def _save_row(self, db, item: dict, first: str | None) -> tuple[tuple, str | None]:
+        """Devolve (linha, amostra original), para valerem quando o banco confirmar."""
         identity_id, person = item['id'], self._people[item['id']]
         row = (identity_id, item.get('name'), item.get('hue'), item.get('created_at') or 0.0, item.get('photo_score') or 0.0, item.get('photo_score_version'))
         if row != person.row:
             db.execute('INSERT INTO people VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, hue = excluded.hue, '
                        'created_at = excluded.created_at, photo_score = excluded.photo_score, photo_version = excluded.photo_version', row)
-            person.row = row
         db.executemany('INSERT INTO samples (person_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING', [(identity_id, code) for code in person.light])
         if person.original != first and not any(s.original for s in self.held.of(identity_id)):  # suspensa, ela continua sendo a original
             db.execute('UPDATE samples SET original = 0 WHERE person_id = ? AND original = 1', (identity_id,))
             db.execute('UPDATE samples SET original = 1 WHERE person_id = ? AND code = ?', (identity_id, first))
-            person.original = first
+            return row, first
+        return row, person.original
 
     def _drop_samples(self, identity_id: str, codes: Iterable[str]) -> None:
         person = self._people[identity_id]
@@ -303,13 +338,14 @@ class PeopleStore:
 
     def save_held(self) -> None:
         """Grava as suspensas e as decisões do usuário, com o cadastro como está no disco."""
-        self.save(self._items)
+        self.save([] if self.ready else self._items, self._people.keys())
 
     def _save_decisions(self, db) -> None:
         places = {(s.identity_id, s.code): s for s in self.held.samples}
         db.executemany('INSERT INTO samples (person_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING', places)
-        known = {(person_id, code): ident for person_id, code, ident in db.execute('SELECT person_id, code, id FROM samples').fetchall()}
-        people = {i for i, in db.execute('SELECT id FROM people').fetchall()}
+        known = {place: db.execute('SELECT id FROM samples WHERE person_id = ? AND code = ?', place).fetchone()[0] for place in places}
+        named = {i for pair in self.held.different for i in pair} | {s.resembles_id for s in self.held.samples if s.resembles_id}
+        people = {i for i in named if db.execute('SELECT 1 FROM people WHERE id = ?', (i,)).fetchone()}
         db.executemany('DELETE FROM suspensions WHERE sample_id = ?', [
             (ident,) for ident, person_id, code in db.execute(
                 'SELECT s.id, s.person_id, s.code FROM suspensions JOIN samples s ON s.id = sample_id').fetchall() if (person_id, code) not in places])
@@ -389,7 +425,7 @@ class PeopleStore:
         people = {item['id'] for item in self._items}
         self.held.samples = [s for s in self.held.samples if s.identity_id in people]
         side = PeopleStore.__new__(PeopleStore)
-        side.__dict__.update(self.__dict__, folder=self._new, _people={}, held=self.held)
+        side.__dict__.update(self.__dict__, folder=self._new, _people={}, _owners={}, _touched=set(), held=self.held)
         wanted: dict[str, dict[str, tuple[str, dict]]] = {}
         self._new.mkdir(parents=True)
         for item in self._items:
@@ -464,8 +500,7 @@ class PeopleStore:
         """As pessoas como estão no disco, sem abrir a galeria nem mudar nada no banco."""
         if not self.ready:
             return []
-        self._read(repair=False)
-        return self._items
+        return [{**item, **{drawer: [pack(s) for s in item[drawer]] for drawer in DRAWERS}} for item in self._read(repair=False)]
 
     def bundle(self) -> str:
         """Todas as pessoas num arquivo só, no formato de troca."""

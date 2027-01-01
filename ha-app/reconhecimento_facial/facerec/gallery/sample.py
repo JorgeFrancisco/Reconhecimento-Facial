@@ -130,7 +130,9 @@ def pack(sample: np.ndarray) -> dict:
 
 
 def unpack(raw) -> Sample:
-    """Do arquivo: o registro atual ou só a lista de números (formato 3)."""
+    """Do arquivo: o registro atual ou só a lista de números (formato 3). A que já está em números volta como está."""
+    if isinstance(raw, Sample):
+        return raw
     values, found = (raw['v'], {k: raw[k] for k in INFO_FIELDS if k in raw}) if isinstance(raw, dict) else (raw, {})
     return with_info(np.asarray(values, np.float32), SampleInfo(**found) if found else None)
 

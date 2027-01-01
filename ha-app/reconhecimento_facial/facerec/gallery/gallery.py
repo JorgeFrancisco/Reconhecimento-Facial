@@ -7,12 +7,14 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from operator import is_
 
 import numpy as np
 
 from ..config import clean_name
 from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
+from .matrix import SampleMatrix
 from .people_store import ACTIVITY, PeopleStore
 from .photos import PhotoStore
 from .sample import (
@@ -35,7 +37,7 @@ from .sample import (
     unpack,
     with_info,
 )
-from .suspects import Strong, fingerprint, screen_entry
+from .suspects import ALIKE, SUPPORT, Strong, fingerprint, screen_entry
 from .suspended import FROM_ENTRY, FROM_GALLERY, SuspendedSample
 
 MAX_PROTOTYPES = 45  # amostras por pessoa em cada conjunto de ângulo (frente e dois lados), em cada luz
@@ -113,6 +115,8 @@ FACE_REF_MIN = 30  # quadros mínimos para ter referência (antes disso vale a l
 FACE_REF_KEEP = 300  # quadros guardados por pessoa (os mais recentes)
 
 UNKNOWN_HUE = 14  # laranja: é a de quem não foi identificado, no Histórico
+LOGGED_NAMES = 30  # nomes na linha do log ao abrir
+CLOSEST = 50  # pessoas com a semelhança informada em cada comparação
 MIN_HUE_DISTANCE = 15  # matizes mais próximas que isto parecem a mesma cor
 
 
@@ -188,6 +192,25 @@ class Identity:
         }
 
 
+def _state(identity: Identity) -> tuple:
+    """O que é gravado no cadastro. As amostras ficam junto: o id() delas não é reaproveitado."""
+    return ((identity.name, identity.hue, identity.created_at, float(identity.photo_score)),
+            tuple(identity.prototypes), tuple(identity.night_prototypes))
+
+
+def _unchanged(identity: Identity, stored: tuple | None) -> bool:
+    if stored is None:
+        return False
+    row, normal, night = _state(identity)
+    return row == stored[0] and all(len(a) == len(b) and all(map(is_, a, b)) for a, b in ((normal, stored[1]), (night, stored[2])))
+
+
+def _as_stored(identity: Identity, d: dict) -> bool:
+    """A pessoa ficou igual ao que foi lido? Se não (ex.: nota de foto de outra versão), vai na próxima gravação."""
+    return (d.get('photo_score_version') == PHOTO_SCORE_VERSION
+            and (identity.name, identity.hue, identity.photo_score) == (d.get('name'), d.get('hue'), d.get('photo_score')))
+
+
 @dataclass
 class Match:
     """Resultado da comparação de um rosto com a galeria."""
@@ -197,7 +220,7 @@ class Match:
     sim: float
     margin: float  # diferença para a segunda pessoa mais parecida (1.0 se não houver)
     runner_up: str | None
-    scores: dict[str, float] = field(default_factory=dict)  # semelhança com cada pessoa (nome exibido)
+    scores: dict[str, float] = field(default_factory=dict)  # semelhança com cada pessoa (nome exibido); ver CLOSEST
 
 
 class Gallery:
@@ -206,6 +229,9 @@ class Gallery:
         self.fixed_names = fixed_names or {}  # opção "Renomear IDs": ID -> nome
         data, self._dirty = store.load()
         self.identities = [Identity.from_dict(d) for d in data]
+        # como cada pessoa estava na última gravação: só quem mudou é gravado
+        self._stored = {} if self._dirty else {i.id: _state(i) for i, d in zip(self.identities, data, strict=True) if _as_stored(i, d)}
+        del data
         self._saved_at = 0.0
         self.on_saved: Callable[[float], object] = lambda ms: None  # recebe quanto levou cada gravação
         self.unsaved = False  # a última gravação falhou (disco cheio, sem permissão)
@@ -215,13 +241,14 @@ class Gallery:
         self.outranked = 0  # do último Juntar amostras: recusadas por serem piores que as parecidas
         self.renewed = 0  # da última entrada: quase iguais, de formato antigo, que deram lugar às novas
         self.protect = False  # suspender sozinho as amostras de outra pessoa (o Hub liga, pela opção do App)
-        self._matrix: tuple[tuple, list, np.ndarray, np.ndarray] | None = None  # ver _similarities
+        self._matrix = SampleMatrix()
         self.quarantine = store.held
         self.blocked: list[SuspendedSample] = []  # as barradas na última entrada de amostras
         self._dirty |= self._give_colors()
         self._finish_suspensions()
-        names = ', '.join(sorted({self.display_name(i) for i in self.identities}))
-        log(f'Galeria: {len(self.identities)} IDs ({names})')
+        names = sorted({self.display_name(i) for i in self.identities})
+        more = f' e mais {len(names) - LOGGED_NAMES}' if len(names) > LOGGED_NAMES else ''
+        log(f'Galeria: {len(self.identities)} IDs ({", ".join(names[:LOGGED_NAMES])}{more})')
         self.save(force=True)
 
     # ------------------------------------------------------------ básico ---
@@ -249,9 +276,9 @@ class Gallery:
         for identity in self.identities:
             if identity.hue is not None or not self.has_name(identity):
                 continue
-            taken = [UNKNOWN_HUE, *(i.hue for i in self.identities if i.hue is not None)]
+            taken = {UNKNOWN_HUE, *(i.hue for i in self.identities if i.hue is not None)}
 
-            def distance(hue: int, taken: list[int] = taken) -> int:
+            def distance(hue: int, taken: set[int] = taken) -> int:
                 return min(min(abs(hue - t), 180 - abs(hue - t)) for t in taken)
             wanted = name_hue(self.display_name(identity))
             identity.hue = wanted if distance(wanted) >= MIN_HUE_DISTANCE else max(range(180), key=distance)
@@ -267,8 +294,11 @@ class Gallery:
         self._give_colors()
         self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
         began = time.perf_counter()
+        whole = not self.store.ready  # a conversão leva o cadastro inteiro
+        changed = [(i, _state(i)) for i in self.identities if whole or not _unchanged(i, self._stored.get(i.id))]
+        everyone = {i.id for i in self.identities}
         try:
-            self.store.save([i.to_dict() for i in self.identities])
+            self.store.save([i.to_dict() for i, _ in changed], everyone)
         except OSError as e:
             # não sobe: interrompia o cadastro no meio, e a mesma visita era cadastrada de novo a cada volta
             self.unsaved = True
@@ -277,6 +307,7 @@ class Gallery:
             return
         if self.unsaved:
             log('Galeria gravada: o que estava pendente está salvo')
+        self._stored = {k: v for k, v in self._stored.items() if k in everyone} | {i.id: state for i, state in changed}
         self._dirty = self.unsaved = False
         self.on_saved(1000 * (time.perf_counter() - began))
 
@@ -299,7 +330,7 @@ class Gallery:
     def evaluate(self, emb: np.ndarray) -> Match:
         """Pessoa mais parecida e a margem para a segunda (de nome diferente)."""
         best_by_name: dict[str, tuple[float, Identity]] = {}
-        for identity, sim in self._similarities(emb):
+        for identity, sim in self._closest(emb):
             name = self.display_name(identity)
             if name not in best_by_name or sim > best_by_name[name][0]:
                 best_by_name[name] = (sim, identity)
@@ -312,18 +343,22 @@ class Gallery:
         scores = {n: s for n, (s, _i) in ranking}
         return Match(name, identity, sim, margin, runner_up[0] if runner_up else None, scores)
 
-    def _similarities(self, emb: np.ndarray) -> list[tuple[Identity, float]]:
-        """A maior semelhança com cada pessoa, com as amostras de todas numa matriz só, refeita quando alguma muda."""
-        people = [i for i in self.identities if i.prototypes or i.night_prototypes]
-        samples = [e for i in people for e in i.all_prototypes]
-        if not samples:
-            return []
-        sizes = [len(i.prototypes) + len(i.night_prototypes) for i in people]
-        key = list(map(id, samples)), sizes
-        kept = self._matrix
-        if kept is None or kept[0] != key:  # as amostras ficam junto: o id() delas não é reaproveitado
-            kept = self._matrix = key, samples, np.stack(samples), np.cumsum([0, *sizes[:-1]])
-        return list(zip(people, np.maximum.reduceat(kept[2] @ emb, kept[3]).tolist(), strict=True))
+    def _compared(self) -> list[Identity]:
+        return [i for i in self.identities if i.prototypes or i.night_prototypes]
+
+    def _similarities(self, emb: np.ndarray) -> tuple[list[Identity], np.ndarray]:
+        """A maior semelhança com cada pessoa que tem amostras."""
+        people = self._compared()
+        return people, self._matrix.best(people, emb)
+
+    def _closest(self, emb: np.ndarray) -> list[tuple[Identity, float]]:
+        """As pessoas e a semelhança com cada uma; num cadastro grande, só as CLOSEST mais parecidas."""
+        people, sims = self._similarities(emb)
+        if len(people) > CLOSEST:
+            picked = np.sort(np.argpartition(-sims, CLOSEST)[:CLOSEST]).tolist()
+            if len({self.display_name(people[n]) for n in picked}) > 1:  # a margem precisa da segunda pessoa, de outro nome
+                return [(people[n], float(sims[n])) for n in picked]
+        return list(zip(people, sims.tolist(), strict=True))
 
     def weak(self, identity: Identity) -> bool:
         """Cadastro com poucas amostras (ex.: feito por outra câmera): pode não reconhecer a pessoa."""
@@ -582,10 +617,21 @@ class Gallery:
                 others.setdefault(label, []).extend(other.all_prototypes)
         return others
 
+    def _like_other(self, name: str, emb: np.ndarray) -> bool:
+        """Alguma outra pessoa com nome tem SUPPORT amostras parecidas com esta? É o mínimo da evidência forte."""
+        people, found = self._compared(), Counter[str]()
+        counts = self._matrix.alike(people, emb, ALIKE - 0.001)  # a folga cobre o arredondamento da conta
+        for n in np.flatnonzero(counts):
+            if self.has_name(people[n]):
+                found[self.display_name(people[n])] += int(counts[n])  # dois IDs com o mesmo nome são a mesma pessoa
+        return any(total >= SUPPORT for other, total in found.items() if other != name)
+
     def _screen(self, identity: Identity, embs: list[np.ndarray]) -> list[Strong]:
         if not self.protect or not self.has_name(identity):
             return [Strong('proteção desligada')] * len(embs)
         name = self.display_name(identity)
+        if not any(self._like_other(name, e) for e in embs):  # sem isso não há evidência forte, e comparar tudo seria à toa
+            return [Strong('evidências insuficientes para suspender')] * len(embs)
         own = [e for i in self.identities if self.display_name(i) == name for e in i.all_prototypes]
         return screen_entry(embs, own, self._named_others(identity), self.different_from(name))
 
