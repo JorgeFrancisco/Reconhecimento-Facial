@@ -89,7 +89,7 @@ jobs:
           docker logs teste
           curl -fs -o /dev/null http://127.0.0.1:8099/
           test -z "$(docker exec teste find /data -name '*.onnx')"  # nenhum modelo antes do aceite do aviso
-          docker exec teste sh -c 'echo "{}" > /data/terms.json'
+          docker exec teste python -c 'from adapters.homeassistant import storage, terms; storage.database().set(terms={"version": 1}); assert not terms.needed()'
           docker restart teste
           for i in $(seq 90); do docker logs teste 2>&1 | grep -q "Limiar " && break; sleep 2; done
           docker logs teste
