@@ -114,6 +114,27 @@ class HistoryInTheAppTest(AppTest):
         with self.assertRaises(Refused):
             self.app.panel.past('', '', '')
 
+    def test_opening_the_camera_is_not_a_drop(self):
+        room = self.app.rooms[0]
+
+        def kept(connected):
+            with mock.patch.object(type(room), 'connected', connected):
+                self.app.publish_presence(room)
+            return [e.title for e in reversed(self.app.history.find(room='sala', kind=PRESENCE))]
+        room.open()
+        self.addCleanup(room.close)
+        self.assertEqual(kept(False), [])  # o App acabou de iniciar: a câmera ainda está abrindo
+        until = room.connecting_until
+        room.open()  # nova tentativa de abrir: o prazo não recomeça
+        self.assertEqual(room.connecting_until, until)
+        room.connecting_until = time.monotonic() - 1
+        self.assertEqual(kept(False), ['Câmera desconectada'])  # não abriu no prazo
+        self.assertEqual(kept(True), ['Câmera desconectada', 'Ninguém'])
+        room.close()
+        room.open()
+        self.assertEqual(kept(True)[-1], 'Ninguém')
+        self.assertEqual(kept(False)[-1], 'Câmera desconectada')  # já tinha imagem: aí é queda, mesmo logo depois de abrir
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -112,6 +112,7 @@ def camera_text(c) -> str:
 
 RESTART_DELAY = 1.0  # s até reiniciar depois de um ajuste na página
 CLOSING = 1.5  # s para os leitores de vídeo e o MQTT terminarem
+CONNECTING = 30.0  # s depois de ligar o ambiente em que a câmera ainda sem imagem está só abrindo, não caiu
 OPEN_RETRY = 10.0  # s até tentar abrir o vídeo de novo, se nem o leitor dele começou
 REGION_WARN_AFTER = 120.0  # s sem ser válida até a região virar aviso no HA (à noite, 80 s já ocorreram e passaram)
 MESH_RETRY = 60.0  # s até tentar carregar a malha de novo, se ela falhou (é lento e segura o laço)
@@ -127,6 +128,7 @@ class RoomRuntime(RoomVideo):
         self.list_sent_at = 0.0
         self.health = AnalysisHealth()
         self.open_retry_at = 0.0
+        self.connecting_until = 0.0  # até quando a falta de imagem é só a câmera abrindo
         self.names: list[str] = []  # quem está no ambiente, como publicado por último
         self.left: dict[str, str] = {}  # a contagem de cada um até sair do ambiente
         self.region_bad_since: float | None = None  # desde quando a região de exclusão não é válida
@@ -134,12 +136,20 @@ class RoomRuntime(RoomVideo):
     def open(self) -> None:
         self.health.reset()  # religado: o erro de antes não vale mais
         self.open_retry_at = time.monotonic() + OPEN_RETRY  # só vale se a abertura falhar
+        if not self.on:  # numa nova tentativa, o prazo é o da primeira
+            self.connecting_until = time.monotonic() + CONNECTING
         super().open()
 
     @property
     def should_reopen(self) -> bool:
         """Ligado, mas sem leitor nenhum: a abertura falhou e ninguém mais tentaria."""
         return self.on and self.pacing is None and time.monotonic() >= self.open_retry_at
+
+    def just_opening(self) -> bool:
+        """Ligado há pouco e ainda sem a primeira imagem: no histórico, pareceria uma queda da câmera."""
+        if self.connected:
+            self.connecting_until = 0.0  # daqui em diante, ficar sem imagem é queda
+        return self.on and time.monotonic() < self.connecting_until
 
     @property
     def error(self) -> str:
@@ -480,7 +490,8 @@ class HomeAssistantApp:
             entities.light = light
         if engine.light and connected and not error:
             self.history.changed(LIGHT, room.camera.slug, engine.light, time.time())
-        self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time())
+        if not room.just_opening():
+            self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time())
         entities.state(
             'Desligado' if off else presence.text,
             {

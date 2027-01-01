@@ -44,7 +44,7 @@ h2{font-size:1.1rem;margin:0}
 .ajuste .valor{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.ajuste input{width:110px}.ajuste button.fabrica{min-height:28px;border:0;background:none;padding:0 2px;color:var(--fraco);font-size:.85rem;text-decoration:underline}
 .formulario{display:grid;gap:14px}.formulario label{display:grid;gap:4px;color:var(--fraco)}.formulario label small{color:var(--fraco)}.formulario :is(input,select){width:100%}
 #prova img{display:block;width:100%;border-radius:10px}
-@media (max-width:520px){.ajuste{grid-template-columns:1fr}.ajuste .valor{align-items:flex-start}}
+@media (max-width:520px){#filtros .escolha{width:100%;display:grid;grid-template-columns:4.6em minmax(0,1fr)}.ajuste{grid-template-columns:1fr}.ajuste .valor{align-items:flex-start}}
 .visor{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;margin:10px 0;display:grid;place-items:center}
 .visor img,.visor video{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:fill;display:block}
 .visor i{position:absolute;inset:0;margin:auto}.visor s{position:absolute;border:2px solid #4caf50;border-radius:3px}
@@ -93,6 +93,7 @@ input:focus-visible{outline:3px solid var(--destaque);outline-offset:2px}.segund
 summary{cursor:pointer;min-height:32px}.par{display:grid;gap:12px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}.par .cartao{margin:0}.par+.cartao,.cartao+.par,.par+.par{margin-top:12px}
 .dia{margin:18px 0 6px;font-size:1rem}.registro{display:grid;grid-template-columns:auto 72px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--linha)}
 .registro svg{width:20px;height:20px;margin-top:2px;fill:none;stroke:var(--destaque);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.registro time{color:var(--fraco);font-variant-numeric:tabular-nums}
+.registro.sun svg{stroke:var(--sol)}.registro.moon svg{stroke:var(--lua)}.registro.infrared svg{stroke:var(--infra)}
 .registro b{overflow-wrap:anywhere}.registro small{display:block;color:var(--fraco)}
 .partes{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--linha);margin:16px 0 12px}
 .partes button{border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:none;color:var(--fraco)}.partes button:hover{background:var(--cartao)}
@@ -811,7 +812,7 @@ function mostrarHistorico(d) {
     const c = criar('div', '', 'cartao');
     for (const dia of d.days) {
       c.append(criar('h2', dia.day, 'dia'), ...dia.rows.map(r => {
-        const e = criar('div', '', 'registro'), t = criar('div'); t.append(criar('b', r.title), criar('small', r.room + ' · ' + r.kind), ...r.lines.map(l => criar('small', l)));
+        const e = criar('div', '', 'registro ' + r.icon), t = criar('div'); t.append(criar('b', r.title), criar('small', r.room + ' · ' + r.kind), ...r.lines.map(l => criar('small', l)));
         e.append(desenho(r.icon), criar('time', r.time), t); return e;
       }));
     }

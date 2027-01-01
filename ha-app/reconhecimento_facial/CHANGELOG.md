@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.6
+
+- **Histórico no celular:** os filtros **Ambiente** e **Mostrar** ficam alinhados, com a mesma largura.
+- **Ícones do Histórico:** a luminosidade tem as mesmas cores da aba Agora.
+- **Reinício do App no Histórico:** os segundos até a câmera abrir não aparecem mais como **Câmera desconectada**. Se ela não abrir em
+  30 segundos, ou cair depois, o registro continua sendo feito.
+
 ## 1.4.5
 
 - **Aba Agora:** o ícone da luminosidade ganhou cor: amarelo com luminosidade normal, lilás com luminosidade baixa e vermelho com o
