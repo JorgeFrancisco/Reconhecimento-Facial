@@ -331,12 +331,13 @@ class StatsInTheAppTest(AppTest):
         app = self.app
         app.history = History(self.dir / 'history.db')
         self.addCleanup(app.history.close)
+        expected = len(app.gallery.identities), sum(len(i.all_prototypes) for i in app.gallery.identities)
         app.record_start(123.44)
         before = len(app.history.records(SAVES)['rows'])
         app.gallery.mark_dirty()
         app.gallery.save(force=True)
         _at, _room, version, opened, people, samples = app.history.records(STARTS)['rows'][0]  # a mais nova; a outra é a do próprio App
-        self.assertEqual((version, opened, people, samples), (app_version(), 123.4, 1, 2))
+        self.assertEqual((version, opened, people, samples), (app_version(), 123.4, *expected))
         self.assertRegex(version, r'^\d+\.\d+\.\d+$')
         self.assertEqual(len(app.history.records(SAVES)['rows']), before + 1)
 
