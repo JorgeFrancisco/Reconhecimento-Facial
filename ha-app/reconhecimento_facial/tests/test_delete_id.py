@@ -114,6 +114,7 @@ class HubTest(unittest.TestCase):
         visitor = self.visitor()
         with mock.patch.object(self.gallery.store, 'save', side_effect=OSError(28, 'cheio')):
             self.assertIn('ainda não gravado', self.hub.delete(visitor.id))
+            self.assertIn('ainda não gravado', self.hub.rename(self.gallery.identities[0].id, 'Outro Nome'))
 
     def test_visitor_was_a_registered_person(self):
         face, ana = random_person(), self.gallery.by_name('Ana')

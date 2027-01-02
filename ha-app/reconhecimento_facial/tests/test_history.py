@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -10,7 +12,7 @@ from unittest import mock
 
 from adapters.homeassistant import history_page, storage
 from adapters.homeassistant.people import Refused
-from facerec import history
+from facerec import history, records
 from facerec.config import CameraConfig
 from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, Person, passage_lines
 from facerec.log import keep_records
@@ -122,6 +124,93 @@ class HistoryTest(unittest.TestCase):
         with mock.patch.object(history.sqlite3, 'connect', side_effect=sqlite3.DatabaseError('x')):
             self.assertEqual(History(self.path).find(), [])
         self.assertIn('indisponível', self.logged[-1])
+
+    def spoil(self, table: str) -> None:
+        """Estraga a página do meio da tabela: a que tem o registro 450."""
+        size, = self.history._db.execute('PRAGMA page_size').fetchone()
+        self.history.close()
+        content = bytearray(self.path.read_bytes())
+        start = content.index(f'{table}-450 '.encode()) // size * size
+        content[start:start + size] = b'\xff' * size
+        self.path.write_bytes(content)
+        self.history = self.open()
+
+    def fill(self) -> None:
+        self.history.sync_people({'FACE-1': 'Ana'})
+        self.history.record(records.MESSAGES, [{'at': NOW + n, 'room': 'sala', 'text': f'messages-{n} ' + 'x' * 90} for n in range(900)])
+        self.history.record(records.MINUTES, [{'at': NOW + n, 'room': 'sala', 'faces': n, 'learn_reasons': f'minutes-{n} '} for n in range(900)])
+
+    def count(self, table: str) -> int:
+        return len(self.history.records(table, limit=5000)['rows'])
+
+    def test_a_damaged_page_costs_only_what_was_in_it(self):
+        self.fill()
+        for table, other in ((records.MESSAGES, records.MINUTES), (records.MINUTES, records.MESSAGES)):
+            with self.subTest(table=table):
+                before = self.count(other)
+                self.spoil(table)
+                found = self.count(table)  # a leitura acha o estrago, recomeça e responde
+                self.assertTrue(700 < found < 900, found)
+                self.assertEqual(self.count(other), before)
+                self.assertIn('aproveitados de history.db.broken-', self.logged[-1])
+                self.assertEqual(self.history._db.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
+                self.assertEqual(self.history._db.execute('SELECT name FROM people').fetchall(), [('Ana',)])
+
+    def test_damage_found_while_writing_does_not_lose_the_new_record(self):
+        self.fill()
+        self.spoil(records.MINUTES)
+        with mock.patch.object(history, 'RESCUE_EVERY', 0.0):
+            self.assertTrue(self.history.record(records.MINUTES, [{'at': NOW + n + .5, 'room': 'sala', 'faces': 1} for n in range(900)]))
+        self.assertGreater(self.count(records.MINUTES), 1600)
+
+    def test_a_disk_that_keeps_damaging_is_not_restarted_all_the_time(self):
+        self.fill()
+        self.spoil(records.MESSAGES)
+        self.history._rescued_at = time.monotonic()
+        self.assertEqual(self.count(records.MESSAGES), 0)
+        self.assertEqual(list(self.path.parent.glob('*.broken-*')), [])
+
+    def test_a_process_killed_while_writing_keeps_what_was_confirmed(self):
+        self.fill()
+        self.history.close()
+        code = ('import os, sys\nfrom pathlib import Path\nfrom facerec import records\nfrom facerec.history import History\n'
+                'h = History(Path(sys.argv[1]))\nh._db.execute("PRAGMA cache_size = 1")\n'
+                "h.record(records.MESSAGES, [{'at': 1.0, 'room': '', 'text': 'confirmada'}])\nh._db.execute('BEGIN')\n"
+                "h._db.executemany('INSERT INTO messages VALUES (?, ?, ?)', ((2.0, '', 'z' * 900) for _ in range(3000)))\nos._exit(9)")
+        done = subprocess.run([sys.executable, '-c', code, str(self.path)], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 9, done.stderr)
+        wal = self.path.with_name('history.db-wal')
+        self.assertGreater(wal.stat().st_size, 1_000_000)  # parou mesmo no meio da gravação
+        self.history = self.open()
+        self.assertEqual(self.count(records.MESSAGES), 901)
+
+    def test_unavailable_at_the_start_it_comes_back_by_itself(self):
+        self.fill()
+        self.history.close()
+        with mock.patch.object(history.sqlite3, 'connect', side_effect=sqlite3.OperationalError('disk I/O error')):
+            self.history = self.open()
+            self.assertFalse(self.history.record(records.MESSAGES, [{'at': 1.0, 'room': '', 'text': 'x'}]))
+            self.assertFalse(self.history.reopen())  # ainda não é hora
+            self.history._tried_at -= history.REOPEN_EVERY
+            self.assertFalse(self.history.reopen())
+        self.history._tried_at -= history.REOPEN_EVERY
+        self.assertEqual((self.history.reopen(), self.history.reopen()), (True, False))
+        self.assertEqual((self.count(records.MESSAGES), self.logged[-1]), (900, 'Histórico disponível novamente'))
+        self.history.close()
+        self.history._tried_at -= history.REOPEN_EVERY
+        self.assertFalse(self.history.reopen())  # o App está parando
+
+    def test_a_full_disk_refuses_the_record_and_goes_on_later(self):
+        self.fill()
+        db = self.history._db
+        pages, = db.execute('PRAGMA page_count').fetchone()
+        db.execute(f'PRAGMA max_page_count = {pages}')
+        rows = [{'at': 1.0, 'room': '', 'text': 'y' * 500} for _ in range(2000)]
+        self.assertFalse(self.history.record(records.MESSAGES, rows))
+        self.assertEqual(self.count(records.MESSAGES), 900)
+        self.assertFalse(db.in_transaction)
+        db.execute('PRAGMA max_page_count = 100000')
+        self.assertTrue(self.history.record(records.MESSAGES, rows))
 
     def test_the_page_groups_by_day_and_says_when_there_is_more(self):
         for n in range(3):

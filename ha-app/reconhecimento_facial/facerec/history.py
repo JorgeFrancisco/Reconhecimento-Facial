@@ -7,6 +7,7 @@ cadastro. Um problema no banco nunca para o reconhecimento: o erro vai para o lo
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -26,6 +27,8 @@ from .presence import shown_name
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
 DAYS = 30  # dias guardados (padrão)
 MIN_DAYS, MAX_DAYS = 1, 365
+REOPEN_EVERY = 60.0  # s entre tentativas de abrir o histórico indisponível (disco cheio na partida)
+RESCUE_EVERY = 3600.0  # s entre recomeços por arquivo estragado, se o disco continuar estragando
 CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
 CLEAN_SLICE = 600.0  # s de registros apagados de cada vez, para a limpeza não segurar o reconhecimento
 MAX_ROWS = 2000  # linhas de uma consulta
@@ -75,8 +78,11 @@ class History:
         self._activity: dict[str, tuple] = {}
         self._writing = threading.RLock()  # uma gravação por vez: a conexão é dividida entre o laço e a página
         self._last: dict[tuple[str, str], str] = {}  # último título de cada (tipo, ambiente): só entra o que mudou
-        self._clean_at = 0.0
+        self._clean_at = self._rescued_at = 0.0
+        self._tried_at, self._closed = time.monotonic(), False
         self._db: sqlite3.Connection | None = None
+        if path.exists() and not path.stat().st_size:
+            log(t('Histórico vazio: recomeça do zero. A galeria não é afetada'))
         try:
             self._db = self._open()
         except sqlite3.OperationalError as e:  # sem espaço, sem permissão: o arquivo pode estar bom, então fica como está
@@ -104,6 +110,16 @@ class History:
             raise
         return db
 
+    def reopen(self) -> bool:
+        """Indisponível desde a partida: tenta de novo de vez em quando. Verdadeiro: acabou de voltar."""
+        if self._db is not None or self._closed or time.monotonic() - self._tried_at < REOPEN_EVERY:
+            return False
+        self._tried_at = time.monotonic()
+        with self._writing, contextlib.suppress(Exception):  # o motivo já foi para o log na primeira vez
+            self._db = self._open()
+            log(t('Histórico disponível novamente'))
+        return self._db is not None
+
     def _prepare(self, db: sqlite3.Connection) -> None:
         """Banco novo, ou de uma versão antiga: cria as tabelas ou converte, tudo ou nada."""
         version, = db.execute('PRAGMA user_version').fetchone()
@@ -128,41 +144,65 @@ class History:
             log(t('Histórico convertido para a estrutura nova'))
 
     def _restart(self) -> None:
+        """Guarda o arquivo estragado com outro nome e recomeça com o que ainda der para ler dele."""
+        self._db, self._synced, self._activity = None, None, {}
         try:
-            os.replace(self.path, aside_name(self.path))
-            for extra in ('-wal', '-shm'):
-                self.path.with_name(self.path.name + extra).unlink(missing_ok=True)
+            os.replace(self.path, aside := aside_name(self.path))
+            self.path.with_name(self.path.name + '-shm').unlink(missing_ok=True)
+            if (wal := self.path.with_name(self.path.name + '-wal')).exists():  # as últimas gravações: acompanham o arquivo delas
+                os.replace(wal, aside.with_name(aside.name + '-wal'))
             self._db = self._open()
+            found = records.take_readable(aside, self._db)
+            log(t('Histórico reiniciado com {found} registros aproveitados de {name}', found=found, name=aside.name))
         except (OSError, sqlite3.Error) as e:
             log(t('Histórico indisponível: {e}', e=e))
 
+    def _rescued(self, db: sqlite3.Connection, e: sqlite3.Error) -> bool:
+        """O erro é de arquivo estragado, e o histórico já recomeçou: vale tentar de novo."""
+        if getattr(e, 'sqlite_errorcode', 0) & 0xFF not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+            return False
+        with self._writing:
+            if self._db is db:  # senão, outra linha de execução já cuidou disso
+                if self._rescued_at and time.monotonic() - self._rescued_at < RESCUE_EVERY:  # o disco continua estragando: não insiste
+                    return False
+                self._rescued_at = time.monotonic()
+                log(t('Histórico estragado ({e}): será reiniciado com o que puder ser lido. A galeria não é afetada', e=e))
+                db.close()
+                self._restart()
+            return self._db is not None
+
     def _run(self, what: str, sql: str, values: tuple) -> list[tuple]:
-        if self._db is None:
+        if (db := self._db) is None:
             return []
         try:
             if sql.startswith('SELECT'):
-                return self._db.execute(sql, values).fetchall()
+                return db.execute(sql, values).fetchall()
             with self._writing:
-                return self._db.execute(sql, values).fetchall()
+                return db.execute(sql, values).fetchall()
         except sqlite3.Error as e:
+            if self._rescued(db, e):
+                return self._run(what, sql, values)
             if (text := error_text(t('ler o histórico') if what == 'ler' else t('gravar o histórico'), e)) is not None:
                 log(text)
             return []
 
     def _write(self, what: str, work: Callable[[sqlite3.Connection], object]) -> bool:
         """Grava tudo ou nada; False se não deu."""
-        if self._db is None:
-            return False
         with self._writing:
+            if (db := self._db) is None:
+                return False
             try:
-                self._db.execute('BEGIN IMMEDIATE')
+                db.execute('BEGIN IMMEDIATE')
                 try:
-                    work(self._db)
-                    self._db.execute('COMMIT')
+                    work(db)
+                    db.execute('COMMIT')
                 except Exception:
-                    self._db.execute('ROLLBACK')
+                    if db.in_transaction:  # com o arquivo estragado ou o disco cheio, o próprio SQLite já pode ter desfeito
+                        db.execute('ROLLBACK')
                     raise
             except sqlite3.Error as e:
+                if self._rescued(db, e):
+                    return self._write(what, work)
                 if (text := error_text(t('gravar {what}', what=what), e)) is not None:
                     log(text)
                 return False
@@ -403,3 +443,4 @@ class History:
         if self._db is not None:
             self._db.close()
             self._db = None
+        self._closed = True

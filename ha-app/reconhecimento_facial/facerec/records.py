@@ -10,8 +10,10 @@ Ao mudar uma tabela: some 1 a VERSION e escreva a conversão em old_history.py.
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from collections.abc import Iterable
+from pathlib import Path
 
 VERSION = 5  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7; 3: 1.8 e 1.9; 4: até a 1.12.5)
 
@@ -95,6 +97,31 @@ def _columns() -> dict[str, list[str]]:
 
 
 COLUMNS = _columns()
+
+
+def take_readable(path: Path, db: sqlite3.Connection) -> int:
+    """Traz de um banco estragado as linhas que ainda podem ser lidas. Devolve quantas.
+
+    Cada tabela é lida do começo até o estrago e do fim até ele. O que ficou sem o dono (uma leitura sem a passagem) não entra.
+    """
+    found = 0
+    with contextlib.suppress(sqlite3.DatabaseError), contextlib.closing(sqlite3.connect(path)) as old:
+        if old.execute('PRAGMA user_version').fetchone()[0] != VERSION:
+            return 0
+        db.execute('BEGIN IMMEDIATE')
+        for table, columns in COLUMNS.items():
+            keys = [row[1] for row in sorted(db.execute(f'PRAGMA table_info({table})'), key=lambda row: row[5]) if row[5]] if table in KEYED else ['rowid']
+            insert = f'INSERT OR IGNORE INTO {table} ({", ".join(columns)}) VALUES ({", ".join("?" * len(columns))})'
+            for way in ('ASC', 'DESC'):
+                try:
+                    for row in old.execute(f'SELECT {", ".join(columns)} FROM {table} ORDER BY {", ".join(f"{key} {way}" for key in keys)}'):
+                        with contextlib.suppress(sqlite3.IntegrityError):
+                            found += db.execute(insert, row).rowcount
+                    break  # leu até o fim
+                except sqlite3.DatabaseError:
+                    continue
+        db.execute('COMMIT')
+    return found
 
 
 def write(db: sqlite3.Connection, table: str, rows: Iterable[dict]) -> None:

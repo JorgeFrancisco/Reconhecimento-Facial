@@ -16,7 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from facerec.i18n import t
+from facerec.i18n import EN, t, translated
 from facerec.log import log, note
 
 from . import storage
@@ -76,11 +76,14 @@ def restore(source: Path) -> int:
 
     O de agora vira antes uma cópia igual às diárias, na pasta de dados: voltar atrás é restaurar essa.
     """
-    with zipfile.ZipFile(source) as pack:
-        names = pack.namelist()
-        if 'gallery.json' not in names or pack.testzip():
-            raise ValueError(t('cópia incompleta ou estragada'))
-        content = {name: pack.read(name) for name in names if name in _files() or PHOTO.fullmatch(name)}
+    try:
+        with zipfile.ZipFile(source) as pack:
+            names = pack.namelist()
+            if 'gallery.json' not in names or pack.testzip():
+                raise ValueError(t('cópia incompleta ou estragada'))
+            content = {name: pack.read(name) for name in names if name in _files() or PHOTO.fullmatch(name)}
+    except zipfile.BadZipFile as e:
+        raise ValueError(t('cópia incompleta ou estragada')) from e
     people = storage.people()
     if people.ready:
         before = storage.GALLERY.with_name(time.strftime('antes-de-restaurar-%Y%m%d-%H%M%S.zip'))
@@ -98,4 +101,8 @@ def restore(source: Path) -> int:
 
 
 if __name__ == '__main__':
-    print(f'Arquivos restaurados: {restore(Path(sys.argv[1]))}')
+    try:
+        found = restore(Path(sys.argv[1]))
+    except (ValueError, OSError) as e:
+        raise SystemExit(f'Nada foi alterado: {e}\nNothing was changed: {translated(e, EN)}') from None
+    print(f'Arquivos restaurados: {found}\nFiles restored: {found}')

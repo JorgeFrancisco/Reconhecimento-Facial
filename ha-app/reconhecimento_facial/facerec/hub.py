@@ -221,7 +221,11 @@ class Hub:
             engine.presence.rename(old, new_name)
             engine.photos_version += 1
         note(f'{identity.id} renomeado: {old} -> {new_name}')
-        return t('{id} agora se chama {new_name}', id=identity.id, new_name=new_name)
+        return self._saved(t('{id} agora se chama {new_name}', id=identity.id, new_name=new_name))
+
+    def _saved(self, message: str) -> str:
+        """A mensagem do que foi feito; com o disco cheio, avisa que só vale até o App parar."""
+        return t('ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}', message=message) if self.gallery.unsaved else message
 
     def delete(self, identity_id: str, typed_name: str = '') -> str:
         """Botão "Apagar ID". Quem tem nome só sai com ele digitado: não tem volta. Devolve a mensagem."""
@@ -284,9 +288,7 @@ class Hub:
         note(message)
         if warning := self.suspects.tick():
             message = warning + '. ' + message
-        if self.gallery.unsaved:
-            return t('ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}', message=message)
-        return message
+        return self._saved(message)
 
     def _remove(self, identity: Identity, person: str | None, message: str) -> str:
         """Apaga o ID com o App ligado. `person`: nome de quem ele era de fato, se o usuário disse."""

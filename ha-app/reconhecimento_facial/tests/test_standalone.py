@@ -290,6 +290,9 @@ class BackupTest(TempDataTest):
             pack.writestr('gallery.json', '{}')
             pack.writestr('photos/../../fora.txt', 'x')
         self.assertEqual(restore(strange), 1)
+        strange.write_bytes(strange.read_bytes()[:40])  # cortado
+        with self.assertRaisesRegex(ValueError, 'incompleta'):
+            restore(strange)
 
 
 if __name__ == '__main__':

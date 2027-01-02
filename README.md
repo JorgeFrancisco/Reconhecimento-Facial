@@ -127,6 +127,31 @@ cd ha-app\reconhecimento_facial
 ..\..\.venv\Scripts\python -m unittest discover -s tests -t .
 ```
 
+## Tests
+
+Besides the automated tests, which run on every change, these were run by hand on a Windows notebook and, for the full disk, in a Linux virtual machine. They are not exhaustive.
+
+**Failures (January 2027).** The whole App was running, with a simulated camera and a test gallery.
+
+| Failure | What was done | Result |
+|---|---|---|
+| Interruption | The process was killed 131 times, during use and during startup | None of the 887 confirmed changes was lost, and no deleted person came back |
+| Write cut short | 120 cuts at random points of the history write log | The history always opened intact, without the last records |
+| Damaged file | 24 cases: garbage, cut, empty, missing or with a damaged page | People and samples came back from the safety copy. The history has no copy: with one damaged page it lost about 40 records out of 6,000; with the file cut or its start destroyed, it began empty |
+| Full disk | A real 24 MB disk, completely full and almost full: 126 changes with little space left, killing the App 21 times | No database was damaged, and nothing reported as saved was lost. The page warns when a change is not saved yet; the App tries again every minute, and the change is lost only if the App stops before there is space |
+| Restoring a copy | Daily copy of the installation without HA, restored over another gallery and into an empty folder | Same people, samples and photos; a cut file is refused and nothing changes |
+
+This round found six defects, fixed in 1.15.2. If `app.db` **and** its copy are damaged, the names, cameras and settings are lost, and the samples remain.
+
+**Recognition (December 2026).** With 46,709 photos from a family collection, at the default threshold of 0.50: about 0.1% of comparisons between different
+people were wrongly accepted, and 22.7% of the faces were not recognized, including those not detected. Small faces are the main cause. It is weak with babies up
+to 2 years old. Your cameras and light will give different numbers.
+
+**Large galleries (January 2027).** With 20 thousand people and 200 thousand samples, in part derived from public photos: about 20 ms to compare a face, 740 MB
+of memory and 5 to 7 s to open the gallery.
+
+**Not tested:** a real power cut, restoring a Home Assistant backup, and other homes, cameras and networks.
+
 **Another language:** copy `facerec/languages/en.json` to `<code>.json`, translate the values, and add the code to the choices of the **Language** option in
 `facerec/tuning.py`.
 

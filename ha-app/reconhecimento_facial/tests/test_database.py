@@ -89,6 +89,29 @@ class DatabaseTest(unittest.TestCase):
         self.assertEqual(len([p for p in self.path.parent.iterdir() if '.broken-' in p.name]), 2)
         self.assertIn('recuperado da cópia', self.logged[-1])
 
+    def test_an_empty_file_beside_a_copy_lost_its_content(self):
+        db = self.open()
+        db.set(a=1)
+        self.path.write_bytes(b'')  # sem cópia: pode ser uma primeira partida interrompida
+        self.assertEqual((self.open().get('a'), db.copy.exists()), (None, False))
+        db.set(a=1)
+        db.tick()
+        self.path.write_bytes(b'')
+        again = self.open()
+        self.assertEqual((again.get('a'), again.get('recovered')), (1, True))
+        self.path.write_bytes(b'')
+        db.copy.write_bytes(b'')  # os dois
+        self.assertEqual((self.open().get('a'), self.open().get('recovered')), (None, True))
+
+    def test_without_space_to_bring_the_copy_back_it_stops_and_keeps_it(self):
+        db = self.open()
+        db.set(a=1)
+        db.tick()
+        self.path.write_bytes(b'x' * 9000)
+        with mock.patch.object(module.shutil, 'copyfile', side_effect=OSError(28, 'No space left on device')), self.assertRaises(DatabaseFailure):
+            self.open()
+        self.assertEqual(self.open().get('a'), 1)
+
     def test_without_the_copy_it_starts_empty_and_says_so(self):
         db = self.open()
         self.people(db)

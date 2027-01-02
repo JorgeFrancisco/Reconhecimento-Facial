@@ -1,6 +1,6 @@
 """O banco do App (app.db): o que muda e não vence. Cadastro das pessoas, câmeras, regiões, alertas e ajustes.
 
-As amostras têm banco próprio, com esta mesma proteção (ver gallery/sample_file.py), e as fotos ficam em arquivo. O histórico tem banco próprio (history.py): é gravado o tempo todo e, se estragar, recomeça vazio. Este não pode:
+As amostras têm banco próprio, com esta mesma proteção (ver gallery/sample_file.py), e as fotos ficam em arquivo. O histórico tem banco próprio (history.py): é gravado o tempo todo e, se estragar, recomeça com o que ainda der para ler. Este não pode:
 
 - Cada gravação é tudo ou nada e só termina depois de estar no disco.
 - Uma cópia conferida fica ao lado (app.db.bak). Se o banco estragar, ele é guardado com outro nome e a cópia entra no lugar.
@@ -105,6 +105,14 @@ class Database:
 
     def start(self) -> None:
         """Confere o arquivo; estragado, dá o lugar à cópia; sem nenhum dos dois, começa vazio."""
+        try:
+            self._start()
+        except DatabaseFailure:
+            raise
+        except OSError as e:  # sem espaço para trazer a cópia: ela continua inteira, e a próxima partida tenta de novo
+            raise DatabaseFailure(t('{label} indisponível: {e}', label=self.label, e=e)) from e
+
+    def _start(self) -> None:
         known, asides = self.known, []
         self._tmp.unlink(missing_ok=True)  # de uma cópia interrompida
         for source in (self.path, self.copy):
@@ -134,7 +142,7 @@ class Database:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             _private(self.path)
-            self._check()
+            self._check(new=True)
             if known:
                 self.set(recovered=True)
                 self._salvage(asides)
@@ -163,8 +171,8 @@ class Database:
             db.execute(f'PRAGMA {setting}')
         return db
 
-    def _check(self) -> None:
-        """Confere o arquivo inteiro e cria as tabelas, se for novo."""
+    def _check(self, new: bool = False) -> None:
+        """Confere o arquivo inteiro e cria as tabelas, se for novo. Vazio, mas com uma cópia ao lado, ele não é novo: perdeu o conteúdo."""
         with contextlib.closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as db:
             if (found := db.execute('PRAGMA quick_check').fetchone()[0]) != 'ok':
                 raise sqlite3.DatabaseError(str(found)[:80])
@@ -172,6 +180,8 @@ class Database:
             if version > self.version:
                 raise NewerDatabase(t('{label} de uma versão mais nova (estrutura {version}; a deste App é {own}). Atualize o App', label=self.label,
                                       version=version, own=self.version))
+            if not version and not new and self.copy.exists():
+                raise sqlite3.DatabaseError(t('arquivo vazio'))
             if version < self.version:
                 self._create(db, new=version == 0)
 

@@ -43,6 +43,7 @@ Each sample is written once and never changes. The databases are written safely:
 when someone is deleted. `suspects.db` keeps the result of the suspect check: it can be deleted and is rebuilt. If `app.db` and its copy are both lost,
 people come back from the samples, and only the names and settings have to be entered again. If a sample is damaged, it comes back from the copy;
 without a copy, only that sample leaves recognition. With a full disk, the App keeps working and tries to write again every minute.
+The history has no copy: if it is damaged, it starts again with what can still be read.
 
 The samples database also records which recognition model produced them. If the model is another one, the App stops and explains it in the log, without
 changing anything: the samples of one model do not work with another.

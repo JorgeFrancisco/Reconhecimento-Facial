@@ -22,7 +22,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from . import mode, storage, terms
 
@@ -39,7 +39,7 @@ from facerec.hub import Hub  # noqa: E402
 from facerec.i18n import capital, joined, moment, number, t  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
 from facerec.log import error_text, keep_records, log, speak  # noqa: E402
-from facerec.database import NewerDatabase
+from facerec.database import DatabaseFailure, NewerDatabase
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
 from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
@@ -277,6 +277,8 @@ class HomeAssistantApp:
 
     def keep_people(self, now: bool = False) -> None:
         """O espelho do cadastro e, a cada minuto, o que mudou com os reconhecimentos."""
+        if self.history.reopen() and (kept := self.history.activity()):  # o disco estava cheio na partida: valem os contadores dele
+            self.gallery.take_activity(kept)
         self.history.sync_people(self.gallery.index.names)
         if now or not 0 <= time.monotonic() - self.activity_at < SAVE_ACTIVITY_EVERY:
             self.activity_at = time.monotonic()
@@ -698,6 +700,11 @@ class HomeAssistantApp:
         self.mesh_retry_at = 0.0  # funcionou
 
 
+def stop(e: Exception) -> NoReturn:
+    log(t('App parado: {e}. Nada foi alterado', e=e))
+    raise SystemExit(1) from None
+
+
 def main() -> None:
     # processo 1 do contêiner: sem isto o SIGTERM é ignorado, e cada parada levava 10 s e um SIGKILL
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -706,11 +713,13 @@ def main() -> None:
     try:
         storage.database()
     except (NewerDatabase, OSError) as e:
-        log(t('App parado: {e}. Nada foi alterado', e=e))
-        raise SystemExit(1) from None
+        stop(e)
     speak(terms.log_language())
     terms.wait()  # instalação nova: nada é baixado antes do aceite
-    app = HomeAssistantApp()
+    try:
+        app = HomeAssistantApp()
+    except (NewerDatabase, DatabaseFailure) as e:  # o das amostras
+        stop(e)
     app.guarded(t('abrir a página do App'), app.panel.start, mode.listen())
     app.run()
     log(t('Reiniciando para aplicar as alterações'))

@@ -487,12 +487,15 @@ class Gallery:
         return {i.id: {name: getattr(i, name) for name in ACTIVITY} for i in self.identities}
 
     def take_activity(self, found: dict[str, dict]) -> None:
-        """A atividade guardada no histórico vale quando é mais nova que a do banco do App."""
+        """Junta a atividade guardada no histórico: vale a mais nova e, na contagem, a maior."""
         for identity in self.identities:
-            kept = found.get(identity.id)
-            if kept and (kept['last_seen'] or 0) >= (identity.last_seen or 0) and (kept['recognitions'] or 0) >= identity.recognitions:
+            if not (kept := found.get(identity.id)):
+                continue
+            total = max(kept['recognitions'] or 0, identity.recognitions)  # com o histórico indisponível, a contagem recomeçou
+            if (kept['last_seen'] or 0) >= (identity.last_seen or 0):
                 for name in ACTIVITY:
                     setattr(identity, name, kept[name])
+            identity.recognitions = total
 
     def learn(self, identity: Identity, emb: np.ndarray, sim: float, learn_threshold: float,
               night: bool = False) -> bool:

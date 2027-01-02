@@ -94,6 +94,9 @@ class Checks:
         if isinstance(e, Closed):
             return
         self.discard()
+        if isinstance(e, sqlite3.DatabaseError) and not isinstance(e, sqlite3.OperationalError):
+            log(t('A conferência das amostras guardada está ilegível e será refeita'))
+            return
         if (text := error_text(t('guardar a conferência das amostras'), e)) is not None:
             log(text)
 

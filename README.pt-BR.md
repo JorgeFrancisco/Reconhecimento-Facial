@@ -130,6 +130,31 @@ cd ha-app\reconhecimento_facial
 ..\..\.venv\Scripts\python -m unittest discover -s tests -t .
 ```
 
+## Testes
+
+Além dos testes automáticos, que rodam a cada mudança, estes foram feitos à parte, em um notebook com Windows e, no caso do disco cheio, em uma máquina virtual com Linux. Eles não são exaustivos.
+
+**Falhas (janeiro de 2027).** Com o App inteiro aberto, uma câmera simulada e um cadastro de teste.
+
+| Falha | O que foi feito | Resultado |
+|---|---|---|
+| Interrupção | O processo foi encerrado à força 131 vezes, durante o uso e durante a partida | Nenhuma das 887 mudanças confirmadas se perdeu, e ninguém apagado voltou |
+| Gravação cortada | 120 cortes em pontos sorteados do diário de gravação do histórico | O histórico sempre abriu íntegro, sem os últimos registros |
+| Arquivo estragado | 24 casos: lixo, cortado, vazio, sumido ou com uma página estragada | Pessoas e amostras voltaram da cópia de segurança. O histórico não tem cópia: com uma página estragada, perdeu cerca de 40 registros de 6 mil; com o arquivo cortado ou o começo destruído, recomeçou vazio |
+| Disco cheio | Um disco de verdade, de 24 MB, todo cheio e quase cheio: 126 mudanças com pouco espaço, encerrando o App à força 21 vezes | Nenhum banco se estragou, e nada informado como gravado se perdeu. A página avisa quando uma mudança ainda não foi gravada; o App tenta de novo a cada minuto, e ela só se perde se o App parar antes de haver espaço |
+| Restauração de cópia | Cópia diária da instalação sem o HA, restaurada sobre outro cadastro e em uma pasta vazia | Mesmas pessoas, amostras e fotos; um arquivo cortado é recusado e nada muda |
+
+Essa bateria encontrou seis defeitos, corrigidos na 1.15.2. Se o `app.db` **e** a cópia dele se estragarem, os nomes, as câmeras e os ajustes se perdem, e as amostras ficam.
+
+**Reconhecimento (dezembro de 2026).** Com 46.709 fotos de um acervo de família, no limiar padrão de 0,50: cerca de 0,1% das comparações entre pessoas diferentes
+foram aceitas por engano, e 22,7% dos rostos não foram reconhecidos, contando os que nem foram detectados. Rosto pequeno é a causa principal. Ele é fraco com
+bebês de até 2 anos. Com as suas câmeras e a sua luz, os números serão outros.
+
+**Cadastros grandes (janeiro de 2027).** Com 20 mil pessoas e 200 mil amostras, em parte derivadas de fotos públicas: cerca de 20 ms para comparar um rosto, 740 MB
+de memória e de 5 a 7 s para abrir o cadastro.
+
+**Não foi testado:** queda de energia real, restauração de um backup do Home Assistant e outras casas, câmeras e redes.
+
 O histórico de versões do App está em `ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md` (o HA mostra
 as novidades, em inglês, no aviso de atualização).
 

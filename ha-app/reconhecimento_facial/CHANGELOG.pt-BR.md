@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.2
+
+Correções encontradas em uma bateria de testes de falha (veja "Testes" no README):
+
+- **Histórico estragado:** se só uma parte do `history.db` se estragasse, o App parava de gravar o histórico e de mostrar as mensagens. Agora ele guarda o
+  arquivo à parte e recomeça com tudo o que ainda puder ser lido.
+- **Arquivo de banco vazio:** se o `app.db` ou o `samples.db` virasse um arquivo vazio, o App abria sem ninguém, mesmo com a cópia de segurança boa. Agora ele usa a cópia.
+- **Renomear com o disco cheio:** a mensagem avisa que a mudança ainda não foi gravada, como já fazia ao apagar.
+- **App aberto com o disco cheio:** o histórico volta sozinho quando há espaço. Antes, ficava desligado até reiniciar.
+- **Banco das amostras estragado e disco cheio na partida:** o App para com uma mensagem clara e mantém a cópia de segurança, usada quando houver espaço.
+- **Restaurar uma cópia (sem o Home Assistant):** um arquivo inválido gera uma mensagem clara, e nada é alterado.
+
 ## 1.15.1
 
 - **Textos que ficavam em português:** o Juntar amostras, os motivos de rosto rejeitado (Estatísticas) e o nome de um visitante sem nome seguem o idioma escolhido.

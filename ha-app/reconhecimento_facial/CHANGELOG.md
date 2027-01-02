@@ -3,6 +3,18 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.2
+
+Fixes found in a round of failure tests (see "Tests" in the README):
+
+- **Damaged history:** if only part of `history.db` was damaged, the App stopped recording history and showing messages. Now it sets the file aside and
+  starts again with everything that can still be read.
+- **Empty database file:** if `app.db` or `samples.db` became an empty file, the App started without people, although the safety copy was good. Now it uses the copy.
+- **Renaming with a full disk:** the message now warns that the change is not saved yet, as it already did when deleting.
+- **App started with a full disk:** the history comes back by itself when there is space. Before, it stayed off until the next restart.
+- **Damaged sample database and a full disk at startup:** the App stops with a clear message and keeps the safety copy, which is used when there is space.
+- **Restoring a copy (without Home Assistant):** an invalid file gives a clear message, and nothing is changed.
+
 ## 1.15.1
 
 - **Texts left in Portuguese:** "Collect samples", the reasons a face was rejected (Statistics) and the name of an unnamed visitor now follow the chosen language.

@@ -640,7 +640,7 @@ class DamageTest(PeopleTest):
 
     def test_samples_lost_for_good_come_from_the_copy(self):
         new, dani = self.newer()
-        for content in (b'x' * 9000, None):
+        for content in (b'x' * 9000, b'', None):
             path = self.dir / 'samples.db'
             path.unlink() if content is None else path.write_bytes(content)
             again = self.open()

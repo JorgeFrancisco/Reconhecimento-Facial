@@ -48,7 +48,7 @@ amostras sai depois de 30 dias, ou quando alguém é apagado. O `suspects.db` gu
 conferência das suspeitas: pode ser apagado, é refeito. Se o `app.db` e a cópia dele se perderem, as pessoas voltam pelas amostras, e só
 os nomes e as configurações precisam ser informados de novo. Se uma amostra estiver estragada, ela volta da cópia; sem cópia, só ela sai do
 reconhecimento. Com o disco cheio, o App continua funcionando e tenta gravar de
-novo a cada minuto.
+novo a cada minuto. O histórico não tem cópia: se for estragado, recomeça com o que ainda puder ser lido.
 
 O banco das amostras guarda também qual modelo de reconhecimento as gerou. Se for outro modelo, o App
 para e explica no log, sem alterar nada: as amostras de um modelo não servem para outro.
