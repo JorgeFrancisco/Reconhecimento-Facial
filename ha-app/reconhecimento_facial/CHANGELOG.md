@@ -3,6 +3,14 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.16.2
+
+- **Fewer false photo or screen suspicions:** a single bad liveness check no longer ends the confirmation. The App then checks every image, and ends it after three
+  bad ones.
+- **Faster status:** whoever faces the camera waiting for the confirmation is checked every 0.5 s, instead of every 2 s, and the Now tab is updated every second.
+  The photo or screen warning gives place to the next reason after 3 s, instead of 10 s.
+- **Clearer text:** the card says "Identity confirmed" or "Identity not confirmed".
+
 ## 1.16.1
 
 - **Confirmation on the person's card:** in the Now tab, "Confirmed" or "Not confirmed", with the reason, now appears on the card of each person, next to "Out of

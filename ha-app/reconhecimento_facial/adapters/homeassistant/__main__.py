@@ -440,11 +440,11 @@ class HomeAssistantApp:
             if identity is None or not identity.name:  # o visitante sem nome nunca é confirmado
                 continue
             if identity.id not in endings:
-                texts[name] = t('Não confirmado: {reason}', reason=why[identity.id]) if identity.id in why else t('Não confirmado')
+                texts[name] = t('Identidade não confirmada: {reason}', reason=why[identity.id]) if identity.id in why else t('Identidade não confirmada')
             elif (ending := endings[identity.id]) is None:
-                texts[name] = t('Confirmado')
+                texts[name] = t('Identidade confirmada')
             else:
-                texts[name] = t('Confirmado, termina em {countdown}: {reason}', countdown=clock(ending[0]), reason=ending[1])
+                texts[name] = t('Identidade confirmada, termina em {countdown}: {reason}', countdown=clock(ending[0]), reason=ending[1])
         return texts
 
     def _confirmation(self, found: Confirmation | None) -> dict | None:

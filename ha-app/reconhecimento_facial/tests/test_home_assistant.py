@@ -173,14 +173,14 @@ class ConfirmedTest(base.AppTest):
         self.app.gallery.enroll([sample_of(random_person()) for _ in range(8)])  # um visitante: nada aparece
         self.confirm(self.ana, 0.9)
         self.confirmer._tell(bia.id, 'rosto_pequeno', time.time())
-        self.assertEqual(self.proofs(), {'Ana': 'Confirmado', 'Bia': 'Não confirmado: longe da câmera', 'Caio': 'Não confirmado'})
+        self.assertEqual(self.proofs(), {'Ana': 'Identidade confirmada', 'Bia': 'Identidade não confirmada: longe da câmera', 'Caio': 'Identidade não confirmada'})
         self.assertEqual({name: translated(text, 'en') for name, text in self.room.entities.proofs.items()},
-                         {'Ana': 'Confirmed', 'Bia': 'Not confirmed: far from the camera', 'Caio': 'Not confirmed'})
+                         {'Ana': 'Identity confirmed', 'Bia': 'Identity not confirmed: far from the camera', 'Caio': 'Identity not confirmed'})
         for photos in (True, False):
             self.room.entities.photo_on, self.room.entities.mesh_on, self.room.list_key = photos, False, None
             self.room.names = ['Ana', 'Bia']
             self.app.publish_list(self.room, types.SimpleNamespace(known=['Ana', 'Bia'], unknown=[], unidentified=False, left={'Ana': 'agora'}))
-            self.assertEqual([c['notes'][-1] for c in self.app.people_in(self.room.camera.slug)], ['Confirmado', 'Não confirmado: longe da câmera'])
+            self.assertEqual([c['notes'][-1] for c in self.app.people_in(self.room.camera.slug)], ['Identidade confirmada', 'Identidade não confirmada: longe da câmera'])
         self.assertEqual(self.proofs(connected=False), {})
         self.confirmer.turn(False)
         self.assertEqual(self.proofs(), {})
@@ -188,15 +188,15 @@ class ConfirmedTest(base.AppTest):
     def test_the_countdown_says_why_and_shows_only_when_not_renewed(self):
         self.confirm(self.ana, 0.9)
         visit = self.confirmer._confirmed[self.ana.id]
-        for seen, proved, text in ((0.5, 2.2, 'Confirmado'), (3.5, 3.5, 'Confirmado, termina em 00:07: fora de vista'),
-                                   (0.5, 12.5, 'Confirmado, termina em 00:18: sem nova prova de vida'),  # à vista, mas de lado ou longe
-                                   (5.5, 28.5, 'Confirmado, termina em 00:02: sem nova prova de vida')):  # o que vier primeiro
+        for seen, proved, text in ((0.5, 2.2, 'Identidade confirmada'), (3.5, 3.5, 'Identidade confirmada, termina em 00:07: fora de vista'),
+                                   (0.5, 12.5, 'Identidade confirmada, termina em 00:18: sem nova prova de vida'),  # à vista, mas de lado ou longe
+                                   (5.5, 28.5, 'Identidade confirmada, termina em 00:02: sem nova prova de vida')):  # o que vier primeiro
             now = time.time()
             visit.seen, visit.proved = now - seen, now - proved
             self.assertEqual(self.proofs(), {'Ana': text})
         visit.seen, visit.proved = time.time(), time.time() - 31
         self.confirmer._drop_expired(time.time())
-        self.assertEqual(self.proofs(), {'Ana': 'Não confirmado: sem prova de vida recente'})
+        self.assertEqual(self.proofs(), {'Ana': 'Identidade não confirmada: sem prova de vida recente'})
 
     def test_without_seeing_the_room_nobody_is_confirmed(self):
         self.confirm(self.ana, 0.8)

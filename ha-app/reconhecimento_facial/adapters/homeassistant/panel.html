@@ -361,7 +361,8 @@ $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
 const ABAS = {agora: '«Agora»', pessoas: '«Pessoas»', historico: '«Histórico»', estatisticas: '«Estatísticas»', cameras: '«Câmeras»', ajustes: '«Ajustes»'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
-const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
+const ESPERA = 1000;  // ms entre atualizações, só com a página à vista; fora da aba Agora, uma a cada duas
+let vez = 0;
 const DENTRO = {regiao: 'cameras', camera: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
 
@@ -1136,7 +1137,7 @@ $('sair').onclick = () => abrir('pessoas');
   await atualizar();
   const [nome, alvo] = location.hash.slice(1).split('/');
   abrir(nome === 'pessoa' && !alvo ? 'pessoas' : nome, alvo);
-  setInterval(() => { if (!document.hidden && !mudando && !lendo) atualizar(); }, ESPERA);
+  setInterval(() => { if (!document.hidden && !mudando && !lendo && (aba === 'agora' || ++vez % 2)) atualizar(); }, ESPERA);
 })();
 </script>
 </body>

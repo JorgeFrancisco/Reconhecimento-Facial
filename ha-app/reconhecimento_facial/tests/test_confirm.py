@@ -257,18 +257,55 @@ class ConfirmTest(unittest.TestCase):
         self.refused('prova_inconclusiva')
         self.assertEqual(self.unconfirmed(), {'Ana': 'prova de vida inconclusiva'})
 
-    def test_one_doubtful_proof_keeps_the_confirmation_and_two_in_a_row_end_it(self):
-        self.play(4, self.ana)
-        self.assertEqual(self.judge(0.7, 0.95, 0.7, 0.95, 0.7), ['Ana'])
-        self.assertEqual(self.judge(0.7), [])
-        self.assertEqual(self.unconfirmed(), {'Ana': 'prova de vida inconclusiva'})
+    def test_bad_proofs_end_the_confirmation_only_when_they_repeat(self):
+        for bad, why in ((0.0, 'possível foto ou tela'), (0.7, 'prova de vida inconclusiva')):
+            with self.subTest(why=why):
+                self.engine.confirmer.reset()
+                self.liveness.alive = 1.0
+                self.play(4, self.ana)
+                self.assertEqual(self.judge(bad, 0.95, 0.95, bad, bad, 0.95, 0.95, bad), ['Ana'])  # duas aprovadas seguidas encerram a suspeita
+                self.assertEqual(self.judge(0.95, bad), ['Ana'])  # uma só não encerra
+                self.assertEqual(self.judge(bad), [])
+                self.assertEqual(self.unconfirmed(), {'Ana': why})
 
-    def test_photo_ends_the_confirmation_at_once(self):
+    def test_one_approved_proof_does_not_renew_during_a_suspicion(self):
         self.play(4, self.ana)
-        self.assertEqual(self.judge(0.4), [])
-        self.assertEqual(self.unconfirmed(), {'Ana': 'possível foto ou tela'})
-        self.assertEqual(self.judge(0.7), [])
-        self.assertEqual(self.unconfirmed(), {'Ana': 'possível foto ou tela'})  # a suspeita não some com o quadro seguinte
+        [visit] = self.engine.confirmer._confirmed.values()
+        before = visit.proved
+        self.judge(0.0, 0.95)
+        self.assertEqual(visit.proved, before)
+        self.judge(0.95)
+        self.assertEqual((visit.proved, visit.bad), (self.now, 0))
+
+    def test_the_suspicion_shows_for_a_moment_and_gives_place_to_the_next_reason(self):
+        self.play(4, self.ana)
+        self.judge(0.0, 0.0, 0.0)
+        for wait, why in ((0.2, 'possível foto ou tela'), (confirm.ATTACK_SHOWN, 'longe da câmera')):
+            self.now += wait
+            self.engine.confirmer.check(image(), FakeFace(100, 100, 50), sample_of(self.ana), 99, self.now, reliable=True, synced=True, infrared=False)
+            self.assertEqual(self.unconfirmed(), {'Ana': why})
+
+    def test_every_image_is_checked_during_a_suspicion(self):
+        self.play(4, self.ana)
+        confirmer = self.engine.confirmer
+        self.assertFalse(confirmer.running(self.now + confirm.MAX_GAP + 0.1))
+        self.judge(0.0)
+        self.assertTrue(confirmer.running(self.now, 99))
+        self.assertFalse(confirmer.running(self.now, 98))  # só a trilha dela
+        self.assertFalse(confirmer.running(self.now + confirm.MAX_GAP + 0.1, 99))  # virou o rosto: não reconhece em toda imagem à toa
+        self.judge(0.95, 0.95)
+        self.assertFalse(confirmer.running(self.now, 99))
+
+    def test_who_waits_for_the_confirmation_is_checked_more_often(self):
+        ana, face, confirmer = self.gallery.by_name('Ana'), FakeFace(100, 100, 120), self.engine.confirmer
+        self.assertTrue(confirmer.eager(ana, face, self.now))
+        self.assertFalse(confirmer.eager(ana, FakeFace(100, 100, 50), self.now))  # longe: não seria confirmada
+        self.play(4, self.ana)
+        [visit] = confirmer._confirmed.values()
+        self.assertFalse(confirmer.eager(ana, face, visit.proved + 1))
+        self.assertTrue(confirmer.eager(ana, face, visit.proved + confirm.RENEWING))
+        confirmer.turn(False)
+        self.assertFalse(confirmer.eager(ana, face, self.now))
 
     def test_same_doubtful_image_counts_once_and_does_not_renew(self):
         self.play(4, self.ana)

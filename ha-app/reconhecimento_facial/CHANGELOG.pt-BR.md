@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## 1.16.2
+
+- **Menos suspeitas falsas de foto ou tela:** uma única prova de vida ruim já não termina a confirmação. O App passa a conferir todas as imagens e a termina após
+  três ruins.
+- **Situação mais rápida:** quem está de frente à espera da confirmação é conferido a cada 0,5 s, em vez de 2 s, e a aba Agora se atualiza a cada segundo.
+  O aviso de foto ou tela dá lugar ao motivo seguinte após 3 s, em vez de 10 s.
+- **Texto mais claro:** o cartão mostra "Identidade confirmada" ou "Identidade não confirmada".
+
 ## 1.16.1
 
 - **Confirmação no cartão da pessoa:** na aba Agora, "Confirmado" ou "Não confirmado", com o motivo, agora aparece no cartão de cada pessoa, junto de "Fora de

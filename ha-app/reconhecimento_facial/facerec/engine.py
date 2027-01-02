@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from .config import CameraConfig, Settings
-from .confirm import Confirmer
+from .confirm import RETRY, Confirmer
 from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .exclusion import Exclusion
@@ -558,6 +558,9 @@ class Engine:
         identity = self._identity_by_id(track.confirmed_id)
         if identity is None:
             self.follow_misses['sem_id'] += 1
+            return None
+        if now - track.confirmed_at >= RETRY and is_frontal(face) and self.confirmer.eager(identity, face, now):
+            self.follow_misses['falta_confirmar'] += 1
             return None
         return track, identity
 
