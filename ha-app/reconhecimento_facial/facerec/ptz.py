@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 
 import requests
 
+from .i18n import t
 from .log import log
 
 PORTS = (80, 8000, 8080, 2020)  # portas comuns do ONVIF
@@ -65,11 +66,11 @@ class Motor:
         while True:
             try:
                 self.find()
-                log(f'[{self.room}] Câmera com movimento pelo App' if self.ready else f'[{self.room}] Câmera sem movimento (ONVIF)')
+                log(t('[{room}] Câmera com movimento pelo App', room=self.room) if self.ready else t('[{room}] Câmera sem movimento (ONVIF)', room=self.room))
                 return
             except NoAnswer as e:
                 if not warned:
-                    log(f'[{self.room}] Movimento da câmera indisponível ({e}). Nova tentativa a cada {RETRY / 60:.0f} min')
+                    log(t('[{room}] Movimento da câmera indisponível ({e}). Nova tentativa a cada {retry:.0f} min', room=self.room, e=e, retry=RETRY / 60))
                 warned = True
             time.sleep(RETRY)
 
@@ -131,14 +132,14 @@ class Motor:
             answer = requests.post(address, text.encode(), headers={'Content-Type': 'application/soap+xml; charset=utf-8'},
                                    timeout=ANSWER, allow_redirects=False)
             if not answer.ok:
-                raise NoAnswer(f'a câmera recusou o pedido, código {answer.status_code}')
+                raise NoAnswer(t('a câmera recusou o pedido, código {status_code}', status_code=answer.status_code))
             if len(answer.content) > MAX_ANSWER:
-                raise NoAnswer('resposta grande demais')
+                raise NoAnswer(t('resposta grande demais'))
             return ElementTree.fromstring(answer.content)
         except requests.RequestException as e:
             raise NoAnswer(type(e).__name__) from None  # sem o texto: ele traz o endereço
         except ElementTree.ParseError:
-            raise NoAnswer('resposta ilegível') from None
+            raise NoAnswer(t('resposta ilegível')) from None
 
 
 def _clock(answer: ElementTree.Element) -> datetime:
@@ -146,7 +147,7 @@ def _clock(answer: ElementTree.Element) -> datetime:
     utc = answer.find(f'.//{{{SCHEMA}}}UTCDateTime')
     try:
         if utc is None:
-            raise ValueError('sem a hora')
+            raise ValueError(t('sem a hora'))
         values = [int(utc.findtext(f'.//{{{SCHEMA}}}{name}') or '') for name in ('Year', 'Month', 'Day', 'Hour', 'Minute', 'Second')]
         return datetime(values[0], values[1], values[2], values[3], values[4], min(values[5], 59), tzinfo=timezone.utc)
     except ValueError:

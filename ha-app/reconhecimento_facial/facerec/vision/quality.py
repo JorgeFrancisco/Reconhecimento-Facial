@@ -224,7 +224,7 @@ class QualityModels:
 
             self._spoofer = MiniFASNet()
         except Exception as e:  # noqa: BLE001 - sem o modelo, nada é aprendido, mas o reconhecimento segue
-            if (text := error_text('carregar a prova de vida', e)) is not None:
+            if (text := error_text(t('carregar a prova de vida'), e)) is not None:
                 log(text)
 
     def live(self, frame: np.ndarray, face) -> float | None:

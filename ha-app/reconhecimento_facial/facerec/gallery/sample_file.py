@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..i18n import t
 from ..database import COPY_EVERY, Database
 from ..log import error_text, log
 from .sample import INFO_FIELDS, Sample, SampleInfo, info_of, with_info
@@ -91,7 +92,7 @@ def decode(rows: list[tuple], size: int) -> list[Stored]:
 
 
 class SampleFile(Database):
-    label = 'Banco das amostras'
+    label = t('Banco das amostras')
     version = 1
     tables = {
         # AUTOINCREMENT: um número nunca volta a ser usado, e a cópia sabe o que chegou e o que saiu só por ele
@@ -175,7 +176,7 @@ class SampleFile(Database):
                                [(*row[1:], row[0]) for row, _ in good])
             return [found for _, found in good]
         except (sqlite3.Error, OSError) as e:
-            log(error_text('recuperar amostras da cópia de segurança', e) or '')
+            log(error_text(t('recuperar amostras da cópia de segurança'), e) or '')
             return []
 
     def _salvage(self, asides: list[Path]) -> None:
@@ -189,7 +190,7 @@ class SampleFile(Database):
             except sqlite3.DatabaseError:
                 pass
             if found := self.rows('SELECT count(*) FROM samples')[0][0] - before:
-                log(f'Banco das amostras: {found} amostras aproveitadas de {aside.name}')
+                log(t('Banco das amostras: {found} amostras aproveitadas de {name}', found=found, name=aside.name))
 
     def _take_readable(self, old: sqlite3.Connection) -> None:
         def one(query: str, *values):
@@ -227,7 +228,7 @@ class SampleFile(Database):
                     self._copied()
                     return
             except (OSError, sqlite3.Error) as e:
-                if (text := error_text(f'gravar a cópia de segurança ({self.path.name})', e)) is not None:
+                if (text := error_text(t('gravar a cópia de segurança ({name})', name=self.path.name), e)) is not None:
                     log(text)
                 return
             self._changed = True
@@ -250,7 +251,7 @@ class SampleFile(Database):
         except sqlite3.DatabaseError:
             good = False
         if not good:
-            log(f'A cópia de segurança {self.copy.name} está ilegível e será refeita')
+            log(t('A cópia de segurança {name} está ilegível e será refeita', name=self.copy.name))
             self.copy.with_name(self.copy.name + '-journal').unlink(missing_ok=True)
         return good
 

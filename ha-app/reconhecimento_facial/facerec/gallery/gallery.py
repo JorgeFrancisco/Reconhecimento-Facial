@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..i18n import t
 from ..config import clean_name
 from ..log import error_text, log, note
 from ..render import hue_color, name_color, name_hue
@@ -271,8 +272,8 @@ class Gallery:
         self._dirty |= self._give_colors()
         self._finish_suspensions()
         names = sorted({self.display_name(i) for i in self.identities})
-        more = f' e mais {len(names) - LOGGED_NAMES}' if len(names) > LOGGED_NAMES else ''
-        log(f'Galeria: {len(self.identities)} IDs ({", ".join(names[:LOGGED_NAMES])}{more})')
+        more = t(' e mais {names}', names=len(names) - LOGGED_NAMES) if len(names) > LOGGED_NAMES else ''
+        log(t('Galeria: {identities} IDs ({names}{more})', identities=len(self.identities), names=', '.join(names[:LOGGED_NAMES]), more=more))
         self.save(force=True)
 
     # ------------------------------------------------------------ básico ---
@@ -355,11 +356,11 @@ class Gallery:
         except OSError as e:
             # não sobe: interrompia o cadastro no meio, e a mesma visita era cadastrada de novo a cada volta
             self.unsaved = True
-            if (text := error_text('gravar a galeria', e)) is not None:
+            if (text := error_text(t('gravar a galeria'), e)) is not None:
                 log(text)
             return
         if self.unsaved:
-            log('Galeria gravada: o que estava pendente está salvo')
+            log(t('Galeria gravada: o que estava pendente está salvo'))
         self._stored, self._stored_at = everyone, now
         self._dirty = self.unsaved = False
         self.on_saved(1000 * (time.perf_counter() - began))
@@ -370,7 +371,7 @@ class Gallery:
         try:
             action(*args)
         except OSError as e:
-            if (text := error_text('gravar a foto', e)) is not None:
+            if (text := error_text(t('gravar a foto'), e)) is not None:
                 log(text)
             return False
         return True
@@ -538,7 +539,7 @@ class Gallery:
             fixed = self.fixed_names.get(identity.id)
             if fixed and identity.name != fixed:
                 self.rename(identity, fixed)
-                log(f'{identity.id} gravado na galeria como {fixed} (opção "Renomear IDs")')
+                log(t('{id} gravado na galeria como {fixed} (opção "Renomear IDs")', id=identity.id, fixed=fixed))
 
     def rename(self, identity: Identity, name: str) -> None:
         identity.name = name

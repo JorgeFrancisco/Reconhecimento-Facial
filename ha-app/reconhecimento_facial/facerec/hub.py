@@ -62,7 +62,7 @@ class Hub:
         while self._photos_left and time.perf_counter() < end:
             identity = self.gallery.get(self._photos_left.pop())
             if identity is not None and identity.photo_score > 0 and not self.gallery.photos.whole(identity.id):
-                log(f'Foto de {self.gallery.display_name(identity)} ilegível: a próxima aceitável entra no lugar')
+                log(t('Foto de {display_name} ilegível: a próxima aceitável entra no lugar', display_name=self.gallery.display_name(identity)))
                 self.gallery.demote_photo(identity)
 
     def tick(self, now: float | None = None) -> str | None:
@@ -84,7 +84,7 @@ class Hub:
 
     def _shift_clock(self, seconds: float) -> None:
         """O relógio do sistema voltou (NTP): sem isto, os prazos em andamento durariam a diferença a mais."""
-        log(f'O relógio do sistema voltou {-seconds:.0f} s: prazos ajustados')
+        log(t('O relógio do sistema voltou {seconds:.0f} s: prazos ajustados', seconds=-seconds))
         self.enrollment.shift_clock(seconds)
         self.gallery.shift_clock(seconds)
         if self.guided.capture is not None:

@@ -11,6 +11,7 @@ import shutil
 import time
 from pathlib import Path
 
+from facerec.i18n import t
 from facerec.log import error_text, log
 
 from . import storage
@@ -38,7 +39,7 @@ class ExportedCopy:
         try:
             storage.database().set(exported=self.state or None)
         except OSError as e:
-            log(error_text('anotar a cópia exportada', e) or '')
+            log(error_text(t('anotar a cópia exportada'), e) or '')
             return False
         return True
 
@@ -50,8 +51,7 @@ class ExportedCopy:
                 self.state['option_off'] = True
                 self._save()
         elif self.state and not self.state['option_off']:
-            log('Exportar galeria: a cópia desta vez já foi feita. Para outra, desligue a opção, reinicie o App '
-                'e ligue novamente')
+            log(t('Exportar galeria: a cópia desta vez já foi feita. Para outra, desligue a opção, reinicie o App e ligue novamente'))
         else:
             self._export()
         self._warn_forgotten()
@@ -61,13 +61,13 @@ class ExportedCopy:
         try:
             sources: dict[str, Path | str] = {**people.photo_files(), **dict(people.exchange())}  # galeria por último
         except OSError as e:
-            log(error_text('exportar a galeria', e) or '')
+            log(error_text(t('exportar a galeria'), e) or '')
             return
         # anotado antes de copiar: se o App parar no meio, o que já foi copiado também é apagado
         self.state = {'at': time.time(), 'files': dict.fromkeys(sources), 'option_off': False}
         if not self._save():
             self.state = {}
-            log('Galeria não exportada: sem gravar em /data, a cópia ficaria no /share sem prazo')
+            log(t('Galeria não exportada: sem gravar em /data, a cópia ficaria no /share sem prazo'))
             return
         try:
             for name, source in sources.items():
@@ -79,14 +79,14 @@ class ExportedCopy:
                     shutil.copy2(source, target)
                 self.state['files'][name] = self._mark(target)
         except OSError as e:
-            if (text := error_text('exportar a galeria', e)) is not None:
+            if (text := error_text(t('exportar a galeria'), e)) is not None:
                 log(text)
             self._delete()
             self._forget()  # o próximo início tenta de novo
             return
         self._save()
-        log(f'Galeria e fotos exportadas para {storage.SHARE}. A cópia é apagada automaticamente em 24 h. Desligue a opção '
-            '"Exportar galeria" depois da troca')
+        log(t('Galeria e fotos exportadas para {share}. A cópia é apagada automaticamente em 24 h. Desligue a opção "Exportar galeria" depois da troca',
+              share=storage.SHARE))
 
     @staticmethod
     def _mark(path: Path) -> list:
@@ -110,7 +110,7 @@ class ExportedCopy:
             self._save()
         if age < KEEP or not self._delete():
             return
-        log(f'Cópia da galeria apagada de {storage.SHARE}: passaram 24 h')
+        log(t('Cópia da galeria apagada de {share}: passaram 24 h', share=storage.SHARE))
         self._save()  # fica anotado que a exportação desta vez já foi feita
 
     def _delete(self) -> bool:
@@ -120,12 +120,12 @@ class ExportedCopy:
             try:
                 if path.exists():
                     if mark is not None and self._mark(path) != mark:
-                        log(f'{path} não foi apagado: não é mais o arquivo que o App exportou')
+                        log(t('{path} não foi apagado: não é mais o arquivo que o App exportou', path=path))
                     else:
                         path.unlink()
                 del self.state['files'][name]
             except OSError as e:
-                if (text := error_text(f'apagar {name} do /share', e)) is not None:
+                if (text := error_text(t('apagar {name} do /share', name=name), e)) is not None:
                     log(text)
         for folder in (storage.SHARE / 'photos', storage.SHARE):
             try:
@@ -148,5 +148,5 @@ class ExportedCopy:
                  storage.SUSPENDED.name)
         found = [n for n in names if n not in ours and (storage.SHARE / n).exists()]
         if found:
-            log(f'Atenção: {storage.SHARE} tem dados de rostos que o App não apaga automaticamente ({", ".join(found)}). '
-                'Se não precisar mais deles, apague')
+            log(t('Atenção: {share} tem dados de rostos que o App não apaga automaticamente ({found}). Se não precisar mais deles, apague', share=storage.SHARE,
+                  found=', '.join(found)))

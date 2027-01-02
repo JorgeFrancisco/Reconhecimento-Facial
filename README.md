@@ -23,7 +23,7 @@ The images come from a demonstration with fictional people and cameras.
 - An MQTT broker, such as the Mosquitto App.
 - At least one camera with an RTSP address. For cameras without RTSP, go2rtc can act as a bridge.
 - About 3 GB of disk and 1 to 2 GB of free memory. A Celeron J4125 handles two cameras; the Intel graphics card is optional.
-- The App page and the entities are available in **English and Portuguese**. The App log is in Portuguese only.
+- The App page, the entities and the App log are available in **English and Portuguese**.
 
 ## Install on Home Assistant
 

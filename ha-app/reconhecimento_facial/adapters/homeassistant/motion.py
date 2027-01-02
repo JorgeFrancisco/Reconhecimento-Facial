@@ -12,6 +12,7 @@ from __future__ import annotations
 import threading
 import time
 
+from facerec.i18n import t
 from facerec.log import log
 
 from .supervisor import ha_state, ha_state_changes
@@ -28,7 +29,7 @@ class CameraMotion:
         self._states: dict[str, bool | None] = {e: None for e in self.entities}
         self._warned: set[str] = set()
         if self.entities:
-            log(f'Sensor de movimento das câmeras: {", ".join(self.entities)}')
+            log(t('Sensor de movimento das câmeras: {entities}', entities=', '.join(self.entities)))
             threading.Thread(target=self._loop, name='movimento-cameras', daemon=True).start()
 
     def moving(self, entity: str) -> bool | None:
@@ -43,7 +44,7 @@ class CameraMotion:
         value = True if state == 'on' else False if state == 'off' else None
         if value is None and entity not in self._warned:
             self._warned.add(entity)  # uma vez só: a câmera segue como antes, sem o sensor
-            log(f'Sensor de movimento {entity} indisponível ({state}): a câmera segue sem ele')
+            log(t('Sensor de movimento {entity} indisponível ({state}): a câmera segue sem ele', entity=entity, state=state))
         elif value is not None:
             self._warned.discard(entity)
         self._states[entity] = value
@@ -52,12 +53,12 @@ class CameraMotion:
         while True:
             try:
                 self._listen()
-                reason = 'o HA encerrou os avisos'
+                reason = t('o HA encerrou os avisos')
             except Exception as e:  # noqa: BLE001 - sem os avisos, o sensor continua sendo lido
                 reason = f'{type(e).__name__}: {e}'
             if self._events_ok is not False:  # uma vez por queda
                 self._events_ok = False
-                log(f'Sensor de movimento das câmeras: sem os avisos do HA ({reason}); lendo a cada {POLL:g} s')
+                log(t('Sensor de movimento das câmeras: sem os avisos do HA ({reason}); lendo a cada {poll:g} s', reason=reason, poll=POLL))
             until = time.monotonic() + EVENTS_RETRY
             while time.monotonic() < until:
                 self.poll_once()
@@ -70,7 +71,7 @@ class CameraMotion:
             if first:  # o primeiro traz o estado de agora; entidade que faltar nele não existe no HA
                 states, first = {e: None for e in self.entities} | states, False
                 self._events_ok = True
-                log('Sensor de movimento das câmeras: o HA avisa quando muda')
+                log(t('Sensor de movimento das câmeras: o HA avisa quando muda'))
             for entity, state in states.items():
                 if entity in self._states:
                     self._set(entity, state)

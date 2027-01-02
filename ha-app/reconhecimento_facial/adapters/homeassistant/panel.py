@@ -126,7 +126,7 @@ class Panel:
                 try:
                     room.engine.exclusion.load(self.saved[slug])
                 except (ValueError, KeyError, TypeError):
-                    log(f'Região de exclusão {room.camera.of_room} ilegível: marque novamente na página do App')
+                    log(t('Região de exclusão {of_room} ilegível: marque novamente na página do App', of_room=room.camera.of_room))
 
     # ------------------------------------------------ laço principal ---
     def tick(self) -> None:
@@ -267,7 +267,7 @@ class Panel:
         try:
             motor.move(direction, self._step(slug))
         except NoAnswer as e:
-            log(f'[{motor.room}] A câmera não girou: {e}')
+            log(t('[{room}] A câmera não girou: {e}', room=motor.room, e=e))
             raise Refused(t('A câmera não respondeu ao comando de movimento. Tente novamente')) from None
         return {}
 
@@ -417,7 +417,7 @@ class Panel:
         try:
             server = ThreadingHTTPServer(address, handler)
         except OSError as e:
-            log(f'Página do App indisponível: {e}')
+            log(t('Página do App indisponível: {e}', e=e))
             return None
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, name='página', daemon=True).start()
@@ -511,7 +511,7 @@ class _Handler(BaseHTTPRequestHandler):
         except Refused as e:
             self._json(409, {'error': e.args[0]})
         except Exception as e:  # noqa: BLE001 - um pedido com problema não derruba a página
-            if (text := error_text('página do App', e)) is not None:
+            if (text := error_text(t('página do App'), e)) is not None:
                 log(text)
             self._json(500, {'error': t('Ocorreu um erro. Consulte o log do App')})
 

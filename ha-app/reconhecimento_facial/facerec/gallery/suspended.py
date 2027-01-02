@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..i18n import t
 from ..log import error_text, log
 from .sample import SampleInfo, format_of, info_of, with_info
 from .store import aside_name
@@ -61,7 +62,7 @@ class Held:
         try:
             self._write()
         except OSError as e:
-            if (text := error_text('gravar as amostras suspensas', e)) is not None:
+            if (text := error_text(t('gravar as amostras suspensas'), e)) is not None:
                 log(text)
             return False
         return True
@@ -90,7 +91,7 @@ class Held:
 def _vector(numbers: list[float], info: dict | None) -> np.ndarray:
     sample = with_info(np.asarray(numbers, np.float32), SampleInfo(**info) if info else None)
     if sample.ndim != 1 or not np.isfinite(sample).all():
-        raise ValueError('amostra inválida')
+        raise ValueError(t('amostra inválida'))
     if info:  # o formato não ia para este arquivo: é refeito pelo que ela tem medido
         sample.info = SampleInfo(**{**info, 'format': format_of(sample)})
     return sample
@@ -107,7 +108,7 @@ def _parse(raw: dict) -> tuple[Held, dict[str, list[tuple[int, int]]]]:
     held.released = {str(k): [str(c) for c in v] for k, v in raw['released'].items()}
     held.different = [sorted(str(i) for i in pair) for pair in raw.get('different', [])]  # não existia na 1.3.28
     if any(len(pair) != 2 for pair in held.different):
-        raise ValueError('par inválido')
+        raise ValueError(t('par inválido'))
     _mark_originals(held, places)
     return held, places
 
@@ -133,7 +134,7 @@ def read_file(path: Path) -> Held:
             return _parse(json.loads(source.read_text(encoding='utf-8')))[0]
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             aside = aside_name(source)
-            log(f'{source.name} ilegível ({type(e).__name__}): guardado como {aside.name}, sem apagar nada')
+            log(t('{name} ilegível ({error}): guardado como {name2}, sem apagar nada', name=source.name, error=type(e).__name__, name2=aside.name))
             try:
                 os.replace(source, aside)
                 os.utime(aside)

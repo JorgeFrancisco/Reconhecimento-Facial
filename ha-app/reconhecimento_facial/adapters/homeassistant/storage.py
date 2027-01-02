@@ -16,7 +16,7 @@ from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
 from facerec.gallery.people_store import file_items, folder_item
 from facerec.gallery.sample import unpack
-from facerec.i18n import LANGUAGES, PT
+from facerec.i18n import LANGUAGES, PT, t
 from facerec.log import error_text, log
 
 from . import mode
@@ -66,7 +66,7 @@ def _saved(what: str, work: Callable[[sqlite3.Connection], object]) -> bool:
         with database().change() as db:
             work(db)
     except (OSError, sqlite3.IntegrityError) as e:
-        if (text := error_text(f'gravar {what}', e)) is not None:
+        if (text := error_text(t('gravar {what}', what=what), e)) is not None:
             log(text)
         return False
     return True
@@ -84,7 +84,7 @@ def load_settings() -> dict | None:
 
 
 def save_settings(settings: dict) -> bool:
-    return _saved('as câmeras e os ajustes', lambda db: _write_settings(db, settings))
+    return _saved(t('as câmeras e os ajustes'), lambda db: _write_settings(db, settings))
 
 
 def _write_settings(db: sqlite3.Connection, settings: dict) -> None:
@@ -117,7 +117,7 @@ def load_switches() -> tuple[bool, dict[str, set[str]]]:
 
 
 def save_switches(all_on: bool, kept: dict[str, set[str]]) -> bool:
-    return _saved('os interruptores', lambda db: _write_switches(db, all_on, kept))
+    return _saved(t('os interruptores'), lambda db: _write_switches(db, all_on, kept))
 
 
 def _write_switches(db: sqlite3.Connection, all_on: bool, kept: dict[str, set[str]]) -> None:
@@ -131,7 +131,7 @@ def load_regions() -> dict:
 
 
 def save_regions(regions: dict) -> bool:
-    return _saved('a região de exclusão', lambda db: _write_regions(db, regions))
+    return _saved(t('a região de exclusão'), lambda db: _write_regions(db, regions))
 
 
 def _write_regions(db: sqlite3.Connection, regions: dict) -> None:
@@ -144,12 +144,12 @@ def load_prefs() -> dict:
 
 
 def save_prefs(prefs: dict) -> bool:
-    return _saved('as preferências', lambda db: database_set(db, {'prefs': prefs}))
+    return _saved(t('as preferências'), lambda db: database_set(db, {'prefs': prefs}))
 
 
 def save_terms(terms: dict, language: str) -> bool:
     """O aceite e o idioma das entidades do HA, escolhido na instalação."""
-    return _saved('o aceite', lambda db: database_set(db, {'terms': terms, ENTITY_LANGUAGE: language}))
+    return _saved(t('o aceite'), lambda db: database_set(db, {'terms': terms, ENTITY_LANGUAGE: language}))
 
 
 def entity_language() -> str:
@@ -172,11 +172,11 @@ def _old(name: str) -> dict:
             raw = json.loads(path.read_text(encoding='utf-8'))
             if isinstance(raw, dict):
                 return raw
-            log(f'{path.name} ilegível')
+            log(t('{name} ilegível', name=path.name))
         except FileNotFoundError:
             pass
         except ValueError as e:  # um erro de disco não passa daqui: o App não recomeça vazio por isso
-            log(f'{path.name} ilegível: {type(e).__name__}')
+            log(t('{name} ilegível: {error}', name=path.name, error=type(e).__name__))
     return {}
 
 
@@ -197,7 +197,7 @@ def _bring_files(db: Database) -> None:
         database_set(change, {name.removesuffix('.json'): old[name] for name in ('prefs.json', 'terms.json', 'exported.json') if old[name]})
         database_set(change, {CONVERTED: True, **({TRIAL: True} if APP_DB.with_name('testando_placa').exists() else {})})
     if any(old.values()):
-        log('Câmeras e ajustes passados dos arquivos para o banco do App')
+        log(t('Câmeras e ajustes passados dos arquivos para o banco do App'))
 
 
 def _remove_files() -> None:
@@ -219,7 +219,7 @@ def migrate_photo_folder() -> None:
     """Pasta de fotos com o nome antigo (fotos) -> nome novo (photos)."""
     if LEGACY_PHOTOS.is_dir() and not PHOTOS.exists() and not people().folder.exists():
         os.replace(LEGACY_PHOTOS, PHOTOS)
-        log('Pasta de fotos renomeada para o nome novo')
+        log(t('Pasta de fotos renomeada para o nome novo'))
 
 
 # ---------------------------------------------------------------- cadastro ---
@@ -242,7 +242,7 @@ def import_from_share() -> None:
         if (SHARE / extra.name).exists():
             shutil.copy2(SHARE / extra.name, extra)
     shutil.copy2(source, GALLERY.with_name(source.name))  # por último: galeria presente = importação completa
-    log(f'Galeria e fotos importadas de {SHARE}. Apague essa pasta depois de conferir')
+    log(t('Galeria e fotos importadas de {share}. Apague essa pasta depois de conferir', share=SHARE))
 
 
 def restore_samples_from_share(gallery) -> None:
@@ -265,17 +265,17 @@ def restore_samples_from_share(gallery) -> None:
             content = json.loads(RESTORE.read_text(encoding='utf-8'))
             found = [(item, content.get('model')) for item in content.get('items', [])]
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as e:
-        log(f'Arquivo {source} ignorado: {e}')
+        log(t('Arquivo {source} ignorado: {e}', source=source, e=e))
         return
     model = gallery.store.model
     for item, made_with in found:
         if made_with and model is not None and made_with != model.name:
-            log(f'Arquivo {source} ignorado: amostras de outro modelo de reconhecimento ({made_with})')
+            log(t('Arquivo {source} ignorado: amostras de outro modelo de reconhecimento ({made_with})', source=source, made_with=made_with))
             return
         try:
             _restore_item(gallery, item or {})
         except (AttributeError, TypeError, ValueError) as e:  # arquivo feito à mão ou de outro modelo
-            log(f'Item de {source.name} ignorado: {e}')
+            log(t('Item de {name} ignorado: {e}', name=source.name, e=e))
     source.replace(source.with_name(source.name + '.juntado'))
 
 
@@ -283,12 +283,12 @@ def _restore_item(gallery, item: dict) -> None:
     identity = next((i for i in gallery.identities if i.id == item.get('id')), None)
     samples, night = item.get('prototypes') or [], item.get('night_prototypes') or []
     if identity is None or not (samples or night):
-        log(f'{item.get("id")}: não existe mais na galeria, amostras não juntadas')
+        log(t('{id}: não existe mais na galeria, amostras não juntadas', id=item.get('id')))
         return
     size = len(identity.all_prototypes[0])
     if any(len(s['v'] if isinstance(s, dict) else s) != size for s in samples + night):  # misturadas, quebrariam toda comparação com a galeria
-        raise ValueError(f'amostras de outro modelo (o deste App tem {size} números)')
+        raise ValueError(t('amostras de outro modelo (o deste App tem {size} números)', size=size))
     samples, night = ([unpack(c) for s in group if (c := clean_entry(s, size)[0]) is not None] for group in (samples, night))
     kept = gallery.restore_samples(identity, samples, night)
-    log(f'{identity.id} ({gallery.display_name(identity)}): {kept} de {len(samples) + len(night)} amostras '
-        f'antigas voltaram (agora {identity.samples_text()}; a do cadastro original de volta em primeiro)')
+    log(t('{id} ({display_name}): {kept} de {samples} amostras antigas voltaram (agora {samples_text}; a do cadastro original de volta em primeiro)', id=identity.id,
+          display_name=gallery.display_name(identity), kept=kept, samples=len(samples) + len(night), samples_text=identity.samples_text()))

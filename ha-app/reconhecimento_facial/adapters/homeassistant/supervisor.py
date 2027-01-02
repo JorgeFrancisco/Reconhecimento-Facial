@@ -10,6 +10,7 @@ from collections.abc import Iterator
 import requests
 import websocket
 
+from facerec.i18n import t
 from facerec.config import has_legacy_options, migrate_option_keys
 from facerec.log import log
 
@@ -55,7 +56,7 @@ def ha_state_changes(entities: list[str]) -> Iterator[dict[str, str | None]]:
         _expect(ws, 'auth_ok')
         ws.send(json.dumps({'id': 1, 'type': 'subscribe_entities', 'entity_ids': entities}))
         if not _expect(ws, 'result').get('success'):
-            raise ConnectionError('o HA recusou o pedido de avisos')
+            raise ConnectionError(t('o HA recusou o pedido de avisos'))
         last_id, waiting = 1, False
         while True:
             ws.settimeout(EVENTS_ANSWER if waiting else EVENTS_QUIET)
@@ -77,7 +78,7 @@ def ha_state_changes(entities: list[str]) -> Iterator[dict[str, str | None]]:
 def _expect(ws, kind: str) -> dict:
     message = json.loads(ws.recv())
     if message.get('type') != kind:
-        raise ConnectionError(f'o HA respondeu {message.get("type")} em vez de {kind}')
+        raise ConnectionError(t('o HA respondeu {answer} em vez de {kind}', answer=message.get('type'), kind=kind))
     return message
 
 
@@ -96,12 +97,12 @@ def mqtt_service() -> dict:
             data = requests.get(f'{SUPERVISOR}/services/mqtt', headers=_headers(), timeout=10).json()['data']
             if data['host'] and data['port']:
                 return data
-            reason = 'sem endereço'
+            reason = t('sem endereço')
         except (requests.RequestException, ValueError, KeyError, TypeError) as e:
             reason = f'{type(e).__name__}: {e}'
         if not warned:
             warned = True  # uma vez só: a espera pode ser longa
-            log(f'Broker MQTT ainda não disponível ({reason}). Nova tentativa a cada {MQTT_RETRY} s')
+            log(t('Broker MQTT ainda não disponível ({reason}). Nova tentativa a cada {wait:g} s', reason=reason, wait=MQTT_RETRY))
         time.sleep(MQTT_RETRY)
 
 
@@ -123,10 +124,10 @@ def migrate_options(schema_keys: set[str]) -> dict | None:
             f'{SUPERVISOR}/addons/self/options', headers=_headers(), json={'options': options}, timeout=10
         )
         answer.raise_for_status()
-        log('Opções do App convertidas para o formato novo (os valores configurados foram mantidos)')
+        log(t('Opções do App convertidas para o formato novo (os valores configurados foram mantidos)'))
         return options
     except Exception as e:  # noqa: BLE001 - sem migração, o App segue com as opções que recebeu
-        log(f'Não foi possível converter as opções antigas do App: {e}')
+        log(t('Não foi possível converter as opções antigas do App: {e}', e=e))
         return None
 
 

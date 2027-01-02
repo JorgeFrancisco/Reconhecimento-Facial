@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import joined, t
 from ..log import log
 from .clean import clean_item, sample_size
 
@@ -73,7 +74,7 @@ def read_text(path: Path) -> str:
     try:
         return path.read_text(encoding='utf-8')
     except UnicodeDecodeError:
-        raise Unreadable('corrompida') from None
+        raise Unreadable(t('corrompida')) from None
 
 
 @dataclass
@@ -85,7 +86,7 @@ class _Parsed:
 
 def _validate(items, model: EmbeddingModel | None) -> _Parsed:
     if not isinstance(items, list):
-        raise Unreadable('corrompida')
+        raise Unreadable(t('corrompida'))
     size = model.size if model is not None else sample_size(items)
     found, ids = _Parsed([]), set()
     for d in items:
@@ -94,14 +95,14 @@ def _validate(items, model: EmbeddingModel | None) -> _Parsed:
         if item is None:
             found.lost.add(label)
         elif label in ids:
-            problems = ['ID repetido']
+            problems = [t('ID repetido')]
         else:
             ids.add(label)
             found.items.append(item)
         if problems:
-            found.problems.append(f'{label}: {", ".join(problems)}')
+            found.problems.append(joined(': ', (label, joined(', ', problems))))
     if items and not found.items:
-        raise Unreadable('corrompida')
+        raise Unreadable(t('corrompida'))
     found.lost -= ids
     return found
 
@@ -115,7 +116,7 @@ def parse_gallery(text: str, accept_v1: bool = False, model: EmbeddingModel | No
     try:
         content = json.loads(text)
     except ValueError:
-        raise Unreadable('corrompida') from None
+        raise Unreadable(t('corrompida')) from None
     return parse_content(content, accept_v1, model)
 
 
@@ -127,23 +128,23 @@ def parse_content(content, accept_v1: bool = False, model: EmbeddingModel | None
                 made_with = content.get('model')
                 if model is not None and isinstance(made_with, str) and made_with != model.name:
                     raise OtherModelError(
-                        f'galeria feita com outro modelo de reconhecimento ({made_with}; o deste App é {model.name}). '
-                        f'As amostras não se comparam: volte à versão anterior do App ou cadastre as pessoas novamente'
+                        t('galeria feita com outro modelo de reconhecimento ({made_with}; o deste App é {name}). As amostras não se comparam: volte à versão '
+                          'anterior do App ou cadastre as pessoas novamente', made_with=made_with, name=model.name)
                     )
                 return _validate(content.get('items'), model)
             if isinstance(version, int) and version > SCHEMA_VERSION:
                 raise NewerGalleryError(
-                    f'galeria no formato {version}, mais novo que o deste App ({SCHEMA_VERSION}). Atualize o App'
+                    t('galeria no formato {version}, mais novo que o deste App ({schema_version}). Atualize o App', version=version, schema_version=SCHEMA_VERSION)
                 )
         if isinstance(content, dict) and content.get('versao') == 2:
             return _validate(_convert_v2(content['itens']), model)
         if isinstance(content, list):
             if accept_v1:
                 return _validate(_convert_v2(content), model)
-            raise Unreadable('antiga')
+            raise Unreadable(t('antiga'))
     except (KeyError, TypeError):
-        raise Unreadable('corrompida') from None
-    raise Unreadable('desconhecida')
+        raise Unreadable(t('corrompida')) from None
+    raise Unreadable(t('desconhecida'))
 
 
 def aside_name(path: Path) -> Path:
@@ -190,7 +191,7 @@ class GalleryStore:
 
     def load(self) -> list[dict]:
         """As pessoas. Tenta, nesta ordem: arquivo, cópia .bak, nome antigo, inicial."""
-        for path, name in ((self.path, 'galeria'), (self.backup, 'cópia de segurança da galeria'), (self.legacy_path, 'galeria antiga')):
+        for path, name in ((self.path, t('galeria')), (self.backup, t('cópia de segurança da galeria')), (self.legacy_path, t('galeria antiga'))):
             if path is None or not path.exists():
                 continue
             try:
@@ -200,16 +201,17 @@ class GalleryStore:
                 continue
             if found.problems:
                 self._keep_original(path)
-                log(f'A {name} tinha partes inválidas, deixadas de fora ({"; ".join(found.problems)}). O arquivo original fica guardado')
+                log(t('A {name} tinha partes inválidas, deixadas de fora ({problems}). O arquivo original fica guardado', name=name,
+                      problems=joined('; ', found.problems)))
             if path == self.backup:
-                log(f'Galeria recuperada da cópia de segurança ({len(found.items)} IDs)')
+                log(t('Galeria recuperada da cópia de segurança ({items} IDs)', items=len(found.items)))
             return found.items + (self._recover(found.lost) if path == self.path else [])
         for path in self.initial_paths:
             if path.exists():
                 found = parse_gallery(path.read_text(encoding='utf-8'), accept_v1=True, model=self.model)
                 for problem in found.problems:
-                    log(f'{path.name}: {problem}')
-                log(f'Galeria nova a partir de {path.name} ({len(found.items)} IDs)')
+                    log(joined(': ', (path.name, problem)))
+                log(t('Galeria nova a partir de {name} ({items} IDs)', name=path.name, items=len(found.items)))
                 return found.items
         return []
 
@@ -230,7 +232,7 @@ class GalleryStore:
             return []
         items = [d for d in saved if d['id'] in lost]
         for d in items:
-            log(f'{d["id"]} recuperado da cópia de segurança da galeria')
+            log(t('{id} recuperado da cópia de segurança da galeria', id=d['id']))
         return items
 
     @staticmethod
@@ -238,4 +240,4 @@ class GalleryStore:
         aside = aside_name(path)
         os.replace(path, aside)
         os.utime(aside)  # o prazo para apagar conta de agora
-        log(f'A {name} está ilegível ({reason}): foi guardada como {aside.name}, sem apagar nada')
+        log(t('A {name} está ilegível ({reason}): foi guardada como {name2}, sem apagar nada', name=name, reason=reason, name2=aside.name))

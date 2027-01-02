@@ -5,6 +5,8 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass, field, fields
 
+from .i18n import t
+
 # nomes antigos das opções do App (até a versão 0.6) -> nomes atuais
 LEGACY_OPTION_KEYS = {
     'fonte': 'source',
@@ -81,7 +83,7 @@ class CameraConfig:
 
     @property
     def of_room(self) -> str:
-        return f'do ambiente {self.room}'
+        return t('do ambiente {room}', room=self.room)
 
 
 def clean_name(text: str | None) -> str:

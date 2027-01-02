@@ -475,7 +475,7 @@ class Engine:
         Sem isto, a detecção esperava o relógio alcançar a hora de antes, e quem estava no ambiente
         continuava nele até lá.
         """
-        log(f'[{self.camera.room}] O relógio do sistema voltou {self._last_frame - now:.0f} s: recomeçando os tempos')
+        log(t('[{room}] O relógio do sistema voltou {seconds:.0f} s: recomeçando os tempos', room=self.camera.room, seconds=self._last_frame - now))
         self.pause()
         self.pace.restart()
         self.room_light.restart(now)
@@ -756,7 +756,7 @@ class Engine:
             track.passage.angles.append(self.quality.angles(frame, face))
         except Exception as e:  # noqa: BLE001 - sem o ângulo, o resto da passagem continua valendo
             self._angle_retry_at = now + ANGLE_RETRY
-            if (text := error_text('medir o ângulo do rosto', e)) is not None:
+            if (text := error_text(t('medir o ângulo do rosto'), e)) is not None:
                 log(text)
 
     def angles_now(self, now: float) -> list[str]:
@@ -900,7 +900,7 @@ class Engine:
                 info = replace(info, yaw=round(float(yaw), 1), pitch=round(float(pitch), 1))
         except Exception as e:  # noqa: BLE001 - a amostra entra sem essas medidas
             self._angle_retry_at = now + ANGLE_RETRY
-            if (text := error_text('medir a amostra', e)) is not None:
+            if (text := error_text(t('medir a amostra'), e)) is not None:
                 log(text)
         return with_info(emb, info)
 
@@ -920,7 +920,7 @@ class Engine:
             live = self.quality.live(frame, face)
         except Exception as e:  # noqa: BLE001 - sem a prova de vida não aprende, mas a presença segue
             live = None
-            if (text := error_text(f'prova de vida em {self.camera.room}', e)) is not None:
+            if (text := error_text(t('prova de vida em {room}', room=self.camera.room), e)) is not None:
                 log(text)
         if live is None:
             track.not_live = NO_LIVENESS

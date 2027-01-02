@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from ..i18n import count, t
 from .sample import INFO_FIELDS
 
 NORM_RANGE = (0.5, 2.0)  # fora disso a amostra está estragada; as gravadas pelo App têm norma 1
@@ -79,16 +80,16 @@ def _clean_samples(samples, size: int) -> tuple[list[dict], list[str]]:
     """(as amostras que servem, os problemas achados)."""
     entries = [clean_entry(s, size) for s in samples] if isinstance(samples, list) else [(None, True)]
     good = [entry for entry, _ in entries if entry is not None]
-    problems = [] if all(whole for _, whole in entries) else ['origem de amostra inválida']
+    problems = [] if all(whole for _, whole in entries) else [t('origem de amostra inválida')]
     if bad := len(entries) - len(good):
-        problems.append(f'{bad} {"amostras inválidas" if bad > 1 else "amostra inválida"}')
+        problems.append(count(bad, 'amostra inválida', 'amostras inválidas'))
     return good, problems
 
 
 def clean_item(item, size: int) -> tuple[dict | None, list[str]]:
     """(a pessoa só com o que serve, ou None se não sobrou amostra; os problemas achados)."""
     if not isinstance(item, dict) or not isinstance(item.get('id'), str) or not VALID_ID.fullmatch(item['id']):
-        return None, ['registro sem ID válido']
+        return None, [t('registro sem ID válido')]
     fixed, problems = dict(item), []
     for key in ('prototypes', 'night_prototypes'):
         cleaned, found = _clean_samples(item.get(key) or [], size)
@@ -98,7 +99,7 @@ def clean_item(item, size: int) -> tuple[dict | None, list[str]]:
     for key, (fits, default) in FIELDS.items():
         if key in item and not fits(item[key]):
             fixed[key] = default
-            problems.append(f'campo {key} inválido')
+            problems.append(t('campo {key} inválido', key=key))
     if not (fixed.get('prototypes') or fixed.get('night_prototypes')):
-        return None, problems or ['sem amostras']
+        return None, problems or [t('sem amostras')]
     return fixed, problems

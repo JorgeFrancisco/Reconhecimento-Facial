@@ -18,12 +18,13 @@ from typing import Any
 
 import numpy as np
 
+from .i18n import t
 from .database import Database
 from .log import error_text, log
 
 CPU = 'cpu'
 RECHECK = 500  # respostas entre uma conferência e outra
-NAMES = {CPU: 'processador', 'gpu': 'placa de vídeo Intel', 'nvidia': 'placa de vídeo NVIDIA', 'npu': 'NPU'}
+NAMES = {CPU: t('processador'), 'gpu': t('placa de vídeo Intel'), 'nvidia': t('placa de vídeo NVIDIA'), 'npu': 'NPU'}
 MAX_DIFFERENCE = 0.1  # da maior resposta do processador; a NPU, que só faz contas de 16 bits, chega a ~0,06 e acerta os mesmos nomes
 
 
@@ -85,7 +86,7 @@ class DeviceSession:
         expected = self.processor(keep=False).run(names, feeds)
         gap = max(difference(a, b) for a, b in zip(expected, found, strict=True))
         if not gap <= MAX_DIFFERENCE:  # também recusa NaN
-            return self._give_up(f'resposta {100 * gap:.0f}% diferente da do processador', names, feeds)
+            return self._give_up(t('resposta {gap:.0f}% diferente da do processador', gap=100 * gap), names, feeds)
         return found
 
     @staticmethod
@@ -95,7 +96,7 @@ class DeviceSession:
 
     def _give_up(self, reason: str, names: list[str], feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
         if not self.failed:  # com duas câmeras, a outra pode ter visto a mesma falha
-            log(f'Modelo de volta ao processador: {reason}')
+            log(t('Modelo de volta ao processador: {reason}', reason=reason))
         self.failed, self.requests = reason, {}
         return self.processor().run(names, feeds)
 
@@ -131,10 +132,10 @@ class Devices:
                 self.core = openvino.Core()
             self.name = find_device(choice, self.core)
             if self.name is None:
-                return f'Este computador não tem {NAMES[choice]} para os modelos: continua em {NAMES[self.choice]}'
+                return t('Este computador não tem {wanted} para os modelos: continua em {current}', wanted=NAMES[choice], current=NAMES[self.choice])
         self.choice = choice
         self.place(models)
-        return f'Modelos em: {NAMES[choice]}'
+        return t('Modelos em: {device}', device=NAMES[choice])
 
     def toggle(self, models: Iterable[Any]) -> str:
         return self.choose(CPU if self.choice != CPU else self.wanted, models)
@@ -188,7 +189,7 @@ def start_on_card(wanted: bool, models: Iterable[Any], database: Database, check
             database.set(**{TRIAL: None})
         return None
     if database.get(TRIAL):
-        log('Placa de vídeo não usada: o App parou enquanto a testava, na partida anterior. Para testar de novo, desligue e ligue a opção')
+        log(t('Placa de vídeo não usada: o App parou enquanto a testava, na partida anterior. Para testar de novo, desligue e ligue a opção'))
         return None
     models = list(models)
     devices = Devices(check=check, spare=spare)
@@ -196,13 +197,13 @@ def start_on_card(wanted: bool, models: Iterable[Any], database: Database, check
         database.set(**{TRIAL: True})  # só segue depois de estar no disco
         text = devices.choose('gpu', models)
         warm_up(models)
-        log(f'{text}. Conferência das respostas: {"ligada" if check else "desligada"}. '
-            f'Modelos de reserva no processador: {"prontos na memória" if spare else "só se a placa falhar"}')
+        log(t('{text}. Conferência das respostas: {check}. Modelos de reserva no processador: {spare}', text=text, check=t('ligada') if check else t('desligada'),
+              spare=t('prontos na memória') if spare else t('só se a placa falhar')))
     except Exception as e:  # noqa: BLE001 - sem a placa, o processador
-        log(f'Placa de vídeo não usada: {type(e).__name__}: {str(e)[:150]}')
+        log(t('Placa de vídeo não usada: {error}: {e}', error=type(e).__name__, e=str(e)[:150]))
         devices.choose(CPU, models)
     try:
         database.set(**{TRIAL: None})
     except OSError as e:
-        log(error_text('apagar a marca do teste da placa', e) or '')
+        log(error_text(t('apagar a marca do teste da placa'), e) or '')
     return devices if devices.choice != CPU else None

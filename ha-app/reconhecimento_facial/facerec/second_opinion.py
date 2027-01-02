@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .i18n import joined, t
 from .gallery import EmbeddingModel, Gallery, Identity, Match, normalize
 from .gallery.suspects import fingerprint
 from .log import error_text, log
@@ -101,7 +102,7 @@ class Worker:
             if self._model is None and self.available:
                 start = time.monotonic()
                 self._model = self._load()
-                log(f'Segundo modelo carregado em {time.monotonic() - start:.0f} s')
+                log(t('Segundo modelo carregado em {seconds:.0f} s', seconds=time.monotonic() - start))
             if self._model is not None:
                 start = time.perf_counter()
                 job.result = self._model(job.crop)
@@ -109,7 +110,7 @@ class Worker:
         except Exception as e:  # noqa: BLE001 - sem o segundo modelo, vale só o de sempre
             if self._model is None:
                 self._retry_at = time.monotonic() + LOAD_RETRY
-            if (text := error_text('segundo modelo', e)) is not None:
+            if (text := error_text(t('segundo modelo'), e)) is not None:
                 log(text)
         job.done = True
 
@@ -136,7 +137,7 @@ class SecondOpinion:
         try:
             self._dirty = not self.gallery.store.save_pairs(self.pairs, self.model)  # a amostra pode ainda não ter sido gravada
         except OSError as e:  # disco cheio: tenta de novo no próximo intervalo
-            if (text := error_text('gravar as amostras do segundo modelo', e)) is not None:
+            if (text := error_text(t('gravar as amostras do segundo modelo'), e)) is not None:
                 log(text)
 
     def tick(self) -> None:
@@ -151,8 +152,8 @@ class SecondOpinion:
             self._seen = self.gallery.index.stamp
             self._match_up({j.code for j in done})
         if done and not self._learning:
-            counts = ', '.join(f'{self.gallery.display_name(i)} {self.count(i)}' for i in self.gallery.identities if self.count(i))
-            log(f'Amostras do segundo modelo: {counts or "nenhuma"} (ele ajuda quem tem {MIN_PAIRS} ou mais)')
+            counts = joined(', ', [joined(' ', (self.gallery.display_name(i), str(self.count(i)))) for i in self.gallery.identities if self.count(i)])
+            log(t('Amostras do segundo modelo: {counts} (ele ajuda quem tem {min_pairs} ou mais)', counts=counts or t('nenhuma'), min_pairs=MIN_PAIRS))
         self.save()
 
     def _match_up(self, arrived: set[str]) -> None:

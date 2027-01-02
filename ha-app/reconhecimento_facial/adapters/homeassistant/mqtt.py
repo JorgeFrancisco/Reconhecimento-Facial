@@ -100,16 +100,15 @@ def accepted_cameras(cameras: list[CameraConfig], shared: str = '') -> list[Came
     for camera in cameras:
         slug = camera.slug
         if not slug.strip('_'):
-            log(f'Ambiente "{camera.room}" ignorado: o nome precisa ter letras ou números sem acento '
-                '(eles formam o identificador das entidades no HA)')
+            log(t('Ambiente "{room}" ignorado: o nome precisa ter letras ou números sem acento (eles formam o identificador das entidades no HA)', room=camera.room))
             continue
         uids = {f'{slug}{suffix}': f'"{camera.room}"' for suffix in ROOM_SUFFIXES}
         if not accepted and not shared:
             uids |= {f'{slug}{suffix}': 'as entidades comuns' for suffix in SHARED_SUFFIXES}
         clash = next((uid for uid in uids if uid in owner), None)
         if clash is not None:
-            log(f'Ambiente "{camera.room}" ignorado: as entidades dele no HA teriam o mesmo identificador '
-                f'(reconhecimento_facial_{clash}) que as de {owner[clash]}. Use um nome mais diferente')
+            log(t('Ambiente "{room}" ignorado: as entidades dele no HA teriam o mesmo identificador (reconhecimento_facial_{clash}) que as de {owner}. Use um nome '
+                  'mais diferente', room=camera.room, clash=clash, owner=owner[clash]))
             continue
         owner |= uids
         accepted.append(camera)
@@ -313,7 +312,7 @@ class Publisher:
         self._new_person = False
         self.cli: Any = NoBroker()
         if service is None:
-            log('Sem MQTT: o App só aparece na própria página')
+            log(t('Sem MQTT: o App só aparece na própria página'))
             return
         self.cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f'{PREFIX}_{self.shared_slug}')
         if service.get('username'):
@@ -360,9 +359,9 @@ class Publisher:
 
     def _on_connect(self, cli, _userdata=None, _flags=None, reason=None, _properties=None):
         if reason is not None and reason.is_failure:
-            log(f'O broker MQTT recusou a conexão: {reason}')  # o paho tenta de novo sozinho
+            log(t('O broker MQTT recusou a conexão: {reason}', reason=reason))  # o paho tenta de novo sozinho
             return
-        log('MQTT conectado')
+        log(t('MQTT conectado'))
         b = self.base
         forget_old(cli, self.shared_slug, OLD_SHARED_ENTITIES, OLD_SHARED_TOPICS)
         for room in self.rooms:
@@ -387,7 +386,7 @@ class Publisher:
         try:
             self._handle_message(cli, msg)
         except Exception as e:  # noqa: BLE001
-            if (text := error_text(f'comando {msg.topic}', e)) is not None:
+            if (text := error_text(t('comando {topic}', topic=msg.topic), e)) is not None:
                 log(text)
 
     def _handle_message(self, cli, msg) -> None:

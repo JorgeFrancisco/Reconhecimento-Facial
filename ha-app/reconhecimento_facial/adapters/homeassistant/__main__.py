@@ -38,7 +38,7 @@ from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.i18n import capital, joined, moment, number, t  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
-from facerec.log import error_text, keep_records, log  # noqa: E402
+from facerec.log import error_text, keep_records, log, speak  # noqa: E402
 from facerec.database import NewerDatabase
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
@@ -122,7 +122,7 @@ def open_gallery(settings: Settings) -> Gallery:
     try:
         gallery = Gallery(store, store.photos, settings.fixed_names)
     except GalleryRefused as e:
-        log(f'App parado: {e}. Nada foi alterado na galeria')
+        log(t('App parado: {e}. Nada foi alterado na galeria', e=e))
         raise SystemExit(1) from None
     gallery.store.remove_leftovers()
     gallery.apply_fixed_names()
@@ -136,7 +136,7 @@ def open_second(settings: Settings, gallery: Gallery, devices: Devices | None = 
     """Segundo modelo, para os rostos em dúvida. Ele só é carregado (e baixado) quando for usado."""
     if not settings.second_model:
         return None
-    log('Segundo modelo: ligado, só para os rostos em dúvida')
+    log(t('Segundo modelo: ligado, só para os rostos em dúvida'))
     return SecondOpinion(gallery, settings.threshold, settings.margin, second_recognizer_model(),
                          Worker(functools.partial(load_second_recognizer, settings.threads, devices)))
 
@@ -145,7 +145,8 @@ def camera_text(c) -> str:
     """Ambiente e endereços para o log, sem a senha."""
     if not c.detect_source:
         return f'{c.room} ({hide_password(c.source)})'
-    return f'{c.room} (detecção: {hide_password(c.detect_source)}; reconhecimento: {hide_password(c.source)})'
+    return t('{room} (detecção: {detect_source}; reconhecimento: {source})', room=c.room, detect_source=hide_password(c.detect_source),
+             source=hide_password(c.source))
 
 
 SAVE_ACTIVITY_EVERY = 60.0  # s entre gravações do total de reconhecimentos e do último visto
@@ -202,12 +203,13 @@ class HomeAssistantApp:
         self.settings = s = load_settings()
         s.cameras = accepted_cameras(s.cameras, s.shared)  # sem ambientes com entidades de mesmo identificador no HA
         if not s.cameras:
-            log('Nenhuma câmera cadastrada. Abra a página do App e acrescente a primeira na aba Câmeras')
+            log(t('Nenhuma câmera cadastrada. Abra a página do App e acrescente a primeira na aba Câmeras'))
         at_once = cameras_at_once(s.parallel_cameras, len(s.cameras))
         cores = cores_per_model(s.threads, at_once)
         limit_cpu(cores)
         self.together = Together(at_once, cpu.join)
-        log(f'Análise das câmeras: {at_once} ao mesmo tempo, {cores} núcleo(s) por modelo' if at_once > 1 else 'Análise das câmeras: em fila')
+        log(t('Análise das câmeras: {at_once} ao mesmo tempo, {cores} núcleo(s) por modelo', at_once=at_once,
+              cores=cores) if at_once > 1 else t('Análise das câmeras: em fila'))
         # câmeras de rede 16:9 (o principal, ou o secundário esticado para a proporção dele)
         detector, recognizer = load_detector(s.detector_size, WIDE, s.detector), load_recognizer()
         # detector pequeno para achar o rosto no recorte do stream principal (só com dois streams)
@@ -231,7 +233,7 @@ class HomeAssistantApp:
         self.gallery = open_gallery(s)
         opened = 1000 * (time.perf_counter() - began)
         self.exported = ExportedCopy()  # cópia no /share, apagada depois de 24 h
-        self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
+        self.guarded(t('exportar a galeria'), self.exported.start, s.export_gallery)
         self.video = GuidedVideo(s.video_folder)  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.history = History(storage.HISTORY, s.history_days, self.gallery.index.names)
@@ -264,11 +266,11 @@ class HomeAssistantApp:
         self.card = CardTime()  # uso da placa de vídeo, para as estatísticas
         self.second_done = 0, 0.0  # quanto o segundo modelo já trabalhou no último resumo
         self.motion = CameraMotion([] if mode.STANDALONE else [c.motion_entity for c in s.cameras])  # sensor de movimento das câmeras
-        log(f'Câmeras: {", ".join(camera_text(c) for c in s.cameras)}')
+        log(t('Câmeras: {cameras}', cameras=joined(', ', [camera_text(c) for c in s.cameras])))
         for line in video_card_report():
-            log(f'Placa de vídeo, driver {line}')
-        log(f'Limiar {s.threshold}, margem {s.margin}, aprende a partir de {s.learn_threshold} '
-            f'(qualidade mínima {s.learn_min_quality})')
+            log(t('Placa de vídeo, driver {line}', line=line))
+        log(t('Limiar {threshold}, margem {margin}, aprende a partir de {learn_threshold} (qualidade mínima {learn_min_quality})', threshold=s.threshold,
+              margin=s.margin, learn_threshold=s.learn_threshold, learn_min_quality=s.learn_min_quality))
         self.mesher: Any = None
         self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
@@ -287,9 +289,9 @@ class HomeAssistantApp:
             return
         try:
             total = self.history.bring_old_log(own_log(), {c.room: c.slug for c in self.settings.cameras})
-            log(f'Log das versões anteriores copiado para o banco: {total} registros. Daqui em diante, no log ficam a partida, os avisos e os erros')
+            log(t('Log das versões anteriores copiado para o banco: {total} registros. Daqui em diante, no log ficam a partida, os avisos e os erros', total=total))
         except Exception as e:  # noqa: BLE001 - tenta de novo na próxima partida
-            log(f'Log das versões anteriores não copiado para o banco ({type(e).__name__}: {e}). Nova tentativa na próxima partida')
+            log(t('Log das versões anteriores não copiado para o banco ({error}: {e}). Nova tentativa na próxima partida', error=type(e).__name__, e=e))
 
     def record_start(self, opened: float) -> None:
         """A versão e os tempos do cadastro, para comparar uma versão com outra nas Estatísticas."""
@@ -302,15 +304,15 @@ class HomeAssistantApp:
         try:
             self.loop()
         finally:  # App parando: grava o que ainda esperava o próximo intervalo
-            self.guarded('gravar a galeria', self.gallery.save, True)
+            self.guarded(t('gravar a galeria'), self.gallery.save, True)
             if self.hub.second is not None:
-                self.guarded('gravar o segundo modelo', self.hub.second.save, True)
-            self.guarded('vídeo do Juntar amostras', self.video.stop)
-            self.guarded('gravar as vistas da região de exclusão', self.panel.save_views)
-            self.guarded('pessoas no banco', self.keep_people, True)
+                self.guarded(t('gravar o segundo modelo'), self.hub.second.save, True)
+            self.guarded(t('vídeo do Juntar amostras'), self.video.stop)
+            self.guarded(t('gravar as vistas da região de exclusão'), self.panel.save_views)
+            self.guarded(t('pessoas no banco'), self.keep_people, True)
             keep_records(None)  # o que vier depois daqui sai no log
-            self.guarded('fechar o histórico', self.history.close)
-            self.guarded('cópia dos bancos do App', self.gallery.store.tick, True)
+            self.guarded(t('fechar o histórico'), self.history.close)
+            self.guarded(t('cópia dos bancos do App'), self.gallery.store.tick, True)
 
     def restart(self) -> None:
         """Reinicia só o programa, daqui a pouco: antes, a página recebe a resposta."""
@@ -320,40 +322,40 @@ class HomeAssistantApp:
         """Fecha as câmeras e o MQTT, para o programa recomeçar. Saindo assim, o HA mantém os últimos estados."""
         for room in self.rooms:
             if room.on:
-                self.guarded(f'fechar {room.camera.of_room}', room.close)
-        self.guarded('fechar o MQTT', self.pub.cli.disconnect)
+                self.guarded(t('fechar {of_room}', of_room=room.camera.of_room), room.close)
+        self.guarded(t('fechar o MQTT'), self.pub.cli.disconnect)
         time.sleep(CLOSING)
 
     def loop(self) -> None:
         interval = 1.0 / self.settings.fps
         while self.restart_at is None or time.monotonic() < self.restart_at:
             start = time.monotonic()  # com o relógio do sistema, ele voltar 1 h faria o laço dormir 1 h
-            self.guarded('página do App', self.panel.tick)
+            self.guarded(t('página do App'), self.panel.tick)
             self.hub.enroll_name = clean_name(self.tasks.enroll_name)
             for room in self.rooms:
-                self.guarded(f'vídeo {room.camera.of_room}', self.sync_room, room)
+                self.guarded(t('vídeo {of_room}', of_room=room.camera.of_room), self.sync_room, room)
             # um quadro de cada câmera por volta
-            self.together.run([functools.partial(self.guarded, f'análise {room.camera.of_room}', self.process_room, room)
+            self.together.run([functools.partial(self.guarded, t('análise {of_room}', of_room=room.camera.of_room), self.process_room, room)
                                for room in self.rooms])
             for room in self.rooms:
-                self.guarded(f'ângulo {room.camera.of_room}', self.publish_angle, room)
-                self.guarded(f'pessoa confirmada {room.camera.of_room}', self.publish_confirmed, room)
-                self.guarded(f'região de exclusão {room.camera.of_room}', self.publish_region, room)
-            self.guarded('vistas da região de exclusão', self.panel.save_views, time.monotonic())
-            self.guarded('cadastro', self.tick_commands)
-            self.guarded('vídeo do Juntar amostras', self.follow_video)
-            self.guarded('oferta de cadastro', self.publish_enrollment)
+                self.guarded(t('ângulo {of_room}', of_room=room.camera.of_room), self.publish_angle, room)
+                self.guarded(t('pessoa confirmada {of_room}', of_room=room.camera.of_room), self.publish_confirmed, room)
+                self.guarded(t('região de exclusão {of_room}', of_room=room.camera.of_room), self.publish_region, room)
+            self.guarded(t('vistas da região de exclusão'), self.panel.save_views, time.monotonic())
+            self.guarded(t('cadastro'), self.tick_commands)
+            self.guarded(t('vídeo do Juntar amostras'), self.follow_video)
+            self.guarded(t('oferta de cadastro'), self.publish_enrollment)
             for room in self.rooms:
-                presence = self.guarded(f'entidades {room.camera.of_room}', self.publish_presence, room)
+                presence = self.guarded(t('entidades {of_room}', of_room=room.camera.of_room), self.publish_presence, room)
                 if presence is not None:  # à parte: a lista com problema não segura o estado do ambiente
-                    self.guarded(f'lista {room.camera.of_room}', self.publish_list, room, presence)
-            self.guarded('gravar a galeria', self.gallery.save)
-            self.guarded('cópia exportada', self.exported.tick)
-            self.guarded('cópia da galeria', self.backup.tick)
-            self.guarded('cópia dos bancos do App', self.gallery.store.tick)
-            self.guarded('pessoas no banco', self.keep_people)
-            self.guarded('limpar o histórico', self.history.clean)
-            self.guarded('resumo de minuto', self.minute_report)
+                    self.guarded(t('lista {of_room}', of_room=room.camera.of_room), self.publish_list, room, presence)
+            self.guarded(t('gravar a galeria'), self.gallery.save)
+            self.guarded(t('cópia exportada'), self.exported.tick)
+            self.guarded(t('cópia da galeria'), self.backup.tick)
+            self.guarded(t('cópia dos bancos do App'), self.gallery.store.tick)
+            self.guarded(t('pessoas no banco'), self.keep_people)
+            self.guarded(t('limpar o histórico'), self.history.clean)
+            self.guarded(t('resumo de minuto'), self.minute_report)
             time.sleep(max(0.0, interval - (time.monotonic() - start)))
 
     def guarded(self, what: str, action, *args):
@@ -505,7 +507,7 @@ class HomeAssistantApp:
         guided, swap = hub.guided.active, hub.photo_swap.active
         message = action(ident, confirmation)
         if self.gallery.get(ident) is None:
-            self.guarded('apagar o vídeo do ID', self.video.forget, ident)
+            self.guarded(t('apagar o vídeo do ID'), self.video.forget, ident)
         if guided and not hub.guided.active:
             tasks.guided_text = hub.guided.status
         if swap and not hub.photo_swap.active:
@@ -526,7 +528,7 @@ class HomeAssistantApp:
         message = self.hub.start_guided(ident, room=self.tasks.room)
         capture = self.hub.guided.capture
         if capture is not None and capture is not before and self.tasks.record_guided:
-            self.guarded('gravar o vídeo do Juntar amostras', self._film, capture)
+            self.guarded(t('gravar o vídeo do Juntar amostras'), self._film, capture)
         return message
 
     def _film(self, capture) -> None:
@@ -536,7 +538,7 @@ class HomeAssistantApp:
             self.filmed = capture, room
 
     def cancel_guided(self) -> str:
-        self.guarded('descartar o vídeo do Juntar amostras', self.video.stop, True)
+        self.guarded(t('descartar o vídeo do Juntar amostras'), self.video.stop, True)
         return self.hub.cancel_guided()
 
     def delete_video(self, ident: str) -> str:
@@ -637,7 +639,7 @@ class HomeAssistantApp:
             return
         if live and tick >= self.mesh_retry_at:  # sem a malha, a lista sai só com as fotos
             self.mesh_retry_at = tick + MESH_RETRY
-            self.guarded(f'malha {room.camera.of_room}', self._draw_live, room, rows)
+            self.guarded(t('malha {of_room}', of_room=room.camera.of_room), self._draw_live, room, rows)
         entities.listed = Listed(str(tick), [self._card(r, entities.photo_on) for r, _ in rows], [r.live for r, _ in rows])
         room.list_key, room.list_sent_at = key, tick
 
@@ -704,13 +706,14 @@ def main() -> None:
     try:
         storage.database()
     except (NewerDatabase, OSError) as e:
-        log(f'App parado: {e}. Nada foi alterado')
+        log(t('App parado: {e}. Nada foi alterado', e=e))
         raise SystemExit(1) from None
+    speak(terms.log_language())
     terms.wait()  # instalação nova: nada é baixado antes do aceite
     app = HomeAssistantApp()
-    app.guarded('abrir a página do App', app.panel.start, mode.listen())
+    app.guarded(t('abrir a página do App'), app.panel.start, mode.listen())
     app.run()
-    log('Reiniciando para aplicar as alterações')
+    log(t('Reiniciando para aplicar as alterações'))
     app.close()
     os.execv(sys.executable, sys.orig_argv)  # o mesmo processo recomeça do zero, sem depender do HA
 

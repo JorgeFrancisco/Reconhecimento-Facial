@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..i18n import t
 from ..database import Database
 from ..log import error_text, log
 from .clean import VALID_ID, clean_entry
@@ -125,14 +126,14 @@ class PeopleStore:
                 try:
                     self._convert()
                 except OSError as e:  # disco cheio: tudo continua nos arquivos de antes, e `save` tenta de novo
-                    log(error_text('passar o cadastro para o banco do App', e) or '')
+                    log(error_text(t('passar o cadastro para o banco do App'), e) or '')
                     return self._items, True
         if not self.samples.known and not self._built.exists():
             stored, pairs = self._folder_samples()
             try:
                 self._build(stored, pairs)
             except OSError as e:
-                log(error_text('passar as amostras para o banco', e) or '')
+                log(error_text(t('passar as amostras para o banco'), e) or '')
                 return self._read(stored), True
         self._open_samples()
         if self.database.get('recovered'):
@@ -144,8 +145,8 @@ class PeopleStore:
         self.samples.start()
         made_with = self.samples.get('model')
         if self.model is not None and made_with not in (None, self.model.name):
-            raise OtherModelError(f'amostras feitas com outro modelo de reconhecimento ({made_with}; o deste App é {self.model.name}). Elas não se '
-                                  'comparam: volte à versão anterior do App ou cadastre as pessoas novamente')
+            raise OtherModelError(t('amostras feitas com outro modelo de reconhecimento ({made_with}; o deste App é {name}). Elas não se comparam: volte à versão '
+                                    'anterior do App ou cadastre as pessoas novamente', made_with=made_with, name=self.model.name))
         if self.model is not None and made_with is None:
             self.samples.set(model=self.model.name)
 
@@ -163,7 +164,8 @@ class PeopleStore:
                 if person_id not in known:
                     oldest = min((at for _, at in samples if at), default=time.time())
                     db.execute('INSERT INTO people (id, created_at) VALUES (?, ?)', (person_id, oldest))
-                    log(f'{person_id}: cadastro refeito pelas {len(samples)} amostras guardadas. O nome precisa ser informado de novo')
+                    log(t('{person_id}: cadastro refeito pelas {samples} amostras guardadas. O nome precisa ser informado de novo', person_id=person_id,
+                          samples=len(samples)))
                 db.executemany('INSERT INTO samples (person_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING', [(person_id, code) for code, _ in samples])
             self.database.set(recovered=None)
 
@@ -185,7 +187,7 @@ class PeopleStore:
             chosen = self._read_person(row, mine.get(person_id, []))
             if not chosen:
                 self._unread.add(person_id)
-                log(f'{person_id}: nenhuma amostra legível, a pessoa ficou fora do reconhecimento. As outras não são afetadas')
+                log(t('{person_id}: nenhuma amostra legível, a pessoa ficou fora do reconhecimento. As outras não são afetadas', person_id=person_id))
                 continue
             items.append({
                 'id': person_id, 'name': row[1], 'hue': row[2], 'created_at': row[3], 'photo_score': row[4], 'photo_score_version': row[5],
@@ -238,11 +240,11 @@ class PeopleStore:
         broken = [s.id for s in stored if s.sample is None]
         back = {s.id: s for s in self.samples.recover(broken, size)} if repair else {}
         if back:
-            log(f'Banco das amostras: {len(back)} amostras estragadas recuperadas da cópia de segurança')
+            log(t('Banco das amostras: {back} amostras estragadas recuperadas da cópia de segurança', back=len(back)))
         if repair:
             for s in stored:
                 if s.sample is None and s.id not in back:
-                    log(f'{s.person_id}: a amostra {s.code} está ilegível e ficou sem uso, sem apagar nada. As outras continuam')
+                    log(t('{person_id}: a amostra {code} está ilegível e ficou sem uso, sem apagar nada. As outras continuam', person_id=s.person_id, code=s.code))
         return [back[s.id]._replace(paired=s.paired) if s.id in back else s for s in stored]
 
     def _clean(self, stored: set[tuple[str, str]], listed: Collection[tuple[str, str]]) -> None:
@@ -253,7 +255,7 @@ class PeopleStore:
                 shutil.rmtree(self.folder / person_id, ignore_errors=True)
         if missing := sorted(set(listed) - stored):
             for person_id, code in missing:
-                log(f'{person_id}: a amostra {code} não existe mais. As outras continuam')
+                log(t('{person_id}: a amostra {code} não existe mais. As outras continuam', person_id=person_id, code=code))
             with self.database.change() as db:
                 db.executemany('DELETE FROM samples WHERE person_id = ? AND code = ?', missing)
 
@@ -378,7 +380,7 @@ class PeopleStore:
         try:
             self.samples.remove([(i, code) for i, codes in gone.items() for code in codes], people)
         except OSError as e:  # o banco do App já não as conhece: saem na próxima partida
-            if (text := error_text('apagar amostras', e)) is not None:
+            if (text := error_text(t('apagar amostras'), e)) is not None:
                 log(text)
 
     def save_held(self) -> None:
@@ -409,7 +411,7 @@ class PeopleStore:
         try:
             self.database.set(activity=activity)
         except OSError as e:
-            log(error_text('gravar os contadores', e) or '')
+            log(error_text(t('gravar os contadores'), e) or '')
 
     # --------------------------------------------------- segundo modelo ---
     def read_pairs(self, model: EmbeddingModel) -> dict[str, np.ndarray]:
@@ -424,7 +426,7 @@ class PeopleStore:
         if refused:
             for person in self._people.values():
                 person.paired -= refused - pairs.keys()
-            log(f'Segundo modelo: {len(refused)} amostras ilegíveis ou de outro modelo não serão usadas')
+            log(t('Segundo modelo: {refused} amostras ilegíveis ou de outro modelo não serão usadas', refused=len(refused)))
         return pairs
 
     def save_pairs(self, pairs: dict[str, np.ndarray], model: EmbeddingModel) -> bool:
@@ -455,7 +457,7 @@ class PeopleStore:
                 pairs = json.loads(self._single_second.read_text(encoding='utf-8'))
                 pairs = pairs if isinstance(pairs['pairs'], dict) and pairs['model'] else {}
             except (ValueError, KeyError, TypeError):
-                log(f'{SINGLE_SECOND} ilegível: o segundo modelo recomeça sem amostras')
+                log(t('{name} ilegível: o segundo modelo recomeça sem amostras', name=SINGLE_SECOND))
         return items, read_file(self._single_suspended), pairs
 
     def _convert(self) -> None:
@@ -484,7 +486,7 @@ class PeopleStore:
             self.database.set(**{READY: True, 'activity': {d['id']: {k: d[k] for k in ACTIVITY if d.get(k) is not None} for d in self._items}})
         self._old_pairs = {}
         if self._items:
-            log(f'Cadastro: {len(self._items)} pessoas e {len(stored)} amostras no banco do App, com as mesmas fotos')
+            log(t('Cadastro: {items} pessoas e {stored} amostras no banco do App, com as mesmas fotos', items=len(self._items), stored=len(stored)))
 
     def _folder_samples(self) -> tuple[list[Stored], dict[str, Pair]]:
         """(amostras, pares do segundo modelo) das pastas da 1.9.0 à 1.11.0."""
@@ -496,7 +498,7 @@ class PeopleStore:
                 if not CODE.fullmatch(folder.name) or not (folder / SAMPLE).exists():
                     continue
                 if (found := self._read_folder(folder)) is None:
-                    log(f'{person_id}: a amostra {folder.name} está ilegível e não foi para o banco')
+                    log(t('{person_id}: a amostra {name} está ilegível e não foi para o banco', person_id=person_id, name=folder.name))
                     continue
                 stored.append(Stored(0, person_id, folder.name, *found, (folder / SECOND).exists()))
                 with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
@@ -514,10 +516,11 @@ class PeopleStore:
         if not isinstance(raw, dict) or not isinstance(raw.get('version'), int):
             return None
         if raw['version'] > SAMPLE_VERSION:
-            raise NewerGalleryError(f'amostra no formato {raw["version"]}, mais novo que o deste App ({SAMPLE_VERSION}). Atualize o App')
+            raise NewerGalleryError(t('amostra no formato {version}, mais novo que o deste App ({sample_version}). Atualize o App', version=raw['version'],
+                                      sample_version=SAMPLE_VERSION))
         if self.model is not None and isinstance(made_with := raw.get('model'), str) and made_with != self.model.name:
-            raise OtherModelError(f'amostras feitas com outro modelo de reconhecimento ({made_with}; o deste App é {self.model.name}). Elas não se '
-                                  'comparam: volte à versão anterior do App ou cadastre as pessoas novamente')
+            raise OtherModelError(t('amostras feitas com outro modelo de reconhecimento ({made_with}; o deste App é {name}). Elas não se comparam: volte à versão '
+                                    'anterior do App ou cadastre as pessoas novamente', made_with=made_with, name=self.model.name))
         values = raw.get('v')
         entry, _ = clean_entry(raw, self.model.size if self.model is not None else len(values) if isinstance(values, list) else 0)
         if entry is None or raw.get('light') not in DRAWERS.values() or fingerprint(sample := unpack(entry)) != folder.name:
@@ -541,10 +544,10 @@ class PeopleStore:
             found = again.pop((s.person_id, s.code), None)
             if (found is None or found.sample is None or found.light != s.light or to_blob(found.sample) != to_blob(s.sample)
                     or info_values(found.sample.info) != info_values(s.sample.info if s.sample is not None else None)):
-                raise OSError(f'{s.person_id}: a amostra {s.code} gravada não confere com a de antes')
+                raise OSError(t('{person_id}: a amostra {code} gravada não confere com a de antes', person_id=s.person_id, code=s.code))
         written = {code: (model, to_blob(vector)) for code, model, vector in part.pairs()}
         if again or written != {code: (model, to_blob(v)) for code, (model, v) in pairs.items() if code in {s.code for s in stored}}:
-            raise OSError('o banco das amostras gravado não confere com os arquivos de antes')
+            raise OSError(t('o banco das amostras gravado não confere com os arquivos de antes'))
         os.replace(part.path, self._built)
 
     def _copy_photo(self, identity_id: str) -> None:
@@ -556,7 +559,7 @@ class PeopleStore:
             target.parent.mkdir()
             target.write_bytes(photo)
             if target.read_bytes() != photo:
-                raise OSError(f'{identity_id}: a foto gravada não confere')
+                raise OSError(t('{identity_id}: a foto gravada não confere', identity_id=identity_id))
 
     def _finish_conversion(self) -> None:
         """O que foi convertido e conferido toma o lugar, e os arquivos de antes são apagados. Pode continuar de onde parou."""
@@ -595,7 +598,7 @@ class PeopleStore:
     def exchange(self) -> Iterator[tuple[str, str]]:
         """Os arquivos de todas as pessoas, no formato de troca: (nome, conteúdo). A galeria vem por último."""
         if not self.ready:
-            raise OSError('o cadastro ainda não foi convertido')
+            raise OSError(t('o cadastro ainda não foi convertido'))
         whole = self.bundle()
         if self.held.samples or self.held.released or self.held.different:
             yield SUSPENDED, file_text(self.held)
@@ -622,7 +625,7 @@ class PeopleStore:
         data = self.path.parent
         for path in [*(p for name in LEFTOVERS for p in data.glob(name)), *filter(expired, broken_files(data))]:
             shutil.rmtree(path) if path.is_dir() else path.unlink()
-            log(f'Arquivo sem uso apagado ({path.name})')
+            log(t('Arquivo sem uso apagado ({name})', name=path.name))
 
     def forget(self, identity_id: str) -> None:
         """O ID foi apagado: as amostras dele também saem do que ainda não foi convertido e dos arquivos estragados."""

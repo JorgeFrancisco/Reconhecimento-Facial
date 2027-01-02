@@ -16,6 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from facerec.i18n import t
 from facerec.log import log, note
 
 from . import storage
@@ -35,7 +36,7 @@ class GalleryBackup:
         self.folder = folder
         self._next = 0.0
         if folder is not None:
-            log(f'Cópia diária da galeria em {folder} (as {KEEP} últimas)')
+            log(t('Cópia diária da galeria em {folder} (as {keep} últimas)', folder=folder, keep=KEEP))
 
     def tick(self) -> None:
         if self.folder is None or time.monotonic() < self._next:
@@ -78,7 +79,7 @@ def restore(source: Path) -> int:
     with zipfile.ZipFile(source) as pack:
         names = pack.namelist()
         if 'gallery.json' not in names or pack.testzip():
-            raise ValueError('cópia incompleta ou estragada')
+            raise ValueError(t('cópia incompleta ou estragada'))
         content = {name: pack.read(name) for name in names if name in _files() or PHOTO.fullmatch(name)}
     people = storage.people()
     if people.ready:

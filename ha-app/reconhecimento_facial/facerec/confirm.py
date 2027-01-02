@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .i18n import t
 from .config import Settings
 from .gallery import Gallery, Identity, Match
 from .log import error_text, log, note
@@ -154,7 +155,7 @@ class Confirmer:
         except Exception as e:  # noqa: BLE001 - sem os modelos, ninguém é confirmado, mas a presença segue
             self._sequences.pop(track_id, None)
             self.refused['erro'] += 1
-            if (text := error_text(f'pessoa confirmada {self.room}', e)) is not None:
+            if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
                 log(text)
 
     def _forget_expired(self, now: float) -> None:
@@ -169,7 +170,7 @@ class Confirmer:
         try:
             live = self.quality.live(frame, face)
         except Exception as e:  # noqa: BLE001 - a confirmação segue até a pessoa sair de vista
-            if (text := error_text(f'pessoa confirmada {self.room}', e)) is not None:
+            if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
                 log(text)
             return
         identity = match.identity

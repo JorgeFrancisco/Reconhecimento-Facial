@@ -3,6 +3,11 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.0
+
+- **App log in English:** the startup, warnings and errors come out in the same language as the entities in HA. Before the initial notice is accepted, the
+  language of HA is used. Installations in Portuguese do not change.
+
 ## 1.14.1
 
 - **New name:** the App is now called **Face Recognition** in the store, in the list of Apps and in the side menu. It is the same App: the gallery, the settings,

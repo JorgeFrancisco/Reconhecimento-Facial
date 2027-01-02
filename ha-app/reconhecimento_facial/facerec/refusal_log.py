@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .i18n import t
 from .log import error_text, log, record
 from .records import REFUSALS
 from .vision.light import face_brightness
@@ -43,5 +44,5 @@ class RefusalLog:
                 'reason': reason, 'similarity': round(float(sim), 2), 'live': None if live is None else round(float(live), 2), 'side': round(face_side(face)),
                 'x': round(x, 2), 'y': round(y, 2), 'yaw': round(float(yaw)), 'pitch': round(float(pitch)), 'brightness': round(float(bright))}])
         except Exception as e:  # noqa: BLE001 - é só registro: a confirmação e a presença seguem
-            if (text := error_text(f'registrar a recusa {self.room}', e)) is not None:
+            if (text := error_text(t('registrar a recusa {room}', room=self.room), e)) is not None:
                 log(text)

@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.0
+
+- **Log do App em inglês:** a partida, os avisos e os erros saem no mesmo idioma das entidades no HA. Antes do aceite do aviso inicial, vale o idioma do HA.
+  Em instalações em português nada muda.
+
 ## 1.14.1
 
 - **Nome novo:** o App passa a se chamar **Face Recognition** na loja, na lista de Apps e no menu lateral. É o mesmo App: o cadastro, os ajustes, as entidades

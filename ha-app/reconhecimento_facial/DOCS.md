@@ -47,7 +47,7 @@ without a copy, only that sample leaves recognition. With a full disk, the App k
 The samples database also records which recognition model produced them. If the model is another one, the App stops and explains it in the log, without
 changing anything: the samples of one model do not work with another.
 
-The App log is in Portuguese.
+The App log uses the same language as the entities.
 
 ## Security limits
 

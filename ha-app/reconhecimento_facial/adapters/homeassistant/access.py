@@ -15,7 +15,7 @@ import secrets
 import threading
 import time
 
-from facerec.i18n import t
+from facerec.i18n import LANGUAGES, t, translated
 from facerec.database import Database
 from facerec.log import log
 
@@ -48,15 +48,16 @@ class Access:
         self._load()
         self.code = '' if self._hash else secrets.token_hex(4)
         if self.code:
-            log(f'Página do App sem senha. Abra a página e crie uma com este código: {self.code}')
-            log(f'No password yet. Open the page and create one with this code: {self.code}')
+            first = t('Página do App sem senha. Abra a página e crie uma com este código: {code}', code=self.code)
+            for language in LANGUAGES:  # ainda não se sabe o idioma de quem instalou
+                log(str(translated(first, language)))
 
     def _load(self) -> None:
         kept = self.database.get('access') or {}
         try:
             self._salt, self._hash = bytes.fromhex(kept.get('salt', '')), str(kept.get('hash', ''))
         except (ValueError, TypeError):  # sem senha para conferir, só entra quem lê o log
-            log('Senha da página ilegível: será preciso criá-la de novo')
+            log(t('Senha da página ilegível: será preciso criá-la de novo'))
         if self._hash:
             self._sessions = dict(self.database.rows('SELECT mark, until FROM sessions'))
 
@@ -79,7 +80,7 @@ class Access:
 
     @staticmethod
     def _refuse(e: OSError) -> None:
-        log(f'Não foi possível gravar a senha ou a sessão da página: {type(e).__name__}')
+        log(t('Não foi possível gravar a senha ou a sessão da página: {error}', error=type(e).__name__))
         raise Refused(t('Não foi possível gravar. Verifique o espaço em disco')) from None
 
     # ------------------------------------------------------------- página ---
@@ -106,7 +107,7 @@ class Access:
                     self._wrong(address, t('Código incorreto'))
                 self._choose(request)
                 self.code = ''
-                log('Senha da página do App criada')
+                log(t('Senha da página do App criada'))
             self._errors.pop(address, None)
             return self._open()
 
@@ -117,7 +118,7 @@ class Access:
             self._check(self._text(request, 'current'), address)
             self._choose(request)
             self._errors.pop(address, None)
-            log('Senha da página do App alterada. As outras sessões foram encerradas')
+            log(t('Senha da página do App alterada. As outras sessões foram encerradas'))
             return self._open()
 
     def valid(self, token: str) -> bool:
@@ -174,7 +175,7 @@ class Access:
             del self._errors[next(iter(self._errors))]
         self._errors[address] = count, time.monotonic() + wait
         if wait:
-            log(f'Página do App: {count} tentativas de entrar recusadas de {address}')
+            log(t('Página do App: {count} tentativas de entrar recusadas de {address}', count=count, address=address))
         raise Refused(text)
 
 

@@ -116,6 +116,15 @@ class ListTest(unittest.TestCase):
                 self.assertEqual([], [model for model in have if model not in wanted], 'não são mais usados')
                 self.assertEqual([], [model for model, text in have.items() if fields(model) != fields(text)], 'campos diferentes')
 
+    def test_the_log_has_no_loose_text(self):
+        for path in (p for folder in FOLDERS for p in folder.rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                name = getattr(node.func, 'id', getattr(node.func, 'attr', '')) if isinstance(node, ast.Call) else ''
+                if name in ('log', 'error_text', 'guarded', '_saved') and node.args and isinstance(node.args[0], (ast.Constant, ast.JoinedStr)):
+                    pieces = node.args[0].values if isinstance(node.args[0], ast.JoinedStr) else [node.args[0]]
+                    loose = ''.join(p.value for p in pieces if isinstance(p, ast.Constant)).replace('ffmpeg', '')
+                    self.assertNotRegex(loose, r'[^\W\d_]{2}', f'{path.name}, linha {node.lineno}: falta o t()')
+
     def test_the_translation_does_not_break_the_page(self):
         for path in APP.glob('*.html'):
             for model in re.findall('«(.*?)»', path.read_text(encoding='utf-8')):
@@ -231,6 +240,17 @@ class EnglishEntitiesTest(AppTest):
         self.assertEqual(('Nobody', 'Nobody', 'Ana', 91, 88), (sent['reconhecimento_facial/sala/estado'], confirmed['text'], *(
             confirmed['last'][key] for key in ('name', 'confidence', 'liveness'))))
         self.assertRegex(confirmed['last']['when'], r'^20\d\d-\d\d-\d\d ')
+
+    def test_the_language_of_the_log(self):
+        def asked(new: bool, ha: str | None = None, standalone: bool = False) -> str:
+            with mock.patch.object(terms, 'needed', lambda: new), mock.patch.object(terms, 'ha_language', lambda: ha), \
+                    mock.patch.object(terms.mode, 'STANDALONE', standalone):
+                return terms.log_language()
+
+        self.assertEqual([PT, EN, EN, EN], [asked(True, 'pt-BR'), asked(True, 'de'), asked(True), asked(True, 'pt-BR', True)])
+        self.assertEqual(PT, asked(False, 'en'))  # instalada antes da 1.14.0
+        storage.save_terms({'version': 1}, EN)
+        self.assertEqual(EN, asked(False, 'pt-BR'))
 
     def test_the_language_of_the_page_does_not_change_it(self):
         self.app.settings.language = EN

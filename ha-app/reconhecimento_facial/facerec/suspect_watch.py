@@ -165,7 +165,7 @@ class SuspectWatch:
             return warning
         except Exception as e:  # noqa: BLE001
             self._stop()
-            if (text := error_text('conferir as amostras', e)) is not None:
+            if (text := error_text(t('conferir as amostras'), e)) is not None:
                 log(text)
             return ''
 
@@ -442,10 +442,10 @@ class SuspectWatch:
             raw = json.loads(old.read_text(encoding='utf-8'))
             needed = {'id', 'pessoa', 'tipo', 'parece', 'parece_id', 'evidencias', 'amostras', 'desde'}
             if not all(needed <= a.keys() for a in [*raw['alertas'].values(), *raw['historico']]):
-                raise ValueError('alerta incompleto')
+                raise ValueError(t('alerta incompleto'))
             self.alerts, self.history = raw['alertas'], raw['historico']
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            log(f'Registro de amostras suspeitas ilegível ({type(e).__name__}): será reiniciado. A galeria não é afetada')
+            log(t('Registro de amostras suspeitas ilegível ({error}): será reiniciado. A galeria não é afetada', error=type(e).__name__))
             old.unlink()  # os alertas são refeitos pela conferência
             return
         if self._save():
@@ -468,7 +468,7 @@ class SuspectWatch:
                 db.execute('DELETE FROM alerts')
                 db.executemany('INSERT INTO alerts (person_id, key, since, until, content) VALUES (?, ?, ?, ?, ?)', rows)
         except (OSError, sqlite3.IntegrityError) as e:  # a pessoa pode ainda não ter sido gravada
-            if (text := error_text('gravar o registro de amostras suspeitas', e)) is not None:
+            if (text := error_text(t('gravar o registro de amostras suspeitas'), e)) is not None:
                 log(text)
             return False
         self._saved = rows

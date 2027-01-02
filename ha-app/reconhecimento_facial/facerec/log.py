@@ -10,6 +10,7 @@ import traceback
 from collections.abc import Callable
 
 from . import records
+from .i18n import PT, t, translated
 
 Keep = Callable[[str, list[dict]], bool]  # grava as linhas numa tabela; devolve se conseguiu
 
@@ -19,6 +20,12 @@ _reported: dict[str, float] = {}  # erro -> quando foi escrito
 
 class _Store:
     keep: Keep | None = None
+    language = PT
+
+
+def speak(language: str) -> None:
+    """O idioma do log. Os registros vão para o banco sempre em português."""
+    _Store.language = language
 
 
 def keep_records(keep: Keep | None) -> None:
@@ -42,7 +49,8 @@ def note(text: str, room: str = '') -> None:
 
 
 def log(msg: str) -> None:
-    line = f'{time.strftime("%d/%m/%Y %H:%M:%S")} {msg}'
+    day = '%d/%m/%Y' if _Store.language == PT else '%Y-%m-%d'
+    line = f'{time.strftime(f"{day} %H:%M:%S")} {translated(msg, _Store.language)}'
     try:
         print(line, flush=True)
     except UnicodeEncodeError:
@@ -60,4 +68,5 @@ def error_text(where: str, error: Exception) -> str | None:
     for old in [k for k, t in _reported.items() if now - t >= REPEAT_ERROR]:
         del _reported[old]
     _reported[key] = now
-    return f'ERRO em {key}. O App continua\n{"".join(traceback.format_exception(error)).rstrip()}'
+    return t('ERRO em {where}: {kind}: {error}. O App continua\n{trace}', where=where, kind=type(error).__name__, error=error,
+             trace=''.join(traceback.format_exception(error)).rstrip())

@@ -13,6 +13,7 @@ import numpy as np
 import cv2
 import onnxruntime as ort
 
+from .i18n import t
 from .device import Devices, DeviceSession
 from .gallery import EmbeddingModel
 from .log import error_text, log
@@ -78,11 +79,11 @@ def load_detector(input_size: int, aspect: float = 1.0, model: str = DETECTORS[0
     if model == 'retinaface':
         return load_retinaface(input_size, aspect)
     if model != 'scrfd':
-        log(f'Modelo de detecção "{model}" não existe: usando scrfd')
+        log(t('Modelo de detecção "{model}" não existe: usando scrfd', model=model))
     try:
         return load_scrfd(input_size, aspect)
     except Exception as e:  # noqa: BLE001 - sem o modelo novo, o App segue com o anterior
-        if (text := error_text('carregar o detector SCRFD, usando o RetinaFace', e)) is not None:
+        if (text := error_text(t('carregar o detector SCRFD, usando o RetinaFace'), e)) is not None:
             log(text)
         return load_retinaface(input_size, aspect)
 

@@ -18,6 +18,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import NamedTuple
 
+from ..i18n import t
 from ..log import error_text, log
 from . import suspects
 from .crowd import Crowd
@@ -93,7 +94,7 @@ class Checks:
         if isinstance(e, Closed):
             return
         self.discard()
-        if (text := error_text('guardar a conferência das amostras', e)) is not None:
+        if (text := error_text(t('guardar a conferência das amostras'), e)) is not None:
             log(text)
 
     def load(self, crowd: Crowd) -> Kept:

@@ -12,14 +12,15 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
-from facerec.i18n import t
-from facerec.log import log
+from facerec.i18n import nearest, t
+from facerec.log import log, speak
 
 from . import mode, storage
 from .access import Access
 from .language import Languages
 from .panel import LOGIN_PAGE, SUPERVISOR_IP, _Handler
 from .people import Refused
+from .supervisor import ha_language
 
 VERSION = 1  # muda se o aviso mudar a ponto de precisar de um aceite novo
 PAGE = Path(__file__).with_name('terms.html')
@@ -46,6 +47,11 @@ TERMS = {
     'starting': t('Baixando os modelos e iniciando. Isso pode levar alguns minutos, e esta página abre sozinha ao terminar. Se demorar mais de 10 minutos, '
                   'consulte o log do App.'),
 }
+
+
+def log_language() -> str:
+    """O idioma do log: o das entidades. Antes do aceite, o do HA; sem o HA, o inglês."""
+    return nearest(None if mode.STANDALONE else ha_language()) if needed() else storage.entity_language()
 
 
 def needed() -> bool:
@@ -95,8 +101,9 @@ def wait() -> None:
         return
     accepted = threading.Event()
     server = serve(accepted, mode.listen())
-    log('Instalação nova: abra a página do App e aceite o aviso inicial. Nenhum modelo é baixado antes disso')
+    log(t('Instalação nova: abra a página do App e aceite o aviso inicial. Nenhum modelo é baixado antes disso'))
     accepted.wait()
     server.shutdown()
     server.server_close()  # a página do App usa a mesma porta
-    log('Aviso inicial aceito: baixando os modelos e iniciando')
+    speak(storage.entity_language())
+    log(t('Aviso inicial aceito: baixando os modelos e iniciando'))

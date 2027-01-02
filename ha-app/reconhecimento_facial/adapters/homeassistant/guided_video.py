@@ -75,7 +75,7 @@ class GuidedVideo:
         folder = self._chosen()[0]
         folder.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(folder).free < MIN_FREE:
-            log('Vídeo do Juntar amostras não gravado: menos de 2 GB livres no disco')
+            log(t('Vídeo do Juntar amostras não gravado: menos de 2 GB livres no disco'))
             return
         self._part = folder / f'{identity_id}.part'
         errors = tempfile.TemporaryFile()
@@ -110,7 +110,7 @@ class GuidedVideo:
             note('Vídeo do Juntar amostras descartado')
         elif not part.exists() or part.stat().st_size == 0:
             part.unlink(missing_ok=True)
-            log(f'Vídeo do Juntar amostras não gravado: {hide_password(said[-1]) if said else "a câmera não mandou vídeo"}')
+            log(t('Vídeo do Juntar amostras não gravado: {said}', said=hide_password(said[-1]) if said else t('a câmera não mandou vídeo')))
         else:
             size = part.stat().st_size / 1024**2
             ready = part.with_suffix('.mp4')
@@ -160,7 +160,7 @@ class GuidedVideo:
                     path.unlink()
                     note(f'{path.name} apagado: o vídeo do Juntar amostras fica 1 hora')
             except OSError as e:
-                if (text := error_text(f'apagar o vídeo {path.name}', e)) is not None:
+                if (text := error_text(t('apagar o vídeo {name}', name=path.name), e)) is not None:
                     log(text)
 
     def kept(self, identity_id: str) -> tuple[Path, float] | None:

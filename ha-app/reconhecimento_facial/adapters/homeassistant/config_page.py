@@ -55,7 +55,7 @@ def load(options: dict) -> Settings:
     elif not kept.get('cameras') and (cameras := given_cameras(options, kept.get('shared', ''))):
         kept = {**kept, 'cameras': [camera_options(c) for c in cameras]}
         if storage.save_settings(kept):
-            log('Câmeras copiadas das opções do App no HA. Daqui em diante, valem as da página do App')
+            log(t('Câmeras copiadas das opções do App no HA. Daqui em diante, valem as da página do App'))
     found = Settings.from_options({**{k: options[k] for k in ONLY_IN_HA if k in options}, **kept})
     if not kept.get('cameras'):
         found.cameras = []  # a de exemplo não vale

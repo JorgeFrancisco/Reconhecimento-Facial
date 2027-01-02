@@ -181,6 +181,8 @@ def translated(content: Any, language: str) -> Any:
     """O mesmo conteúdo (textos, listas e dicionários) no idioma pedido. O que não é `Text`, como o nome de alguém, não muda."""
     if isinstance(content, Text):
         return content.to(language)
+    if isinstance(content, Exception) and content.args and isinstance(content.args[0], Text):
+        return content.args[0].to(language)
     if isinstance(content, dict):
         return {translated(k, language): translated(v, language) for k, v in content.items()}
     if isinstance(content, (list, tuple)):

@@ -26,6 +26,7 @@ from collections import deque
 import cv2
 import numpy as np
 
+from ..i18n import joined, t
 from ..log import log, note
 from .compact import CompactImage
 
@@ -216,24 +217,24 @@ def video_card_drivers() -> tuple[tuple[str, str, bool], ...]:
 
 
 def _probe_driver(driver: str) -> tuple[str, str, bool]:
-    label = driver or 'padrão'
+    label = driver or t('padrão')
     env = dict(os.environ, **({'LIBVA_DRIVER_NAME': driver} if driver else {}))
     try:
         out = subprocess.run(['vainfo', '--display', 'drm', '--device', RENDER_DEVICE], env=env,
                              capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return driver, f'{label}: {exc}', False
+        return driver, joined(': ', (label, str(exc))), False
     lines = (out.stdout + out.stderr).splitlines()
     name = next((ln.split(':', 1)[1].strip() for ln in lines if 'Driver version' in ln), None)
     if name is None:
-        last = next((ln for ln in reversed(lines) if ln.strip()), 'sem mensagem').strip()
-        return driver, f'{label}: não abriu ({last})', False
+        last = next((ln for ln in reversed(lines) if ln.strip()), t('sem mensagem'))
+        return driver, t('{label}: não abriu ({last})', label=label, last=last), False
     hevc = any('VAProfileHEVCMain' in ln and 'VLD' in ln for ln in lines)
     h264 = any('H264' in ln and 'VLD' in ln for ln in lines)
     scale = any('VAEntrypointVideoProc' in ln for ln in lines)
-    yes_no = {True: 'sim', False: 'não'}
-    return driver, (f'{label}: {name}; decodifica HEVC {yes_no[hevc]}, H.264 {yes_no[h264]}; '
-                    f'redimensiona {yes_no[scale]}'), scale
+    yes_no = {True: t('sim'), False: t('não')}
+    return driver, t('{label}: {name}; decodifica HEVC {hevc}, H.264 {h264}; redimensiona {scale}', label=label, name=name, hevc=yes_no[hevc],
+                     h264=yes_no[h264], scale=yes_no[scale]), scale
 
 
 def video_card_report() -> list[str]:
@@ -309,7 +310,7 @@ class Camera:
         self._blank_tries = 0  # conexões seguidas que só deram imagem lisa
         self._delays: list[float] = []  # atraso de cada imagem desde a última medida (s)
         self.webcam_size = webcam_size
-        self.status = 'Conectando...'
+        self.status = t('Conectando...')
         self.connected = False
         self.frame: Image | None = None
         self.seq = 0
@@ -346,13 +347,13 @@ class Camera:
         while self.running:
             cap = self._open()
             if cap is None:
-                self.status = f'Câmera indisponível, nova tentativa em {wait} s'
+                self.status = t('Câmera indisponível, nova tentativa em {wait} s', wait=wait)
                 log(self.status)
                 time.sleep(wait)
                 wait = min(wait * 2, MAX_RETRY)
                 continue
             note('Câmera conectada')
-            self.status, self.connected, wait = 'Conectado', True, FIRST_RETRY
+            self.status, self.connected, wait = t('Conectado'), True, FIRST_RETRY
             failures, last_ok = 0, time.monotonic()
             while self.running and failures < MAX_FAILED_READS and time.monotonic() - last_ok < NO_FRAME_RECONNECT:
                 ok, frame = cap.read()
@@ -367,7 +368,7 @@ class Camera:
             self._disconnected()
             cap.release()
             if self.running:
-                self.status = 'Vídeo parou, reconectando'
+                self.status = t('Vídeo parou, reconectando')
                 log(self.status)
                 time.sleep(wait)
 
@@ -379,8 +380,8 @@ class Camera:
             except BlankVideo as e:
                 self._disconnected()
                 self._blank_tries += 1
-                self.status = 'Vídeo sem imagem, reconectando'
-                log(f'{self.status}: {e}')
+                self.status = t('Vídeo sem imagem, reconectando')
+                log(joined(': ', (self.status, e.args[0])))
                 time.sleep(1.0)
                 continue
             except Exception as e:  # noqa: BLE001 - ex.: sem memória para abrir o ffmpeg; sem isto a câmera nunca mais voltava
@@ -388,28 +389,28 @@ class Camera:
             self._disconnected()
             if not self.running:
                 return
-            detail = hide_password(messages[-1]) if messages else 'sem detalhe'
+            detail = hide_password(messages[-1]) if messages else t('sem detalhe')
             if frames == 0 and self.scale_driver is not None and hardware_failed(messages):
                 self.scale_driver = None  # tenta de novo reduzindo a imagem no processador
-                log('Placa de vídeo não reduziu a imagem; reduzindo no processador. Últimas mensagens do ffmpeg:')
+                log(t('Placa de vídeo não reduziu a imagem; reduzindo no processador. Últimas mensagens do ffmpeg:'))
                 for line in messages:
                     log(f'  ffmpeg: {hide_password(line)}')
                 continue
             if frames == 0 and self.hardware and hardware_failed(messages):
                 self.hardware = False  # tenta de novo já no processador
-                log('Placa de vídeo não decodificou a câmera; usando o processador. Últimas mensagens do ffmpeg:')
+                log(t('Placa de vídeo não decodificou a câmera; usando o processador. Últimas mensagens do ffmpeg:'))
                 for line in messages:
                     log(f'  ffmpeg: {hide_password(line)}')
                 continue
             if frames == 0:
-                self.status = f'Câmera indisponível, nova tentativa em {wait} s'
-                log(f'{self.status} ({detail})')
+                self.status = t('Câmera indisponível, nova tentativa em {wait} s', wait=wait)
+                log(joined('', (self.status, ' (', detail, ')')))
                 time.sleep(wait)
                 wait = min(wait * 2, MAX_RETRY)
                 continue
             wait = FIRST_RETRY
-            self.status = 'Vídeo parou, reconectando'
-            log(f'{self.status} ({detail})')
+            self.status = t('Vídeo parou, reconectando')
+            log(joined('', (self.status, ' (', detail, ')')))
             time.sleep(wait)
 
     def _disconnected(self) -> None:
@@ -467,7 +468,7 @@ class Camera:
                 if delivered == 1:
                     note(f'Câmera conectada (ffmpeg decodificando {self._decoder(gpu_scale)}, {width}x{height}, '
                         f'{self._color_text(messages.color) if compact else ""}até {self.max_fps:g} quadros/s), abriu em {arrived - opened:.1f} s')
-                    self.status, self.connected = 'Conectado', True
+                    self.status, self.connected = t('Conectado'), True
                 with self.cond:
                     self.frame, self.seq = frame, self.seq + 1
                     self.cond.notify_all()
@@ -518,10 +519,10 @@ class Camera:
         lasted = arrived - self._blank_since
         if lasted >= blank_patience(self._blank_tries) and frames > 1:
             color = ', '.join(f'{v:.0f}' for v in pixels(frame).mean(axis=0))
-            kind = 'verde' if green(frame) else 'de uma cor só'
+            kind = t('verde') if green(frame) else t('de uma cor só')
             last = ' | '.join(hide_password(m) for m in list(messages.tail)[-3:])
-            raise BlankVideo(f'imagem {kind} (BGR {color}) por {lasted:.0f} s, em {frames} imagens. '
-                             f'Últimas mensagens do ffmpeg: {last}')
+            raise BlankVideo(t('imagem {kind} (BGR {color}) por {lasted:.0f} s, em {frames} imagens. Últimas mensagens do ffmpeg: {last}', kind=kind, color=color,
+                               lasted=lasted, frames=frames, last=last))
         return True
 
     def _decoder(self, gpu_scale: bool) -> str:

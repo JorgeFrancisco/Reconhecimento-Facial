@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from .i18n import t
 from .log import error_text, log
 
 VERSION = 2  # 2: as amostras passaram para o samples.db; quem não o conhece não pode abrir este
@@ -80,7 +81,7 @@ class NewerDatabase(RuntimeError):
 
 
 class Database:
-    label = 'Banco do App'
+    label = t('Banco do App')
     version = VERSION
     tables: dict[str, str] = TABLES
     keyed: set[str] = KEYED
@@ -118,18 +119,18 @@ class Database:
             try:
                 self._check()
             except sqlite3.OperationalError as e:  # sem permissão, disco com erro: o arquivo pode estar bom e fica como está
-                raise DatabaseFailure(f'{self.label} indisponível: {e}') from e
+                raise DatabaseFailure(t('{label} indisponível: {e}', label=self.label, e=e)) from e
             except sqlite3.DatabaseError as e:
                 asides.append(aside := self._set_aside())
-                log(f'{self.label} ilegível ({e}): guardado como {aside.name}, sem apagar nada')
+                log(t('{label} ilegível ({e}): guardado como {name}, sem apagar nada', label=self.label, e=e, name=aside.name))
                 continue
             if source == self.copy:
-                log(f'{self.label} recuperado da cópia de segurança')
+                log(t('{label} recuperado da cópia de segurança', label=self.label))
                 self.set(recovered=True)
                 self._salvage(asides)
             return
         if known:
-            log(f'{self.label} reiniciado: a cópia de segurança também não pôde ser usada')
+            log(t('{label} reiniciado: a cópia de segurança também não pôde ser usada', label=self.label))
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             _private(self.path)
@@ -138,7 +139,7 @@ class Database:
                 self.set(recovered=True)
                 self._salvage(asides)
         except (sqlite3.Error, FileExistsError) as e:
-            raise DatabaseFailure(f'{self.label}: não foi possível criar: {e}') from e
+            raise DatabaseFailure(t('{label}: não foi possível criar: {e}', label=self.label, e=e)) from e
 
     def _salvage(self, asides: list[Path]) -> None:
         """Chamado depois de recomeçar pela cópia, ou vazio: `asides` são os arquivos estragados, guardados."""
@@ -169,7 +170,8 @@ class Database:
                 raise sqlite3.DatabaseError(str(found)[:80])
             version, = db.execute('PRAGMA user_version').fetchone()
             if version > self.version:
-                raise NewerDatabase(f'{self.label} de uma versão mais nova (estrutura {version}; a deste App é {self.version}). Atualize o App')
+                raise NewerDatabase(t('{label} de uma versão mais nova (estrutura {version}; a deste App é {own}). Atualize o App', label=self.label,
+                                      version=version, own=self.version))
             if version < self.version:
                 self._create(db, new=version == 0)
 
@@ -244,11 +246,11 @@ class Database:
                 with contextlib.closing(self._connect()) as db, contextlib.closing(sqlite3.connect(self._tmp)) as new:
                     db.backup(new)
                     if new.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
-                        raise sqlite3.DatabaseError('a cópia não confere')
+                        raise sqlite3.DatabaseError(t('a cópia não confere'))
                 with open(self._tmp, 'rb+') as file:
                     os.fsync(file.fileno())
                 os.replace(self._tmp, self.copy)
                 self._changed = False
             except (OSError, sqlite3.Error) as e:
-                if (text := error_text(f'gravar a cópia de segurança ({self.path.name})', e)) is not None:
+                if (text := error_text(t('gravar a cópia de segurança ({name})', name=self.path.name), e)) is not None:
                     log(text)

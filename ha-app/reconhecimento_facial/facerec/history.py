@@ -80,12 +80,12 @@ class History:
         try:
             self._db = self._open()
         except sqlite3.OperationalError as e:  # sem espaço, sem permissão: o arquivo pode estar bom, então fica como está
-            log(f'Histórico indisponível: {e}')
+            log(t('Histórico indisponível: {e}', e=e))
         except sqlite3.DatabaseError as e:
-            log(f'Histórico ilegível ({e}): será reiniciado. A galeria não é afetada')
+            log(t('Histórico ilegível ({e}): será reiniciado. A galeria não é afetada', e=e))
             self._restart()
         except Exception as e:  # noqa: BLE001 - a conversão falhou e foi desfeita: o arquivo está como antes
-            log(error_text('converter o histórico, que fica indisponível e sem alteração', e) or '')
+            log(error_text(t('converter o histórico, que fica indisponível e sem alteração'), e) or '')
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=5, check_same_thread=False, isolation_level=None)
@@ -94,7 +94,7 @@ class History:
             db.execute('PRAGMA synchronous=NORMAL')
             version, = db.execute('PRAGMA user_version').fetchone()
             if version > records.VERSION:
-                raise sqlite3.OperationalError(f'o banco é de uma versão mais nova do App (estrutura {version})')
+                raise sqlite3.OperationalError(t('o banco é de uma versão mais nova do App (estrutura {version})', version=version))
             if version < records.VERSION:
                 self._prepare(db)
             db.execute('PRAGMA foreign_keys=ON')
@@ -117,7 +117,7 @@ class History:
                     db.execute(f'ALTER TABLE people ADD COLUMN {column}')
             records.create(db)  # as tabelas que ainda não existem
             if wrong := db.execute('PRAGMA foreign_key_check').fetchall():
-                raise ValueError(f'{len(wrong)} registros sem o dono')
+                raise ValueError(t('{wrong} registros sem o dono', wrong=len(wrong)))
             db.execute("INSERT INTO meta VALUES ('records_since', ?) ON CONFLICT DO NOTHING", (time.time(),))
             db.execute(f'PRAGMA user_version = {records.VERSION}')
             db.execute('COMMIT')
@@ -125,7 +125,7 @@ class History:
             db.execute('ROLLBACK')
             raise
         if old:
-            log('Histórico convertido para a estrutura nova')
+            log(t('Histórico convertido para a estrutura nova'))
 
     def _restart(self) -> None:
         try:
@@ -134,7 +134,7 @@ class History:
                 self.path.with_name(self.path.name + extra).unlink(missing_ok=True)
             self._db = self._open()
         except (OSError, sqlite3.Error) as e:
-            log(f'Histórico indisponível: {e}')
+            log(t('Histórico indisponível: {e}', e=e))
 
     def _run(self, what: str, sql: str, values: tuple) -> list[tuple]:
         if self._db is None:
@@ -145,7 +145,7 @@ class History:
             with self._writing:
                 return self._db.execute(sql, values).fetchall()
         except sqlite3.Error as e:
-            if (text := error_text(f'{what} o histórico', e)) is not None:
+            if (text := error_text(t('ler o histórico') if what == 'ler' else t('gravar o histórico'), e)) is not None:
                 log(text)
             return []
 
@@ -163,14 +163,14 @@ class History:
                     self._db.execute('ROLLBACK')
                     raise
             except sqlite3.Error as e:
-                if (text := error_text(f'gravar {what}', e)) is not None:
+                if (text := error_text(t('gravar {what}', what=what), e)) is not None:
                     log(text)
                 return False
         return True
 
     def record(self, table: str, rows: list[dict]) -> bool:
         """Guarda os registros (ver records.py); False se não deu, e quem chamou escreve no log."""
-        return self._write('os registros', lambda db: records.write(db, table, rows))
+        return self._write(t('os registros'), lambda db: records.write(db, table, rows))
 
     def records(self, table: str, room: str = '', start: float = 0.0, end: float = float('inf'), limit: int = MAX_ROWS) -> dict:
         """Uma tabela de registros, dos mais novos aos mais antigos: os nomes das colunas e as linhas."""
@@ -194,7 +194,7 @@ class History:
                 db.execute('DELETE FROM people WHERE id = ?', (ident,))
             db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name',
                            people.items() - (self._synced or {}).items())
-        if self._write('as pessoas', sync):
+        if self._write(t('as pessoas'), sync):
             self._synced = people
 
     def activity(self) -> dict[str, dict] | None:
@@ -208,7 +208,7 @@ class History:
         """Só de quem mudou desde a última vez. Falso: não há onde gravar."""
         rows = {ident: (*(d[name] for name in ACTIVITY[:-1]), json.dumps(d['face_light'])) for ident, d in activity.items()}
         changed = [(*values, ident) for ident, values in rows.items() if self._activity.get(ident) != values]
-        if changed and self._write('a atividade das pessoas', lambda db: db.executemany(
+        if changed and self._write(t('a atividade das pessoas'), lambda db: db.executemany(
                 f'UPDATE people SET {", ".join(f"{name} = ?" for name in ACTIVITY)} WHERE id = ?', changed)):
             self._activity = rows
         return self._db is not None
@@ -227,7 +227,7 @@ class History:
         return json.loads(found[0][0]) if found else {}
 
     def save_light_days(self, days: dict) -> bool:
-        return self._write('gravar', lambda db: db.execute(
+        return self._write(t('a luminosidade dos dias'), lambda db: db.execute(
             "INSERT INTO meta VALUES ('light_days', ?) ON CONFLICT DO UPDATE SET value = excluded.value", (json.dumps(days),)))
 
     def records_since(self) -> float | None:
@@ -253,8 +253,8 @@ class History:
                     records.write(db, table, rows)
             records.identify(db, ids)
             db.execute("UPDATE meta SET value = NULL WHERE name = 'records_since'")
-        if not self._write('o log antigo', bring):
-            raise OSError('o banco não gravou')
+        if not self._write(t('o log antigo'), bring):
+            raise OSError(t('o banco não gravou'))
         return sum(len(rows) for rows in found.values())
 
     def add(self, event: Event) -> None:
@@ -262,7 +262,7 @@ class History:
         def insert(db: sqlite3.Connection) -> None:
             added = db.execute('INSERT INTO events (at, room, kind, title) VALUES (?, ?, ?, ?)', (event.at, event.room, event.kind, event.title)).lastrowid
             records.write(db, records.EVENT_PEOPLE, ({'event_id': added, 'name': p.name, 'person_id': p.id} for p in event.people))
-        self._write('o histórico', insert)
+        self._write(t('o histórico'), insert)
 
     def changed(self, kind: str, room: str, title: str, at: float, people: Iterable[Person] = ()) -> None:
         """Um estado (quem está, luz): só entra quando muda, também em relação ao de antes de o App reiniciar."""
@@ -390,7 +390,8 @@ class History:
         for table in records.EXPIRES:
             oldest = next(iter(self._run('ler', f'SELECT min(at) FROM {table}', ())), (None,))[0]
             if oldest is not None and oldest < expired:
-                more |= self._write('a limpeza do histórico', lambda db, sql=f'DELETE FROM {table} WHERE at < ?', until=min(expired, oldest + CLEAN_SLICE):  # type: ignore[misc]
+                more |= self._write(t('a limpeza do histórico'), lambda db, sql=f'DELETE FROM {table} WHERE at < ?',
+                                    until=min(expired, oldest + CLEAN_SLICE):  # type: ignore[misc]
                                     db.execute(sql, (until,)))
         return more
 

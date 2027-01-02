@@ -3,7 +3,7 @@
 [Português](README.pt-BR.md)
 
 The same App, with the same page, in an ordinary container. The differences are that the App has its own login and MQTT is optional. The page
-follows the language of the browser (English or Portuguese); the log is in Portuguese.
+follows the language of the browser (English or Portuguese); the log uses the language chosen when the initial notice is accepted.
 
 ## Install
 
