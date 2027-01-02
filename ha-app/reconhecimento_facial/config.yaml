@@ -1,5 +1,5 @@
 name: Face Recognition
-version: "1.14.1"
+version: "1.15.0"
 slug: reconhecimento_facial
 description: Recognizes faces on RTSP cameras and tells Home Assistant who is in each room, without recording video (only in Collect samples, if you turn it on)
 url: https://github.com/JorgeFrancisco/Reconhecimento-Facial
