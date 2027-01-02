@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..disk import replace_file
 from ..i18n import joined, t
 from ..log import log
 from .clean import clean_item, sample_size
@@ -171,8 +172,7 @@ def forget_in(path: Path, identity_id: str) -> None:
     try:
         content = json.loads(path.read_text(encoding='utf-8'))
         content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
-        tmp.write_text(json.dumps(content), encoding='utf-8')
-        os.replace(tmp, path)
+        replace_file(path, json.dumps(content).encode())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         path.unlink(missing_ok=True)  # na dúvida, não fica cópia de quem foi apagado
         tmp.unlink(missing_ok=True)

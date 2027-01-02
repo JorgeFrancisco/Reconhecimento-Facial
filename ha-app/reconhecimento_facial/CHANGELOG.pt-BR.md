@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.3
+
+- **Queda de energia ao restaurar uma cópia (sem o Home Assistant):** se a energia caísse logo depois da restauração, o cadastro podia se perder, junto com a
+  cópia do anterior. Agora o cadastro de antes só sai quando o novo está no disco. Encontrado cortando a energia de uma máquina virtual.
+- **Fotos e cópias diárias:** também esperam o disco antes de tomar o lugar das anteriores.
+
 ## 1.15.2
 
 Correções encontradas em uma bateria de testes de falha (veja "Testes" no README):

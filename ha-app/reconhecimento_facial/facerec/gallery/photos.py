@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ..disk import replace_file
+
 JPEG_START, JPEG_END = b'\xff\xd8', b'\xff\xd9'
 
 
@@ -35,9 +37,7 @@ class PhotoStore:
     def write(self, identity_id: str, jpeg: bytes) -> None:
         path = self.path(identity_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + '.tmp')
-        tmp.write_bytes(jpeg)
-        os.replace(tmp, path)  # de uma vez: se a energia cair no meio, fica a foto anterior
+        replace_file(path, jpeg)  # se a energia cair no meio, fica a foto anterior
 
     def copy(self, source_id: str, target_id: str) -> None:
         jpeg = self.read(source_id)

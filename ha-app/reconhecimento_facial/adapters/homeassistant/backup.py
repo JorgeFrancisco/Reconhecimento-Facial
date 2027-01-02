@@ -16,6 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from facerec.disk import replace_file, settle_names
 from facerec.i18n import EN, t, translated
 from facerec.log import log, note
 
@@ -63,12 +64,16 @@ def pack_people(target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + '.part')
     people = storage.people()
-    with open(os.open(part, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600), 'w+b') as file, zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as pack:
-        for name, text in people.exchange():
-            pack.writestr(name, text)
-        for name, photo in people.photo_files().items():
-            pack.write(photo, name)
+    with open(os.open(part, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600), 'w+b') as file:
+        with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as pack:
+            for name, text in people.exchange():
+                pack.writestr(name, text)
+            for name, photo in people.photo_files().items():
+                pack.write(photo, name)
+        file.flush()
+        os.fsync(file.fileno())
     os.replace(part, target)
+    settle_names(target.parent)
 
 
 def restore(source: Path) -> int:
@@ -95,8 +100,9 @@ def restore(source: Path) -> int:
     for path in _files().values():
         path.unlink(missing_ok=True)
     for name in sorted(content, key=lambda name: name == 'gallery.json'):  # a galeria por último: com ela, a cópia está completa
-        (_files().get(name) or storage.PHOTOS / name.removeprefix('photos/')).write_bytes(content[name])
-    people.reset()
+        replace_file(_files().get(name) or storage.PHOTOS / name.removeprefix('photos/'), content[name])
+    settle_names(storage.PHOTOS, storage.DATA)
+    people.reset()  # só agora o cadastro de antes sai: até aqui, uma queda de energia o deixa como estava
     return len(content)
 
 

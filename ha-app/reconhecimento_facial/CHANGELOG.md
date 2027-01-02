@@ -3,6 +3,12 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.3
+
+- **Power cut while restoring a copy (without Home Assistant):** if the power failed right after the restore, the gallery could be lost, along with the copy
+  of the previous one. Now the previous gallery leaves only when the new one is on the disk. Found by cutting the power of a virtual machine.
+- **Photos and daily copies:** they also wait for the disk before replacing the previous ones.
+
 ## 1.15.2
 
 Fixes found in a round of failure tests (see "Tests" in the README):

@@ -115,13 +115,7 @@ class PhotoTest(HubTest):
     def test_interrupted_write_keeps_the_previous_photo(self):
         photos = self.gallery.photos
         photos.write('X', b'boa')
-        real = Path.write_bytes
-
-        def half(path, data):  # a energia cai no meio da gravação
-            real(path, data[:1])
-            raise OSError('energia')
-
-        with mock.patch.object(Path, 'write_bytes', half), self.assertRaises(OSError):
+        with mock.patch('facerec.disk.os.fsync', side_effect=OSError('energia')), self.assertRaises(OSError):  # a energia cai antes de chegar ao disco
             photos.write('X', b'nova')
         self.assertEqual(photos.read('X'), b'boa')
 

@@ -30,6 +30,7 @@ import numpy as np
 
 from ..i18n import t
 from ..database import Database
+from ..disk import settle, settle_names
 from ..log import error_text, log
 from .clean import VALID_ID, clean_entry
 from .photos import PhotoStore
@@ -477,6 +478,7 @@ class PeopleStore:
             self._copy_photo(item['id'])
         pairs = self._old_pairs
         self._build(stored, {code: (pairs['model'], np.asarray(v, np.float32)) for code, v in pairs.get('pairs', {}).items()})
+        settle(self._new)  # gravado o banco do App, só vale o que está aqui
         with self.database.change() as db:
             db.execute('DELETE FROM people')
             for item in self._items:
@@ -574,6 +576,7 @@ class PeopleStore:
                 shutil.rmtree(self.folder)
             os.replace(self._new, self.folder)
         self.folder.mkdir(parents=True, exist_ok=True)
+        settle_names(self.folder.parent)  # as trocas de nome chegam ao disco antes de os arquivos de antes saírem
         for old in (self.photos.directory, *(self.folder / person_id / SAMPLES for person_id in self._person_folders())):
             if old.is_dir():
                 shutil.rmtree(old)
