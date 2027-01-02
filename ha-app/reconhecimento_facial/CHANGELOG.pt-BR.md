@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 1.14.1
+
+- **Nome novo:** o App passa a se chamar **Face Recognition** na loja, na lista de Apps e no menu lateral. É o mesmo App: o cadastro, os ajustes, as entidades
+  e o endereço do repositório não mudam. A página em português continua com o título Reconhecimento Facial.
+- **App sem o Home Assistant:** o log mostra também em inglês o código para criar a senha, e os comentários do `compose.yml` estão em inglês.
+
 ## 1.14.0
 
 - **Entidades em inglês em instalações novas:** quem instalar com o Home Assistant em outro idioma recebe nomes, estados e atributos em inglês, como

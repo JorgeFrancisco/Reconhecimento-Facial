@@ -11,11 +11,11 @@ You need a 64-bit x86 computer with Docker or Podman. In this folder:
 
 ```sh
 docker compose up -d     # or: podman compose up -d
-docker compose logs | grep código
+docker compose logs | grep "this code"
 ```
 
 1. Open `http://localhost:8099`.
-2. Create the password with the code shown in the log ("código" means code). Without the code, nobody can create the password in your place.
+2. Create the password with the code shown in the log. Without the code, nobody can create the password in your place.
 3. Accept the initial notice. The App downloads the models at that point.
 4. In the **Cameras** tab, add the first camera.
 

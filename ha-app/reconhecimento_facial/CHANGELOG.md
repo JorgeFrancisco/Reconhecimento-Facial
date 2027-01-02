@@ -3,6 +3,12 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.14.1
+
+- **New name:** the App is now called **Face Recognition** in the store, in the list of Apps and in the side menu. It is the same App: the gallery, the settings,
+  the entities and the address of the repository do not change.
+- **App without Home Assistant:** the log also shows in English the code to create the password, and the comments of `compose.yml` are in English.
+
 ## 1.14.0
 
 - **Entities in English on new installations:** if Home Assistant is not in Portuguese, names, states and attributes are created in English, such as

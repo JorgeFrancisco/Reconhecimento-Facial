@@ -1,28 +1,28 @@
-# Reconhecimento Facial sem o Home Assistant. Explicações no README.pt-BR.md desta pasta (in English: README.md).
+# Face Recognition without Home Assistant. Instructions in README.md, in this folder (em português: README.pt-BR.md).
 services:
   reconhecimento:
     image: ghcr.io/jorgefrancisco/reconhecimento-facial:latest
-    # Para montar a partir do código, no lugar de baixar pronto:
+    # To build from the source code instead of downloading it ready:
     # build: ../ha-app/reconhecimento_facial
     container_name: reconhecimento-facial
     restart: unless-stopped
     environment:
       FACEREC_STANDALONE: "1"
       FACEREC_BACKUP: /backup
-      TZ: America/Sao_Paulo
-      # Broker MQTT próprio (opcional):
-      # FACEREC_MQTT_HOST: endereco-do-broker
-      # FACEREC_MQTT_USER: usuario
+      TZ: America/Sao_Paulo  # your time zone
+      # Your own MQTT broker (optional):
+      # FACEREC_MQTT_HOST: broker-address
+      # FACEREC_MQTT_USER: user
       # FACEREC_MQTT_PASSWORD: ${FACEREC_MQTT_PASSWORD}
     ports:
-      # Só neste computador. Para abrir na rede, leia antes a parte de segurança do README.pt-BR.md.
+      # This computer only. To open it on the network, first read the security section of README.md.
       - "127.0.0.1:8099:8099"
     volumes:
       - dados:/data
       - ./backup:/backup
     security_opt:
       - no-new-privileges:true
-    # Placa de vídeo Intel (opcional), para ler as câmeras e para o ajuste "Usar a placa de vídeo":
+    # Intel graphics card (optional), to read the cameras and for the setting "Use the graphics card":
     # devices:
     #   - /dev/dri/renderD128:/dev/dri/renderD128
 

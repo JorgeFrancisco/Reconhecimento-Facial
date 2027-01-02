@@ -49,6 +49,7 @@ class Access:
         self.code = '' if self._hash else secrets.token_hex(4)
         if self.code:
             log(f'Página do App sem senha. Abra a página e crie uma com este código: {self.code}')
+            log(f'No password yet. Open the page and create one with this code: {self.code}')
 
     def _load(self) -> None:
         kept = self.database.get('access') or {}
@@ -188,3 +189,4 @@ if __name__ == '__main__':
     from . import storage
     forget_password(storage.database())
     print('Senha apagada. Reinicie o App: o código para criar outra aparece no log')
+    print('Password deleted. Restart the App: the code to create another one appears in the log')

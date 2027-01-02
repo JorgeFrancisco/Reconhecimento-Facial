@@ -28,7 +28,7 @@ The images come from a demonstration with fictional people and cameras.
 ## Install on Home Assistant
 
 1. In the App store, under **Repositories**, add `https://github.com/JorgeFrancisco/Reconhecimento-Facial`
-   and install **Reconhecimento Facial** (Portuguese for "face recognition"). It is about 2 GB, downloaded ready to use.
+   and install **Face Recognition**. It is about 2 GB, downloaded ready to use.
 2. Start the App, open its page and accept the initial notice. The models are downloaded at that point. In the **Cameras** tab, add the first
    camera: the App tests the address before saving.
 3. When someone appears, the **People** tab offers to enroll them. Afterwards, use **Collect samples** to improve recognition.
@@ -219,7 +219,7 @@ To install without Home Assistant, see [standalone](avulso/README.md).
    and the **main** one (`source`) goes straight to the camera.
 
 2. In the Home Assistant App store, under **Repositories**, add `https://github.com/JorgeFrancisco/Reconhecimento-Facial` and install
-   **Reconhecimento Facial**. Each new version published here shows up as an update in HA.
+   **Face Recognition**. Each new version published here shows up as an update in HA.
 
    To move to another installation without losing the gallery and the photos, turn on `export_gallery` (**Export gallery to /share**) in the old
    one and restart it (it copies everything to `/share/reconhecimento_facial`). The new installation, still without a gallery, imports that copy when

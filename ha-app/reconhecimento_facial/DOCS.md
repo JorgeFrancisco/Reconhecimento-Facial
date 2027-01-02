@@ -147,7 +147,7 @@ screen does not count as a person; it takes a few seconds to be ignored, and a f
 
 ## App page
 
-Open it in **Settings > Apps > Reconhecimento Facial > Open web UI**. The login is the Home Assistant one.
+Open it in **Settings > Apps > Face Recognition > Open web UI**. The login is the Home Assistant one.
 
 - **Now:** the new person or the visitor waiting for a name, with a button to say who it is, and who is in each room, with the ID, the color of each person
   and whether they are in view now or how long until they leave the room, the light and the camera status, updated every 3 seconds. It also shows the live
