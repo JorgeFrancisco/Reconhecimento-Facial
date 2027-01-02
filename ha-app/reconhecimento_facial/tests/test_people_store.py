@@ -454,6 +454,18 @@ class SavingTest(PeopleTest):
         self.assertEqual(len(again.restore_suspended(again.quarantine.of(self.cleo.id))), 1)
         self.assertEqual([fingerprint(g.get(self.cleo.id).prototypes[0]) for g in (again, self.open())], [original] * 2)
 
+    def test_there_is_only_one_original_sample(self):
+        """Com a original suspensa, a que ficou em primeiro não passa a ser a original, nem se for suspensa também."""
+        first, second = self.ana.prototypes[:2]
+        for sample in (first, second):
+            self.assertEqual(len(self.gallery.suspend([(self.ana.id, False, sample, WHY)])), 1)
+        held = {s.code: s.original for s in self.gallery.quarantine.of(self.ana.id)}
+        self.assertEqual((held[fingerprint(first)], held[fingerprint(second)]), (True, False))
+        for sample in (first, second):
+            self.gallery.restore_suspended([s for s in self.gallery.quarantine.of(self.ana.id) if s.code == fingerprint(sample)])
+        for gallery in (self.gallery, self.open()):
+            self.assertEqual(fingerprint(gallery.get(self.ana.id).prototypes[0]), fingerprint(first))
+
     def test_who_has_every_sample_suspended_still_has_one_in_use(self):
         dani = self.gallery.enroll([sample_of(random_person())], 'Dani')
         self.gallery.suspend([(dani.id, False, dani.prototypes[0], WHY)])

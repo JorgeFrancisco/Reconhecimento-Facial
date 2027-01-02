@@ -3,6 +3,13 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.4
+
+- **Original sample:** when it was suspended, and then the one that took its place was too, both were marked as the original. Now only the real one keeps the
+  mark and goes back to the first place when restored. No sample was lost or went to another person.
+- **Home Assistant backup:** Home Assistant now turns the App off during the backup and on again afterwards, so recognition stops for a moment. With the App
+  running, someone enrolled or changed at that instant could be left without samples in the backup.
+
 ## 1.15.3
 
 - **Power cut while restoring a copy (without Home Assistant):** if the power failed right after the restore, the gallery could be lost, along with the copy

@@ -144,8 +144,12 @@ Além dos testes automáticos, que rodam a cada mudança, estes foram feitos à 
 | Arquivo estragado | 24 casos: lixo, cortado, vazio, sumido ou com uma página estragada | Pessoas e amostras voltaram da cópia de segurança. O histórico não tem cópia: com uma página estragada, perdeu cerca de 40 registros de 6 mil; com o arquivo cortado ou o começo destruído, recomeçou vazio |
 | Disco cheio | Um disco de verdade, de 24 MB, todo cheio e quase cheio: 126 mudanças com pouco espaço, encerrando o App à força 21 vezes | Nenhum banco se estragou, e nada informado como gravado se perdeu. A página avisa quando uma mudança ainda não foi gravada; o App tenta de novo a cada minuto, e ela só se perde se o App parar antes de haver espaço |
 | Restauração de cópia | Cópia diária da instalação sem o HA, restaurada sobre outro cadastro e em uma pasta vazia | Mesmas pessoas, amostras e fotos; um arquivo cortado é recusado e nada muda |
+| Alterações simultâneas | O App inteiro, com 3 clientes na página e 3 tarefas internas mudando o mesmo cadastro ao mesmo tempo (cadastrar, juntar amostras, renomear, apagar, juntar um visitante a uma pessoa, suspender e restaurar amostras), encerrado à força 236 vezes | Depois de cerca de 42 mil gravações: cada pessoa com exatamente as amostras esperadas, nenhuma amostra sem dono e nenhuma com a pessoa errada |
+| Interrupção em cada etapa | 16 operações do cadastro, paradas depois de cada linha do código que grava no disco: 229 estados diferentes do disco, cada um reaberto | O cadastro ficou sempre como antes ou como depois da mudança, nunca pela metade |
+| Atualização de uma versão antiga | Cadastros criados com o código de 11 versões, da 1.4.8 à 1.15.1, abertos pela atual e parados depois de cada linha da conversão: 388 estados do disco. Da 1.4.8, da 1.8.0 e da 1.11.0, também com uma segunda parada durante a recuperação: 1370 estados | Mesmas pessoas, nomes, amostras, suspensões e fotos em todos |
+| Restauração parada em cada etapa | Cópias feitas pela 1.9.0, pela 1.15.1 e pela versão atual, amostras devolvidas pelo `/share` e importação em uma instalação nova: 477 estados do disco | Sempre o cadastro anterior inteiro ou o da cópia inteiro. As amostras retiradas voltaram para as pessoas certas |
 
-Essa bateria encontrou sete defeitos, corrigidos na 1.15.2 e na 1.15.3. O mais grave: uma queda de energia logo depois de restaurar uma cópia podia apagar o cadastro. Se o `app.db` **e** a cópia dele se estragarem, os nomes, as câmeras e os ajustes se perdem, e as amostras ficam.
+Esses testes encontraram oito defeitos, corrigidos na 1.15.2, na 1.15.3 e na 1.15.4. O mais grave: uma queda de energia logo depois de restaurar uma cópia podia apagar o cadastro. Se o `app.db` **e** a cópia dele se estragarem, os nomes, as câmeras e os ajustes se perdem, e as amostras ficam.
 
 **Reconhecimento (dezembro de 2026).** Com 46.709 fotos de um acervo de família, no limiar padrão de 0,50: cerca de 0,1% das comparações entre pessoas diferentes
 foram aceitas por engano, e 22,7% dos rostos não foram reconhecidos, contando os que nem foram detectados. Rosto pequeno é a causa principal. Ele é fraco com
@@ -153,6 +157,9 @@ bebês de até 2 anos. Com as suas câmeras e a sua luz, os números serão outr
 
 **Cadastros grandes (janeiro de 2027).** Com 20 mil pessoas e 200 mil amostras, em parte derivadas de fotos públicas: cerca de 20 ms para comparar um rosto, 740 MB
 de memória e de 5 a 7 s para abrir o cadastro.
+
+**Backup do Home Assistant:** com o App ligado, 28 de 60 cópias feitas com o cadastro mudando sem parar trouxeram sem amostras alguém cadastrado ou alterado naquele momento. Quem não estava mudando veio sempre inteiro.
+Por isso, a partir da 1.15.4, o Home Assistant desliga o App durante o backup e o liga de novo em seguida. Backups anteriores podem ter esse problema.
 
 **Não foi testado:** queda de energia em um computador de verdade (alguns discos dizem que gravaram antes de gravar mesmo), restauração de um backup do Home Assistant e outras casas, câmeras e redes.
 

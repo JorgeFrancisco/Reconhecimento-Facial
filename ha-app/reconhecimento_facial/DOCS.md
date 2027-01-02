@@ -364,6 +364,8 @@ after 10 s in the same light.
 
 ### Recovering samples from a backup
 
+Home Assistant turns the App off during the backup and on again afterwards: recognition stops for a moment, and the files are copied in step.
+
 To bring back lost samples, take the `samples.db` file from a backup of the App and copy it to `/share/reconhecimento_facial` with the name `juntar_amostras.db`. From
 a backup of versions 1.8.0 to 1.11.0, copy the people folder (`people`) with the name `juntar_amostras`. From a copy with all the people, or a backup up to 1.7.1, copy
 `gallery.json` with the name `juntar_amostras.json`. The next time the App starts, the samples of each ID that still exists come back, and what was copied gets the

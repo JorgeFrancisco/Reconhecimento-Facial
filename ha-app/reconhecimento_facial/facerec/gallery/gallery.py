@@ -740,7 +740,8 @@ class Gallery:
         other = self.by_name(verdict.resembles)
         return SuspendedSample(fingerprint(emb), identity.id, self.display_name(identity), origin, night, now, verdict.resembles,
                                other.id if other else None, list(verdict.evidence), dict(verdict.measures), emb,
-                               original=origin == FROM_GALLERY and emb is identity.all_prototypes[0])
+                               original=origin == FROM_GALLERY and emb is identity.all_prototypes[0]
+                               and not any(s.original for s in self.quarantine.of(identity.id)))  # suspensa, ela continua sendo a original
 
     def _hold(self, records: list[SuspendedSample]) -> bool:
         """Guarda as suspensas no disco ANTES de elas saírem da galeria. Devolve se gravou."""

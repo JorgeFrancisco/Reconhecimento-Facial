@@ -20,6 +20,7 @@ devices:
 map:
   - share:rw
   - media:rw  # vídeo do Juntar amostras, se for ligado (vem desligado); a pasta é escolhida na aba Ajustes
+backup: cold  # o HA desliga o App durante a cópia: com ele ligado, os bancos seriam copiados em momentos diferentes
 backup_exclude:
   - suspects.db*  # conferência das suspeitas: é refeita
   - models/*  # modelos baixados: numa restauração, o App os baixa de novo

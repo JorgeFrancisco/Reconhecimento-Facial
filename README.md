@@ -141,8 +141,12 @@ Besides the automated tests, which run on every change, these were run by hand o
 | Damaged file | 24 cases: garbage, cut, empty, missing or with a damaged page | People and samples came back from the safety copy. The history has no copy: with one damaged page it lost about 40 records out of 6,000; with the file cut or its start destroyed, it began empty |
 | Full disk | A real 24 MB disk, completely full and almost full: 126 changes with little space left, killing the App 21 times | No database was damaged, and nothing reported as saved was lost. The page warns when a change is not saved yet; the App tries again every minute, and the change is lost only if the App stops before there is space |
 | Restoring a copy | Daily copy of the installation without HA, restored over another gallery and into an empty folder | Same people, samples and photos; a cut file is refused and nothing changes |
+| Simultaneous changes | The whole App, with 3 clients on the page and 3 internal tasks changing the same gallery at the same time (enrolling, adding samples, renaming, deleting, joining a visitor to a person, suspending and restoring samples), killed 236 times | After about 42 thousand writes: every person with exactly the expected samples, none left without an owner, none with the wrong person |
+| Interruption at each step | 16 gallery operations, stopped after each line of the code that writes to the disk: 229 different states of the disk, each one opened again | The gallery always had the state from before or after the change, never half of it |
+| Updating from an older version | Galleries created with the code of 11 versions, from 1.4.8 to 1.15.1, opened by the current one and stopped after each line of the conversion: 388 states of the disk. From 1.4.8, 1.8.0 and 1.11.0, also stopped a second time during the recovery: 1370 states | Same people, names, samples, suspensions and photos in all of them |
+| Restoring, stopped at each step | Copies made by 1.9.0, 1.15.1 and the current version, samples returned through `/share` and the import into a new installation: 477 states of the disk | Always the whole previous gallery or the whole one from the copy. The removed samples came back to the right people |
 
-This round found seven defects, fixed in 1.15.2 and 1.15.3. The most serious: a power cut right after restoring a copy could erase the gallery. If `app.db` **and** its copy are damaged, the names, cameras and settings are lost, and the samples remain.
+These tests found eight defects, fixed in 1.15.2, 1.15.3 and 1.15.4. The most serious: a power cut right after restoring a copy could erase the gallery. If `app.db` **and** its copy are damaged, the names, cameras and settings are lost, and the samples remain.
 
 **Recognition (December 2026).** With 46,709 photos from a family collection, at the default threshold of 0.50: about 0.1% of comparisons between different
 people were wrongly accepted, and 22.7% of the faces were not recognized, including those not detected. Small faces are the main cause. It is weak with babies up
@@ -150,6 +154,9 @@ to 2 years old. Your cameras and light will give different numbers.
 
 **Large galleries (January 2027).** With 20 thousand people and 200 thousand samples, in part derived from public photos: about 20 ms to compare a face, 740 MB
 of memory and 5 to 7 s to open the gallery.
+
+**Home Assistant backup:** with the App running, 28 of 60 copies made while the gallery was being changed without pause had someone enrolled or changed at that moment without samples. Those who were not changing were always
+whole. That is why, from 1.15.4, Home Assistant turns the App off during the backup and on again afterwards. Older backups may have this problem.
 
 **Not tested:** a power cut on a real computer (some disks say they have written before they really have), restoring a Home Assistant backup, and other homes, cameras and networks.
 

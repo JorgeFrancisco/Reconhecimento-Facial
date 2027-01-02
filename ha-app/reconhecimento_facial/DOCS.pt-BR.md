@@ -486,6 +486,8 @@ aba **Histórico** guarda a hora de cada troca, e a tabela `lights`, a cor e o b
 
 ### Recuperar amostras de um backup
 
+O Home Assistant desliga o App durante o backup e o liga de novo em seguida: o reconhecimento para por alguns instantes, e os arquivos são copiados em acordo.
+
 Para devolver amostras perdidas, tire o arquivo `samples.db` de um backup do App e copie para `/share/reconhecimento_facial` com o nome
 `juntar_amostras.db`. De um backup da 1.8.0 à 1.11.0, copie a pasta das pessoas (`people`) com o nome `juntar_amostras`. De uma cópia com todas as pessoas, ou de um backup até a 1.7.1, copie o `gallery.json` com o nome
 `juntar_amostras.json`. Na próxima vez que o App iniciar, as

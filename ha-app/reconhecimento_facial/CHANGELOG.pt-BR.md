@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.4
+
+- **Amostra original:** quando ela era suspensa e, depois, a que ficou no lugar dela também, as duas ficavam marcadas como a original. Agora só a verdadeira
+  tem a marca e volta ao primeiro lugar quando restaurada. Nenhuma amostra se perdeu nem foi para outra pessoa.
+- **Backup do Home Assistant:** o HA agora desliga o App durante o backup e o liga de novo em seguida, e o reconhecimento para por alguns instantes. Com o App
+  ligado, quem fosse cadastrado ou alterado naquele momento podia ficar sem amostras no backup.
+
 ## 1.15.3
 
 - **Queda de energia ao restaurar uma cópia (sem o Home Assistant):** se a energia caísse logo depois da restauração, o cadastro podia se perder, junto com a
