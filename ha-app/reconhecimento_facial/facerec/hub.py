@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 
+from .i18n import t
 from .config import Settings, clean_name, reserved_name
 from .engine import Engine
 from .enrollment import Enrollment
@@ -79,7 +80,7 @@ class Hub:
         if self.second is not None:
             self.second.tick()
         warning = self.suspects.tick()
-        return f'{warning}. {guided}' if guided and warning else guided
+        return warning + '. ' + guided if guided and warning else guided
 
     def _shift_clock(self, seconds: float) -> None:
         """O relógio do sistema voltou (NTP): sem isto, os prazos em andamento durariam a diferença a mais."""
@@ -123,21 +124,21 @@ class Hub:
         """
         identity = self.gallery.get(identity_id) if identity_id else None
         if identity is None:
-            return 'Escolha um ID na lista antes de juntar amostras'
+            return t('Escolha um ID na lista antes de juntar amostras')
         if self.guided.capture is not None:
-            return f'Já está juntando amostras de {self.guided.capture.name}. Aguarde terminar ou cancele'
+            return t('Já está juntando amostras de {name}. Aguarde terminar ou cancele', name=self.guided.capture.name)
         where = None
         if room is not None:
             camera = next((c for c in self.settings.cameras if c.room == room), None)
             if camera is None:
-                return f'Câmera {room} não existe. Escolha a câmera na lista'
+                return t('Câmera {room} não existe. Escolha a câmera na lista', room=room)
             where = camera.in_room
         return self.guided.start(identity, time.time() if now is None else now, where)
 
     def stop_guided(self) -> str:
         """Botão "Parar e guardar": termina o cadastro guiado agora, guardando o que já juntou."""
         message, warning = self.guided.stop(), self.suspects.tick()
-        return f'{warning}. {message}' if warning else message
+        return warning + '. ' + message if warning else message
 
     def cancel_guided(self) -> str:
         """Botão "Cancelar Juntar amostras": para o cadastro guiado sem guardar nada."""
@@ -149,9 +150,9 @@ class Hub:
         visitor = candidate.identity if candidate is not None else None
         done = self.enrollment.enroll(name, self.engines, time.time())
         if done and (warning := self.suspects.tick()):
-            self.enrollment.status = f'{warning}. {self.enrollment.status}'
+            self.enrollment.status = warning + '. ' + self.enrollment.status
         if done and self.gallery.unsaved:
-            self.enrollment.status = ('ATENÇÃO: ainda não gravado (verifique o espaço em disco), novas tentativas a cada minuto. '
+            self.enrollment.status = (t('ATENÇÃO: ainda não gravado (verifique o espaço em disco), novas tentativas a cada minuto.') + ' '
                                       + self.enrollment.status)
         if done and visitor is not None and all(i is not visitor for i in self.gallery.identities):
             # o visitante foi juntado a quem já tinha esse nome: o que estava em andamento segue nessa pessoa
@@ -168,27 +169,27 @@ class Hub:
         """Botão "Restaurar amostra suspensa": a escolha da lista, ou todas de uma pessoa."""
         records = self.suspects.suspended_options().get(choice)
         if not records:
-            return 'Escolha uma amostra suspensa na lista antes de restaurar'
+            return t('Escolha uma amostra suspensa na lista antes de restaurar')
         done = self.gallery.restore_suspended(records)
         if not done:
-            return 'Não foi possível gravar a restauração. Verifique o espaço em disco. As amostras continuam suspensas e guardadas'
+            return t('Não foi possível gravar a restauração. Verifique o espaço em disco. As amostras continuam suspensas e guardadas')
         return self.suspects.note_restored(done)
 
     def set_different(self, choice: str, different: bool) -> str:
         """Botões "São pessoas diferentes" e "Desfazer pessoas diferentes": o par escolhido na lista."""
         found = self.suspects.pair_options().get(choice)
         if found is None:
-            return 'Primeiro, escolha um par na lista'
+            return t('Primeiro, escolha um par na lista')
         ids, known = found
         if known == different:
-            return 'Esse par já está confirmado' if known else 'Esse par não está confirmado: não há o que desfazer'
+            return t('Esse par já está confirmado') if known else t('Esse par não está confirmado: não há o que desfazer')
         return self.suspects.set_different(ids, different)
 
     def swap_photo(self, identity_id: str, now: float | None = None, room: str | None = None) -> str:
         """Botão "Trocar foto do ID": por um tempo, qualquer foto aceitável troca a atual."""
         identity = self.gallery.get(identity_id) if identity_id else None
         if room is not None and room not in {c.room for c in self.settings.cameras}:
-            return f'Câmera {room} não existe'
+            return t('Câmera {room} não existe', room=room)
         return self.photo_swap.start(identity, time.time() if now is None else now, room)
 
     def cancel_photo_swap(self) -> str:
@@ -203,55 +204,55 @@ class Hub:
         new_name = clean_name(new_name)
         identity = self.gallery.get(identity_id) if identity_id else None
         if identity is None:
-            return 'Escolha um ID na lista antes de renomear'
+            return t('Escolha um ID na lista antes de renomear')
         if not new_name or reserved_name(new_name):
-            return 'Digite o novo nome'
+            return t('Digite o novo nome')
         if identity.id in self.settings.fixed_names:
-            return f'{identity.id} tem nome fixo na opção "Renomear IDs" do App. Remova-o da opção para editar aqui'
+            return t('{id} tem nome fixo na opção "Renomear IDs" do App. Remova-o da opção para editar aqui', id=identity.id)
         other = self.gallery.by_name(new_name, exclude=identity)
         if other is not None:
-            return f'Já existe outro ID com o nome {new_name} ({other.id}). Escolha outro nome'
+            return t('Já existe outro ID com o nome {new_name} ({id}). Escolha outro nome', new_name=new_name, id=other.id)
         old = self.gallery.display_name(identity)
         self.gallery.rename(identity, new_name)
         for engine in self.engines:
-            for t in engine.tracker.tracks:
-                if t.name == old:
-                    t.name = new_name
+            for track in engine.tracker.tracks:
+                if track.name == old:
+                    track.name = new_name
             engine.presence.rename(old, new_name)
             engine.photos_version += 1
         note(f'{identity.id} renomeado: {old} -> {new_name}')
-        return f'{identity.id} agora se chama {new_name}'
+        return t('{id} agora se chama {new_name}', id=identity.id, new_name=new_name)
 
     def delete(self, identity_id: str, typed_name: str = '') -> str:
         """Botão "Apagar ID". Quem tem nome só sai com ele digitado: não tem volta. Devolve a mensagem."""
         identity = self.gallery.get(identity_id) if identity_id else None
         if identity is None:
-            return 'Escolha um ID na lista antes de apagar'
+            return t('Escolha um ID na lista antes de apagar')
         name = self.gallery.display_name(identity)
         if self.gallery.has_name(identity):
             if clean_name(typed_name).casefold() != name.casefold():
-                return f'Nada foi apagado. Para apagar {name}, digite esse nome em "Nome para confirmar" e aperte novamente'
-            return self._remove(identity, None, f'{name} ({identity.id}): ID apagado, com amostras e foto')
-        return self._remove(identity, None, f'Visitante {identity.id} apagado, com amostras e foto')
+                return t('Nada foi apagado. Para apagar {name}, digite esse nome em "Nome para confirmar" e aperte novamente', name=name)
+            return self._remove(identity, None, t('{name} ({id}): ID apagado, com amostras e foto', name=name, id=identity.id))
+        return self._remove(identity, None, t('Visitante {id} apagado, com amostras e foto', id=identity.id))
 
     def was_person(self, visitor_id: str, person_id: str, keep: bool = False) -> str:
         """O visitante era alguém já cadastrado. `keep`: as amostras dele passam para essa pessoa; sem isso, são descartadas."""
         visitor = self.gallery.get(visitor_id) if visitor_id else None
         if visitor is None or self.gallery.has_name(visitor):
-            return 'Escolha na lista de IDs um visitante sem nome'
+            return t('Escolha na lista de IDs um visitante sem nome')
         person = self.gallery.get(person_id) if person_id else None
         if person is None or not self.gallery.has_name(person):
-            return 'Escolha a pessoa certa na lista'
+            return t('Escolha a pessoa certa na lista')
         name = self.gallery.display_name(person)
         if keep:
             return self._join(visitor, person, name)
-        return self._remove(visitor, name, f'Visitante {visitor.id} era {name}: apagado, sem passar amostras nem foto')
+        return self._remove(visitor, name, t('Visitante {id} era {name}: apagado, sem passar amostras nem foto', id=visitor.id, name=name))
 
     def identify_new(self) -> tuple[str, str]:
         """A pessoa nova da oferta fica guardada como visitante, para informar quem é. Devolve (ID, motivo da recusa)."""
         candidate = self.enrollment.candidate
         if candidate is None:
-            return '', 'Nenhuma pessoa nova para identificar'
+            return '', t('Nenhuma pessoa nova para identificar')
         return self.enrollment.keep_visitor(candidate)
 
     def waiting_samples(self, visitor: Identity) -> tuple[list, bool]:
@@ -275,16 +276,16 @@ class Hub:
         stayed = {id(e) for e in person.all_prototypes}
         kept, held, left = sum(id(e) in entered for e in person.all_prototypes), len(self.gallery.blocked), sum(id(e) not in stayed for e in before)
         self._forget(visitor.id, label, False, name)
-        message = f'Visitante {visitor.id} era {name}: amostras passadas para o cadastro: {kept}'
+        message = t('Visitante {id} era {name}: amostras passadas para o cadastro: {kept}', id=visitor.id, name=name, kept=kept)
         if left:
-            message += f'. Substituídas: {left}'
+            message += '. ' + t('Substituídas: {left}', left=left)
         if held:
-            message += f'. Suspensas, por parecerem de outra pessoa: {held}'
+            message += '. ' + t('Suspensas, por parecerem de outra pessoa: {held}', held=held)
         note(message)
         if warning := self.suspects.tick():
-            message = f'{warning}. {message}'
+            message = warning + '. ' + message
         if self.gallery.unsaved:
-            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
+            return t('ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}', message=message)
         return message
 
     def _remove(self, identity: Identity, person: str | None, message: str) -> str:
@@ -296,7 +297,7 @@ class Hub:
         self._forget(identity.id, name, shared, person)
         note(message)
         if self.gallery.unsaved or self.gallery.has_photo(identity):
-            return f'ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}'
+            return t('ATENÇÃO: ainda não gravado (verifique o espaço em disco), consulte o log do App. {message}', message=message)
         return message
 
     def _release(self, identity: Identity) -> None:

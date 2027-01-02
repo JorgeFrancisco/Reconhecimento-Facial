@@ -7,7 +7,7 @@ conta (média, recorte, pilha de amostras) sai sem dados: quem cria uma amostra 
 
 from __future__ import annotations
 
-import time
+from ..i18n import joined, moment, number, stored, t
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
@@ -18,14 +18,14 @@ import numpy as np
 ENROLLED, VISITOR, GUIDED, LEARNED = 'cadastro', 'visitante', 'juntar amostras', 'aprendizado'
 # conjuntos por ângulo: amostra só disputa lugar com outra do mesmo conjunto. O lado é o da imagem: com
 # `yaw` positivo o nariz aponta para a esquerda dela
-FRONT, LEFT, RIGHT, UNMEASURED = 'de frente', 'virado para a esquerda', 'virado para a direita', 'sem ângulo'
+FRONT, LEFT, RIGHT, UNMEASURED = t('de frente'), t('virado para a esquerda'), t('virado para a direita'), t('sem ângulo')
 SIDES = (FRONT, LEFT, RIGHT)
 FRONT_LIMIT = 20.0  # graus para cada lado que ainda contam como de frente
 # formato dos dados de cada amostra (o do arquivo é outro: store.SCHEMA_VERSION). A de formato antigo dá o lugar a
 # uma nova quase igual: aumente o número quando a amostra passar a ter algo que as antigas não têm
 OLD_FORMAT = 1  # sem ângulo ou sem nota de qualidade
 SAMPLE_FORMAT = 2  # com ângulo e nota de qualidade
-UNKNOWN_ROOM = 'origem desconhecida'  # amostras de antes da 1.3.33
+UNKNOWN_ROOM = t('origem desconhecida')  # amostras de antes da 1.3.33
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,8 +107,8 @@ def sides_text(samples: list) -> str:
     """Ex.: '3 de frente e 2 de lado'."""
     sides = Counter(map(side_of, samples))
     turned, unknown = sides[LEFT] + sides[RIGHT], sides[UNMEASURED]
-    parts = [f'{n} {what}' for n, what in ((sides[FRONT], 'de frente'), (turned, 'de lado'), (unknown, 'sem ângulo')) if n]
-    return ' e '.join([', '.join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+    parts = [f'{n} ' + what for n, what in ((sides[FRONT], t('de frente')), (turned, t('de lado')), (unknown, t('sem ângulo'))) if n]
+    return joined(t(' e '), [joined(', ', parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
 
 
 def came_by(vector: np.ndarray, how: str) -> Sample:
@@ -168,10 +168,10 @@ def sample_rows(normal: list, night: list) -> list[dict]:
              if (info := info_of(s)) is not None and info.room]
     found.sort(key=lambda f: f[0].at or 0.0, reverse=True)
     return [{
-        'data': time.strftime('%d/%m %H:%M', time.localtime(i.at)) if i.at else None,
-        'ambiente': i.room, 'entrada': i.how, 'luz': light, 'rosto_px': _whole(i.size), 'lateral': _whole(i.yaw),
+        'data': moment(i.at, '%d/%m %H:%M') if i.at else None,
+        'ambiente': i.room, 'entrada': stored(i.how) if i.how else None, 'luz': light, 'rosto_px': _whole(i.size), 'lateral': _whole(i.yaw),
         'vertical': _whole(i.pitch), 'brilho': _whole(i.bright),
-        'qualidade': None if i.quality is None else round(i.quality, 2),
+        'qualidade': None if i.quality is None else number(round(i.quality, 2), 'g'),
     } for i, light in found]
 
 

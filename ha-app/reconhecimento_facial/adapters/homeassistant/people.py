@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from facerec.i18n import capital, count, moment, number, stored, t
 from facerec import guided, photo_swap
 from facerec.config import clean_name
 from facerec.gallery import MIN_PHOTO_SCORE, Identity
@@ -26,21 +27,24 @@ from .who import plain
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
 
-SAMPLE_COLUMNS = {'data': 'Data', 'ambiente': 'Ambiente', 'entrada': 'Origem', 'luz': 'Luminosidade', 'rosto_px': 'Rosto (px)',
-                  'lateral': 'Lateral (°)', 'vertical': 'Vertical (°)', 'brilho': 'Brilho', 'qualidade': 'Qualidade'}
+SAMPLE_COLUMNS = {'data': t('Data'), 'ambiente': t('Ambiente'), 'entrada': t('Origem'), 'luz': t('Luminosidade'), 'rosto_px': t('Rosto (px)'),
+                  'lateral': t('Lateral (°)'), 'vertical': t('Vertical (°)'), 'brilho': t('Brilho'), 'qualidade': t('Qualidade')}
 PAGE = 60  # pessoas mostradas de cada vez
 NEW = 'nova'  # no lugar do ID: a foto da pessoa nova
-IDENTIFY = 'Informar quem é'
-GONE = 'Este cadastro não existe mais'
+IDENTIFY = t('Informar quem é')
+GONE = t('Este cadastro não existe mais')
 
 
-def short_count(number: int) -> str:
+def short_count(total: int) -> str:
     """Contagem abreviada, só para mostrar: 3600 vira "3,6 mil". Sem arredondar para cima: nunca mostra mais do que houve."""
-    if number < 1000:
-        return str(number)
-    size, unit = (1_000_000, 'milhão' if number < 2_000_000 else 'milhões') if number >= 1_000_000 else (1000, 'mil')
-    tenths = number * 10 // size
-    return f'{tenths // 10}{f",{tenths % 10}" if tenths % 10 else ""} {unit}'
+    if total < 1000:
+        return str(total)
+    size = 1_000_000 if total >= 1_000_000 else 1000
+    tenths = total * 10 // size / 10
+    amount = number(tenths, '.1f' if tenths % 1 else '.0f')
+    if size == 1000:
+        return t('{amount} mil', amount=amount)
+    return t('{amount} milhão', amount=amount) if total < 2_000_000 else t('{amount} milhões', amount=amount)
 
 
 class Refused(Exception):
@@ -48,15 +52,12 @@ class Refused(Exception):
 
 
 def _when(at: float | None) -> str:
-    return time.strftime('%d/%m/%Y %H:%M', time.localtime(at)) if at else 'Nunca'
+    return moment(at) if at else t('Nunca')
 
 
-def _amount(n: int, one: str, many: str) -> str:
-    return f'{n} {one if n == 1 else many}'
-
-
-PHOTO_TIP = (f'A nota vai de 0 a 1000. Boa: {GOOD_PHOTO_SCORE:.0f} ou mais. Aceitável: de {MIN_PHOTO_SCORE:.0f} a {GOOD_PHOTO_SCORE - 1:.0f}. '
-             f'Ruim: menos de {MIN_PHOTO_SCORE:.0f}. Contam a nitidez, a luz, o tamanho do rosto, estar de frente e com os olhos abertos.')
+PHOTO_TIP = (t('A nota vai de 0 a 1000. Boa: {good:.0f} ou mais. Aceitável: de {least:.0f} a {below:.0f}. Ruim: menos de '
+               '{least:.0f}. Contam a nitidez, a luz, o tamanho do rosto, estar de frente e com os olhos abertos.', good=GOOD_PHOTO_SCORE, least=MIN_PHOTO_SCORE,
+               below=GOOD_PHOTO_SCORE - 1))
 
 
 class PeoplePage:
@@ -89,7 +90,7 @@ class PeoplePage:
         """Um botão da página. Devolve a mensagem e se a pessoa continua cadastrada."""
         action = self.actions.get(str(request.get('action'))) if isinstance(request, dict) else None
         if action is None:
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         request.pop('open', None)
         message = action(request)
         ident = request.get('id')
@@ -116,7 +117,7 @@ class PeoplePage:
     def _same_offer(self, request: dict) -> None:
         candidate, key = self._offer
         if candidate is None or candidate is not self.hub.enrollment.candidate or key != request.get('offer'):
-            raise Refused('A pessoa nova mudou. Confira a foto e tente novamente')  # o nome iria para outra pessoa
+            raise Refused(t('A pessoa nova mudou. Confira a foto e tente novamente'))  # o nome iria para outra pessoa
 
     def _identify(self, request: dict) -> str:
         """Pessoa nova da oferta: guarda como visitante e abre a ficha dela."""
@@ -131,7 +132,7 @@ class PeoplePage:
         """A aba "Quem é?" de um visitante, com a lista filtrada pela busca."""
         visitor = self._identity(ident)
         if self.gallery.has_name(visitor):
-            raise Refused('Este cadastro já tem nome')
+            raise Refused(t('Este cadastro já tem nome'))
         return who.question(self.hub, visitor, search)
 
     def join(self, ident: str, query: dict[str, list[str]]) -> dict:
@@ -142,10 +143,10 @@ class PeoplePage:
         """O visitante é uma pessoa que ainda não está na galeria."""
         identity, name = self._identity(self._text(request, 'id')), clean_name(self._text(request, 'name'))
         if self.gallery.has_name(identity):
-            raise Refused('Este cadastro já tem nome')
+            raise Refused(t('Este cadastro já tem nome'))
         taken = next((n for n in map(self.gallery.display_name, self.gallery.identities) if n.casefold() == name.casefold()), None)
         if taken:
-            raise Refused(f'{taken} já está na galeria. Escolha essa pessoa na lista para ver o que muda no cadastro')
+            raise Refused(t('{taken} já está na galeria. Escolha essa pessoa na lista para ver o que muda no cadastro', taken=taken))
         candidate = self.hub.enrollment.candidate
         if candidate is None or candidate.identity is not identity:
             return self.hub.rename(identity.id, name)
@@ -157,7 +158,7 @@ class PeoplePage:
         """O que muda no cadastro da pessoa se o visitante for juntado a ela."""
         visitor, chosen = self._identity(ident), self._identity(person)
         if self.gallery.has_name(visitor) or not self.gallery.has_name(chosen):
-            raise Refused('Escolha a pessoa certa na lista')
+            raise Refused(t('Escolha a pessoa certa na lista'))
         return who.consequences(self.hub.preview_join(visitor, chosen), self.gallery.display_name(chosen))
 
     def _room(self, request: dict) -> str:
@@ -165,7 +166,7 @@ class PeoplePage:
         for camera in self.app.settings.cameras:
             if camera.slug == slug:
                 return camera.room
-        raise Refused('Ambiente não encontrado')
+        raise Refused(t('Ambiente não encontrado'))
 
     def _busy(self) -> bool:
         return self.hub.guided.capture is not None or self.hub.photo_swap.swap is not None
@@ -174,7 +175,7 @@ class PeoplePage:
         room = self._room(request)
         if room != self.tasks.room:
             if self._busy():
-                raise Refused('A câmera não pode ser trocada com uma tarefa em andamento')
+                raise Refused(t('A câmera não pode ser trocada com uma tarefa em andamento'))
             self.tasks.choose_room(room)
         return ''
 
@@ -194,7 +195,7 @@ class PeoplePage:
         candidate = self.hub.enrollment.candidate
         jpeg = (candidate.photo if candidate else None) if ident == NEW else self.gallery.photo(self._identity(ident))
         if not jpeg:
-            raise Refused('Sem foto')
+            raise Refused(t('Sem foto'))
         return jpeg
 
     # ------------------------------------------------------------- galeria ---
@@ -212,11 +213,12 @@ class PeoplePage:
         everyone, wanted = self._sorted(), plain(search.strip()[:100])
         found = [i for text, i in everyone if wanted in text] if wanted else [i for _, i in everyone]
         shown = found[:int(limit) if limit.isdecimal() and len(limit) < 7 else PAGE]
-        total = _amount(len(found), 'pessoa', 'pessoas')
-        return {'people': [self._card(i) for i in shown], 'empty': 'Nenhuma pessoa encontrada' if wanted else 'Nenhuma pessoa cadastrada',
-                'search': 'Buscar por nome ou ID' if len(everyone) > PAGE else '',
-                'total': '' if len(everyone) <= PAGE or not found else f'Mostrando {len(shown)} de {total}' if len(shown) < len(found) else total,
-                'more': {'button': 'Mostrar mais', 'limit': len(shown) + PAGE} if len(shown) < len(found) else None, 'offer': self._new_person(),
+        total = count(len(found), 'pessoa', 'pessoas')
+        return {'people': [self._card(i) for i in shown], 'empty': t('Nenhuma pessoa encontrada') if wanted else t('Nenhuma pessoa cadastrada'),
+                'search': t('Buscar por nome ou ID') if len(everyone) > PAGE else '',
+                'total': '' if len(everyone) <= PAGE or not found else t('Mostrando {n} de {total}', n=len(shown),
+                                                                         total=total) if len(shown) < len(found) else total,
+                'more': {'button': t('Mostrar mais'), 'limit': len(shown) + PAGE} if len(shown) < len(found) else None, 'offer': self._new_person(),
                 'offer_status': self.hub.enrollment.status, 'suspects': self._suspects(), 'suspended': self._suspended(), 'pairs': self._pairs()}
 
     def colors(self) -> dict[str, str]:
@@ -231,11 +233,11 @@ class PeoplePage:
     def _card(self, identity: Identity) -> dict:
         named = self.gallery.has_name(identity)
         return {
-            'id': identity.id, 'name': self.gallery.display_name(identity) if named else 'Visitante',
+            'id': identity.id, 'name': self.gallery.display_name(identity) if named else t('Visitante'),
             'color': hex_color(self.gallery.color(identity) if named else NO_COLOR),
             # muda quando a foto muda: a página só a busca de novo nesse caso
             'photo': f'{identity.photo_score:.2f}' if self.gallery.has_photo(identity) else '',
-            'lines': [_amount(len(identity.all_prototypes), 'amostra', 'amostras'), f'Último reconhecimento: {self._last(identity)}'],
+            'lines': [count(len(identity.all_prototypes), 'amostra', 'amostras'), t('Último reconhecimento: {last}', last=self._last(identity))],
         }
 
     @staticmethod
@@ -259,33 +261,36 @@ class PeoplePage:
         others = sorted((i for i in self.gallery.identities if not self.gallery.has_name(i) and i is not shown),
                         key=lambda i: -(i.last_seen or i.created_at or 0))
         if offer:
-            card = {'title': 'Pessoa nova para cadastrar', 'text': self.hub.enrollment.status, 'photo_id': NEW, 'photo': offer['photo'],
+            card = {'title': t('Pessoa nova para cadastrar'), 'text': self.hub.enrollment.status, 'photo_id': NEW, 'photo': offer['photo'],
                     'open': offer['open'], 'offer': offer['key']}
         elif others:
             first = others.pop(0)
-            card = {'title': 'Visitante sem nome', 'text': f'Último reconhecimento: {self._last(first)}', 'photo_id': first.id,
+            card = {'title': t('Visitante sem nome'), 'text': t('Último reconhecimento: {last}', last=self._last(first)), 'photo_id': first.id,
                     'photo': self._card(first)['photo'], 'open': first.id}
         else:
             return None
-        more = f'Mais {_amount(len(others), "visitante", "visitantes")} sem nome na aba Pessoas' if others else ''
+        more = t('Mais {amount} sem nome na aba Pessoas', amount=count(len(others), "visitante", "visitantes")) if others else ''
         return {**card, 'more': more, 'button': IDENTIFY}
 
     def _suspects(self) -> list[dict]:
         found = sorted(self.hub.suspects.alerts.values(), key=lambda a: -a['desde'])
         return [{'title': f'{a["pessoa"]} ({a["id"]})', 'lines': [
-            ': '.join(filter(None, (a['tipo'], a['parece']))), *a['evidencias'], *(a[k] for k in ('atencao', 'nao_suspensa') if k in a),
-            f'{_amount(len(a["amostras"]), "amostra", "amostras")}, desde {_when(a["desde"])}. Apenas aviso: permanece em uso']} for a in found]
+            stored(a['tipo']) + (': ' + a['parece'] if a['parece'] else ''), *map(stored, a['evidencias']),
+            *(stored(a[k]) for k in ('atencao', 'nao_suspensa') if k in a),
+            t('{amount}, desde {when}. Apenas aviso: permanece em uso', amount=count(len(a["amostras"]), "amostra", "amostras"),
+              when=_when(a["desde"]))]} for a in found]
 
     def _suspended(self) -> list[dict]:
-        return [{'title': choice, 'choice': choice, 'lines': [
-            f'{records[0].person}: parece {records[0].resembles}', *records[0].evidence, f'Suspensa em {_when(records[0].since)}',
-        ] if len(records) == 1 else [_amount(len(records), 'amostra', 'amostras')]}
+        return [{'title': choice, 'choice': str(choice), 'lines': [
+            t('{person}: parece {resembles}', person=records[0].person, resembles=records[0].resembles), *map(stored, records[0].evidence),
+            t('Suspensa em {when}', when=_when(records[0].since)),
+        ] if len(records) == 1 else [count(len(records), 'amostra', 'amostras')]}
             for choice, records in self.hub.suspects.suspended_options().items()]
 
     def _pairs(self) -> list[dict]:
-        return [{'title': choice, 'choice': choice, 'action': 'undo_different' if known else 'different',
-                 'button': 'Desfazer confirmação' if known else 'São pessoas diferentes',
-                 'lines': ['Confirmado: são pessoas diferentes' if known else 'Podem ser a mesma pessoa com dois nomes, ou parentes']}
+        return [{'title': choice, 'choice': str(choice), 'action': 'undo_different' if known else 'different',
+                 'button': t('Desfazer confirmação') if known else t('São pessoas diferentes'),
+                 'lines': [t('Confirmado: são pessoas diferentes') if known else t('Podem ser a mesma pessoa com dois nomes, ou parentes')]}
                 for choice, (_, known) in self.hub.suspects.pair_options().items()]
 
     # --------------------------------------------------------------- ficha ---
@@ -298,23 +303,27 @@ class PeoplePage:
         return {
             **self._card(identity),
             'facts': [
-                {'label': 'Cadastro', 'value': _when(identity.created_at)},
-                {'label': 'Último reconhecimento', 'value': self._last(identity)},
-                {'label': 'Reconhecimentos', 'value': short_count(identity.recognitions)},
-                {'label': 'Amostras', 'value': str(len(normal) + len(low))},
-                {'label': 'Qualidade da foto', 'value': f'{photo_label(identity.photo_score).capitalize()}, nota {int(identity.photo_score)}'
-                 if self.gallery.has_photo(identity) else 'Sem foto', 'tip': PHOTO_TIP},
+                {'label': t('Cadastro'), 'value': _when(identity.created_at)},
+                {'label': t('Último reconhecimento'), 'value': self._last(identity)},
+                {'label': t('Reconhecimentos'), 'value': short_count(identity.recognitions)},
+                {'label': t('Amostras'), 'value': str(len(normal) + len(low))},
+                {'label': t('Qualidade da foto'), 'value': t('{label}, nota {score}', label=capital(photo_label(identity.photo_score)),
+                                                             score=int(identity.photo_score))
+                 if self.gallery.has_photo(identity) else t('Sem foto'), 'tip': PHOTO_TIP},
             ],
-            'angles': {'head': ['Ângulo', NORMAL, LOW], 'rows': [[side.capitalize(), str(day.get(side, 0)), str(night.get(side, 0))] for side in dict.fromkeys([*day, *night])]},
-            'rooms': {'head': ['Ambiente', 'Amostras'], 'rows': [[room[:1].upper() + room[1:], str(n)] for room, n in rooms_text(identity.all_prototypes).items()]},
+            'angles': {'head': [t('Ângulo'), NORMAL, LOW],
+                       'rows': [[capital(side), str(day.get(side, 0)), str(night.get(side, 0))] for side in dict.fromkeys([*day, *night])]},
+            'rooms': {'head': [t('Ambiente'), t('Amostras')], 'rows': [[capital(room), str(n)] for room, n in rooms_text(identity.all_prototypes).items()]},
             'samples': {
                 'head': list(SAMPLE_COLUMNS.values()),
-                'rows': [['' if v is None else str(v) for v in ({**row, 'luz': NORMAL if row['luz'] == 'normal' else LOW}[k] for k in SAMPLE_COLUMNS)] for row in rows],
-                'note': f'{_amount(unknown, "amostra", "amostras")} sem origem registrada' if unknown else '',
+                'rows': [['' if v is None else v if isinstance(v,
+                                                               str) else str(v) for v in ({**row,
+                                                                                           'luz': NORMAL if row['luz'] == 'normal' else LOW}[k] for k in SAMPLE_COLUMNS)] for row in rows],
+                'note': t('{amount} sem origem registrada', amount=count(unknown, "amostra", "amostras")) if unknown else '',
             },
             'rename': name if named else '',
-            'delete': {'typed': named, 'text': 'O cadastro, as amostras e a foto serão apagados. Não é possível desfazer.'
-                       + (f' Para confirmar, digite {name}.' if named else '')},
+            'delete': {'typed': named, 'text': t('O cadastro, as amostras e a foto serão apagados. Não é possível desfazer.')
+                       + (t(' Para confirmar, digite {name}.', name=name) if named else '')},
             'who': None if named else who.question(self.hub, identity),  # só um visitante tem a aba "Quem é?", no lugar de Renomear
             'camera': {'room': next((c.slug for c in self.app.settings.cameras if c.room == self.tasks.room), ''), 'locked': self._busy(),
                        'rooms': [{'slug': c.slug, 'name': c.room} for c in self.app.settings.cameras]},
@@ -324,36 +333,37 @@ class PeoplePage:
     def _task(self, key: str, title: str, text: str, owner: Identity | None, identity: Identity, start: str, running: list[dict]) -> dict:
         mine = owner is identity
         buttons = running if mine else [] if owner else [{'action': f'{key}_start', 'label': start, 'main': True}]
-        busy = f'Em andamento para {self.gallery.display_name(owner)}' if owner and not mine else ''
+        busy = t('Em andamento para {name}', name=self.gallery.display_name(owner)) if owner and not mine else ''
         return {'key': key, 'title': title, 'text': text, 'running': mine, 'busy': busy, 'buttons': buttons}
 
     def _guided_task(self, identity: Identity) -> dict:
         capture = self.hub.guided.capture
-        task = self._task('guided', 'Juntar amostras', 'Só esta pessoa deve estar diante da câmera. Mova a cabeça devagar para os lados.',
-                          capture.identity if capture else None, identity, 'Juntar amostras',
-                          [{'action': 'guided_stop', 'label': 'Parar e guardar', 'main': True}, {'action': 'guided_cancel', 'label': 'Cancelar e descartar'}])
+        task = self._task('guided', t('Juntar amostras'), t('Só esta pessoa deve estar diante da câmera. Mova a cabeça devagar para os lados.'),
+                          capture.identity if capture else None, identity, t('Juntar amostras'),
+                          [{'action': 'guided_stop', 'label': t('Parar e guardar'), 'main': True}, {'action': 'guided_cancel', 'label': t('Cancelar e descartar')}])
         kept = self.app.video.kept(identity.id) if not capture else None
         if kept:
-            task['buttons'].append({'action': 'video_delete', 'label': 'Apagar vídeo'})
+            task['buttons'].append({'action': 'video_delete', 'label': t('Apagar vídeo')})
         return {**task, 'seconds': self.tasks.guided_seconds,
                 'min': guided.MIN_DURATION, 'max': guided.MAX_DURATION, 'left': self.hub.guided.remaining(time.time()) if capture else '',
                 'status': self.tasks.guided_text if self.app.task_of['guided'] == identity.id else '',
-                'record': {'label': 'Gravar vídeo', 'note': f'Fica guardado por 1 hora {self.app.video.place}', 'on': self.tasks.record_guided},
-                'video': {'label': 'Ver vídeo', 'close': 'Fechar vídeo', 'note': f'Disponível até {time.strftime("%H:%M", time.localtime(kept[1]))}', 'name': kept[0].name,
+                'record': {'label': t('Gravar vídeo'), 'note': t('Fica guardado por 1 hora {place}', place=self.app.video.place), 'on': self.tasks.record_guided},
+                'video': {'label': t('Ver vídeo'), 'close': t('Fechar vídeo'), 'note': t('Disponível até {clock}', clock=moment(kept[1], '%H:%M')),
+                          'name': kept[0].name,
                           'version': int(kept[1])} if kept else None}
 
     def video(self, ident: str) -> Path:
         """O arquivo do último Juntar amostras da pessoa."""
         kept = self.app.video.kept(ident) if self.gallery.get(ident) is not None else None
         if kept is None:
-            raise Refused('O vídeo não está mais disponível')
+            raise Refused(t('O vídeo não está mais disponível'))
         return kept[0]
 
     def _photo_task(self, identity: Identity) -> dict:
         swap = self.hub.photo_swap.swap
-        task = self._task('photo', 'Trocar foto', 'Durante o tempo escolhido, a primeira foto aceitável substitui a atual.',
-                          swap.identity if swap else None, identity, 'Trocar foto',
-                          [{'action': 'photo_stop', 'label': 'Parar', 'main': True}, {'action': 'photo_cancel', 'label': 'Cancelar e voltar foto'}])
+        task = self._task('photo', t('Trocar foto'), t('Durante o tempo escolhido, a primeira foto aceitável substitui a atual.'),
+                          swap.identity if swap else None, identity, t('Trocar foto'),
+                          [{'action': 'photo_stop', 'label': t('Parar'), 'main': True}, {'action': 'photo_cancel', 'label': t('Cancelar e voltar foto')}])
         return {**task, 'seconds': self.tasks.photo_seconds,
                 'min': photo_swap.MIN_DURATION, 'max': photo_swap.MAX_DURATION,
                 'left': self.hub.photo_swap.remaining(time.time()) if swap else '',

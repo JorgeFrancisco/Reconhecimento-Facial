@@ -7,6 +7,7 @@ na galeria, e as de uma luz nunca tiram o lugar das da outra.
 
 from __future__ import annotations
 
+from ..i18n import t
 import numpy as np
 
 # Medido na iM4 da Sala (média dos canais, 0 a 255):
@@ -115,7 +116,7 @@ def face_light(frame: np.ndarray, face) -> tuple[float, float, float]:
     return mean, abs(left - right) / max(mean, 1.0), float(gray.std()) / max(mean, 1.0)
 
 
-NORMAL, LOW, INFRARED = 'Luminosidade normal', 'Luminosidade baixa', 'Infravermelho ligado'
+NORMAL, LOW, INFRARED = t('Luminosidade normal'), t('Luminosidade baixa'), t('Infravermelho ligado')
 
 
 def _hysteresis(value: float, enter: float, leave: float, previous: str | None) -> str:

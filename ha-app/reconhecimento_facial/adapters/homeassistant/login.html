@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="«pt-BR»">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reconhecimento Facial</title>
+<title>«Reconhecimento Facial»</title>
 <style>
 :root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sobre:#fff}
 @media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sobre:#08202e}}
@@ -21,7 +21,7 @@ button{cursor:pointer;background:var(--destaque);border-color:var(--destaque);co
 </head>
 <body>
 <form id="entrada">
-<small>Reconhecimento Facial</small><h1 id="titulo"></h1><p id="texto" hidden></p>
+<small>«Reconhecimento Facial»</small><h1 id="titulo"></h1><p id="texto" hidden></p>
 <div id="campos" style="display:grid;gap:14px"></div>
 <div id="erro" role="alert"></div>
 <button id="enviar" disabled></button>
@@ -32,7 +32,7 @@ const $ = id => document.getElementById(id);
 async function chamar(caminho, corpo) {
   let r, dados;
   try { r = await fetch(caminho, corpo && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)}); dados = await r.json(); }
-  catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
+  catch { throw new Error('«Sem resposta do App. Ele pode estar reiniciando»'); }
   if (!r.ok) throw new Error(dados.error);
   return dados;
 }

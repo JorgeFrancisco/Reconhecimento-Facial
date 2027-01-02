@@ -26,14 +26,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..i18n import number, t
 from .crowd import Crowd
 
 if TYPE_CHECKING:
     from .gallery import Gallery
 
-OTHER_PERSON = 'parece outra pessoa'
-MISFIT = 'não combina com o cadastro'
-ENTRY = 'entrou sem combinar com o cadastro'
+OTHER_PERSON = t('parece outra pessoa')
+MISFIT = t('não combina com o cadastro')
+ENTRY = t('entrou sem combinar com o cadastro')
 
 ROUNDING = 1e-5  # folga nas contas que só separam quem precisa da conta exata
 CLOSER = 0.10  # mediana com a outra pessoa - mediana com o próprio cadastro
@@ -110,7 +111,7 @@ def _top(values: np.ndarray, n: int = 3) -> float:
 
 
 def _n(value: float) -> str:
-    return f'{value:.2f}'.replace('.', ',')
+    return number(value)
 
 
 def _own_medians(own: np.ndarray) -> np.ndarray:
@@ -135,19 +136,18 @@ def judge(row: np.ndarray, k: int, own: np.ndarray, own_median: float, me: int, 
         other, median = int(others[best]), medians[best]
         theirs = row[crowd.span(other)]
         if median - own_median >= CLOSER and _top(theirs) >= ALIKE:
-            evidence = [f'mais perto do conjunto da outra pessoa (mediana {_n(median)}) que do próprio '
-                        f'({_n(own_median)})']
+            evidence = [t('mais perto do conjunto da outra pessoa (mediana {n}) que do próprio ({n2})', n=_n(median), n2=_n(own_median))]
             alike = int((theirs >= ALIKE).sum())
             if alike >= SUPPORT:
-                evidence.append(f'parecida com {alike} de {len(theirs)} amostras da outra pessoa')
+                evidence.append(t('parecida com {alike} de {n} amostras da outra pessoa', alike=alike, n=len(theirs)))
             rest = row.copy()
             rest[crowd.starts[me] + k] = -np.inf  # ela mesma
             order = _highest(rest, min(NEIGHBOURS, len(row) - 1))
             votes = int((crowd.owner(order) == other).sum())
             if votes > len(order) / 2:
-                evidence.append(f'{votes} das {len(order)} mais parecidas da galeria são da outra pessoa')
+                evidence.append(t('{votes} das {n} mais parecidas da galeria são da outra pessoa', votes=votes, n=len(order)))
             if own_median < FOREIGN:
-                evidence.append(f'destoa das outras {len(mine)} do próprio cadastro (mediana {_n(own_median)})')
+                evidence.append(t('destoa das outras {n} do próprio cadastro (mediana {n2})', n=len(mine), n2=_n(own_median)))
             measures |= {'mediana_outra': round(median, 3), 'melhores_outra': round(_top(theirs), 3),
                          'parecidas_outra': alike, 'votos_outra': votes}
             if len(evidence) >= MIN_EVIDENCE:
@@ -168,11 +168,11 @@ def _misfit(own: np.ndarray, k: int, mine: np.ndarray, measures: dict) -> tuple[
         return None
     measures |= {'mediana_restante': round(rest_median, 3), 'melhores_restante': round(rest_best, 3),
                  'companheiras': len(allies), 'mediana_das_outras_entre_si': round(coherence, 3)}
-    evidence = [f'quase não se parece com {len(rest)} das outras {len(mine)} do cadastro '
-                f'(mediana {_n(rest_median)}; as 3 melhores, {_n(rest_best)})',
-                f'essas {len(rest)} se parecem entre si (mediana {_n(coherence)})']
+    evidence = [t('quase não se parece com {n} das outras {n2} do cadastro (mediana {n3}; as 3 melhores, {n4})', n=len(rest), n2=len(mine), n3=_n(rest_median),
+                  n4=_n(rest_best)),
+                t('essas {n} se parecem entre si (mediana {n2})', n=len(rest), n2=_n(coherence))]
     if len(allies):
-        evidence.append(f'só combina com {len(allies)}, que podem ter entrado junto com ela')
+        evidence.append(t('só combina com {n}, que podem ter entrado junto com ela', n=len(allies)))
     return MISFIT, None, evidence, measures
 
 
@@ -260,16 +260,16 @@ def entry_evidence(new: list[np.ndarray], own: list[np.ndarray],
     measures = {'media_com_o_cadastro': round(best, 3), 'mediana': round(median, 3), 'parecidas': alike}
     evidence = []
     if best < ENTRY_MEAN:
-        evidence.append(f'a média das {len(new)} novas só chega a {_n(best)} com o cadastro')
+        evidence.append(t('a média das {n} novas só chega a {n2} com o cadastro', n=len(new), n2=_n(best)))
     if median < ENTRY_MEDIAN:
-        evidence.append(f'a mediana delas com as {len(own)} que já havia é {_n(median)}')
+        evidence.append(t('a mediana delas com as {n} que já havia é {n2}', n=len(own), n2=_n(median)))
     if alike <= len(new) / 3:
-        evidence.append(f'só {alike} de {len(new)} se parecem com alguma do cadastro')
+        evidence.append(t('só {alike} de {n} se parecem com alguma do cadastro', alike=alike, n=len(new)))
     if len(evidence) < MIN_EVIDENCE - 1:
         return None
     who, closest = closest_other(mean)
     if who is not None and closest >= ALIKE and closest - best >= CLOSER:
-        evidence.append(f'a média delas parece mais {who} ({_n(closest)}) que esta pessoa ({_n(best)})')
+        evidence.append(t('a média delas parece mais {who} ({n}) que esta pessoa ({n2})', who=who, n=_n(closest), n2=_n(best)))
         measures['media_com_a_outra'] = round(closest, 3)
     else:
         who = None
@@ -294,10 +294,10 @@ def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.nd
     `different`: as que o usuário confirmou serem pessoas diferentes desta.
     """
     if len(own) < STRONG_BASE:
-        return Strong(f'cadastro com poucas amostras confiáveis ({len(own)}, mínimo {STRONG_BASE})')
+        return Strong(t('cadastro com poucas amostras confiáveis ({n}, mínimo {strong_base})', n=len(own), strong_base=STRONG_BASE))
     sims = {name: samples @ sample for name, samples in others.items() if len(samples) >= STRONG_BASE}
     if not sims:
-        return Strong(f'nenhuma outra pessoa com {STRONG_BASE} amostras confiáveis')
+        return Strong(t('nenhuma outra pessoa com {strong_base} amostras confiáveis', strong_base=STRONG_BASE))
     who = max(sims, key=lambda name: float(np.median(sims[name])))
     mine, theirs = own @ sample, sims[who]
     own_median, other_median, own_top, other_top = float(np.median(mine)), float(np.median(theirs)), _top(mine), _top(theirs)
@@ -307,17 +307,17 @@ def strong_evidence(sample: np.ndarray, own: np.ndarray, others: dict[str, np.nd
     votes = int(owner[np.argsort(-everyone)[:NEIGHBOURS]].sum())
     if (other_median - own_median < STRONG_CLOSER or other_top - own_top < STRONG_TOP or own_median >= STRONG_OWN
             or alike < SUPPORT or votes < STRONG_VOTES):
-        return Strong('evidências insuficientes para suspender')
+        return Strong(t('evidências insuficientes para suspender'))
     crossed = float(np.median(own @ others[who].T))
     if crossed >= SAME_PERSON and who not in different:
-        return Strong(f'os cadastros são muito parecidos ({_n(crossed)}): podem ser a mesma pessoa com dois nomes. '
-                      'Se não são, confirme em Pessoas diferentes')
-    confirmed = (f'você confirmou que {who} é outra pessoa',) if crossed >= SAME_PERSON else ()
+        return Strong(t('os cadastros são muito parecidos ({n}): podem ser a mesma pessoa com dois nomes. Se não são, confirme em Pessoas diferentes',
+                        n=_n(crossed)))
+    confirmed = (t('você confirmou que {who} é outra pessoa', who=who),) if crossed >= SAME_PERSON else ()
     return Strong('', who, (
-        f'mediana de {_n(other_median)} com {who} e {_n(own_median)} com o próprio cadastro',
-        f'as 3 mais parecidas: {_n(other_top)} com {who} e {_n(own_top)} com o próprio cadastro',
-        f'parecida com {alike} de {len(theirs)} amostras de {who}',
-        f'{votes} das {NEIGHBOURS} mais parecidas da galeria são de {who}', *confirmed,
+        t('mediana de {n} com {who} e {n2} com o próprio cadastro', n=_n(other_median), who=who, n2=_n(own_median)),
+        t('as 3 mais parecidas: {n} com {who} e {n2} com o próprio cadastro', n=_n(other_top), who=who, n2=_n(own_top)),
+        t('parecida com {alike} de {n} amostras de {who}', alike=alike, n=len(theirs), who=who),
+        t('{votes} das {neighbours} mais parecidas da galeria são de {who}', votes=votes, neighbours=NEIGHBOURS, who=who), *confirmed,
     ), {'mediana_propria': round(own_median, 3), 'mediana_outra': round(other_median, 3),
         'melhores_proprias': round(own_top, 3), 'melhores_outra': round(other_top, 3), 'parecidas_outra': alike,
         'votos_outra': votes, 'entre_os_cadastros': round(crossed, 3)})
@@ -399,9 +399,9 @@ def plan_suspensions(crowd: Crowd, found: list[Suspicion], suspended: dict[str, 
                 continue
             row = samples[s.identity_id, s.drawer, s.position]
             if not row.named:
-                plan[s.key] = Strong('visitante sem nome')
+                plan[s.key] = Strong(t('visitante sem nome'))
             elif len(mine) + out > total * MAX_SHARE:
-                plan[s.key] = Strong(f'excesso de suspeitas ({len(mine) + out} de {total}): o lado errado pode ser o outro')
+                plan[s.key] = Strong(t('excesso de suspeitas ({x} de {total}): o lado errado pode ser o outro', x=len(mine) + out, total=total))
             else:
                 plan[s.key] = strong_evidence(row.sample, own, _rivals(crowd, row.sample, person, own, doubtful), different(person))
     return plan
@@ -420,6 +420,6 @@ def screen_entry(new: list[np.ndarray], own: list[np.ndarray], crowd: Crowd, nam
     for who in {r.resembles for r in strong}:
         same = [r for r in strong if r.resembles == who]
         if len(same) > len(new) / 2:
-            reason = f'chegou junto com outras {len(same)}, de {len(new)}, que são de {who} com evidências fortes'
+            reason = t('chegou junto com outras {n}, de {n2}, que são de {who} com evidências fortes', n=len(same), n2=len(new), who=who)
             return [r if not r.refusal and r.resembles == who else Strong('', who, (reason,), {}) for r in result]
     return result

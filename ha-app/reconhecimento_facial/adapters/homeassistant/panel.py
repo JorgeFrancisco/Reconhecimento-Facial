@@ -26,6 +26,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import cv2
 
+from facerec.i18n import PT, t, translated
+from facerec.i18n import page as page_in
 from facerec.exclusion import COLUMNS, LOST, NONE, ON, ROWS, TURNED, WAITING, valid_cells
 from facerec.history import History
 from facerec.log import error_text, log, note
@@ -40,6 +42,7 @@ from facerec.vision.light import INFRARED, LOW, NORMAL
 from facerec.vision.view import View
 
 from . import byte_range, storage
+from .language import Languages
 from .access import COOKIE, SESSION, Access
 from .config_page import ConfigPage
 from .history_page import history_rows
@@ -50,39 +53,40 @@ from .people import PeoplePage, Refused
 PORT = 8099  # ingress_port do config.yaml (é o padrão do HA)
 SUPERVISOR_IP = '172.30.32.2'
 GROUPS, ADMINS = 'X-Remote-User-Groups', 'system-admin'  # quem abriu a página, dito pelo Supervisor (2026.10.4 ou mais novo)
-NOT_ADMIN = 'Somente administradores do Home Assistant podem abrir esta página.'
-OLD_SUPERVISOR = 'Não foi possível confirmar se você é administrador. Atualize o Supervisor do Home Assistant para a versão 2026.10.4 ou mais nova.'
+NOT_ADMIN = t('Somente administradores do Home Assistant podem abrir esta página.')
+OLD_SUPERVISOR = t('Não foi possível confirmar se você é administrador. Atualize o Supervisor do Home Assistant para a versão 2026.10.4 ou mais nova.')
 ANSWER = 10.0  # s de espera pelo laço principal
 MAX_BODY = 64 * 1024
 SAVE_VIEWS_EVERY = 300.0  # s entre gravações das vistas novas das regiões
 KEPT_VIEWS = 8  # imagens mostradas há pouco: a região vale para a que a pessoa viu, não para a de quando ela salvou
 PAGE = Path(__file__).with_name('panel.html')
 LOGIN_PAGE = PAGE.with_name('login.html')
-NO_CAMERA = 'Nenhuma câmera cadastrada. Acrescente a primeira na aba Câmeras.'
+NO_CAMERA = t('Nenhuma câmera cadastrada. Acrescente a primeira na aba Câmeras.')
 
 
 # situação da região: (no cartão da câmera, na tela da região)
-REVALIDATE = 'Se os quadradinhos estiverem sobre o lugar certo, aperte Revalidar região. Caso contrário, marque uma nova região.'
+REVALIDATE = t('Se os quadradinhos estiverem sobre o lugar certo, aperte Revalidar região. Caso contrário, marque uma nova região.')
 REGION_TEXTS = {
-    NONE: ('Nenhuma', 'Nenhuma região marcada neste ambiente.'),
-    ON: ('Válida', 'Região válida.'),
-    WAITING: ('Conferindo', 'Conferindo se a região salva é válida. Isso leva até 30 segundos.'),
-    TURNED: ('Inválida: câmera movida', f'A região salva não é válida: a câmera foi movida. {REVALIDATE}'),
-    LOST: ('Inválida', f'A região salva não é válida: a imagem atual não corresponde à da marcação. {REVALIDATE}'),
+    NONE: (t('Nenhuma'), t('Nenhuma região marcada neste ambiente.')),
+    ON: (t('Válida'), t('Região válida.')),
+    WAITING: (t('Conferindo'), t('Conferindo se a região salva é válida. Isso leva até 30 segundos.')),
+    TURNED: (t('Inválida: câmera movida'), t('A região salva não é válida: a câmera foi movida. {revalidate}', revalidate=REVALIDATE)),
+    LOST: (t('Inválida'), t('A região salva não é válida: a imagem atual não corresponde à da marcação. {revalidate}', revalidate=REVALIDATE)),
 }
 REGION_COLOR, INVALID_COLOR = '#e53935', '#ffb300'  # a região que vale e a que deixou de valer
 NOBODY_COLOR = '#969696'  # o cinza de quem não tem nome
-CAMERA_ON, CAMERA_LOST, CAMERA_OFF = 'Câmera conectada', 'Câmera desconectada', 'Reconhecimento desligado'
+CAMERA_ON, CAMERA_LOST, CAMERA_OFF = t('Câmera conectada'), t('Câmera desconectada'), t('Reconhecimento desligado')
 # os sensores do HA mantêm os valores curtos, usados em painéis e automações; a página mostra a situação por extenso
-IN_FULL = {'Desligado': CAMERA_OFF, 'Sem câmera': CAMERA_LOST}
+IN_FULL = {t('Desligado'): CAMERA_OFF, t('Sem câmera'): CAMERA_LOST}
 # situação: desenho que a página mostra ao lado do texto
 ICONS = {CAMERA_ON: 'camera', CAMERA_LOST: 'camera-lost', CAMERA_OFF: 'camera-off', NORMAL: 'sun', LOW: 'moon', INFRARED: 'infrared'}
-MOVES = {'up': 'Para cima', 'left': 'Para a esquerda', 'right': 'Para a direita', 'down': 'Para baixo'}
+STEP_NAMES = {'Ajuste fino': t('Ajuste fino'), 'Mínimo': t('Mínimo'), 'Baixo': t('Baixo'), 'Médio': t('Médio'), 'Alto': t('Alto'), 'Máximo': t('Máximo')}
+MOVES = {'up': t('Para cima'), 'left': t('Para a esquerda'), 'right': t('Para a direita'), 'down': t('Para baixo')}
 WATCHED = 3.0  # s depois do último pedido da página até a malha parar de ser desenhada
 NEW_BOXES = 5.0  # s de espera por quadrados novos
 NEW_FRAME = 1.0  # s de espera por uma imagem nova, para a página ao vivo
 GREEN = (80, 175, 76)  # quadrados dos rostos
-NOT_SAVED = 'Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.'
+NOT_SAVED = t('Alterado, mas não foi possível gravar: o ajuste vale até o App reiniciar. Verifique o espaço em disco.')
 
 Answer = TypeVar('Answer')
 
@@ -107,6 +111,7 @@ class Panel:
         self.stats: StatsPage | None = None  # aba Estatísticas
         self.config: ConfigPage | None = None  # câmeras e ajustes
         self.access: Access | None = None  # login próprio, no modo avulso (None: o do HA)
+        self.languages = Languages(lambda: PT)
         self.started = secrets.token_hex(8)  # muda a cada partida: a página sabe que o App reiniciou
         self.page = hashlib.sha256(PAGE.read_bytes()).hexdigest()[:12]  # muda com a versão: a página aberta se atualiza
         self.motors: dict[str, Motor] = {}  # câmeras que podem girar
@@ -141,8 +146,9 @@ class Panel:
     def status(self) -> dict:
         """Tudo que as abas mostram, menos a imagem. Os textos vão prontos: a página só exibe."""
         return {
-            'started': self.started, 'page': self.page, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS, 'rows': ROWS, 'general': {'label': 'Reconhecimento em todas as câmeras', 'on': self.pub.all_on},
-            'alerts': [{'room': slug, 'text': f'{self.rooms[slug].camera.room}: a região de exclusão não é válida.'}
+            'started': self.started, 'page': self.page, 'own_login': self.access is not None, 'empty': '' if self.rooms else NO_CAMERA, 'columns': COLUMNS,
+            'rows': ROWS, 'general': {'label': t('Reconhecimento em todas as câmeras'), 'on': self.pub.all_on},
+            'alerts': [{'room': slug, 'text': t('{room}: a região de exclusão não é válida.', room=self.rooms[slug].camera.room)}
                        for slug, entities in self.entities.items() if entities.region_warning],
             'waiting': self.gallery.waiting() if self.gallery is not None else None,
             'rooms': [self._status(slug, room) for slug, room in self.rooms.items()],
@@ -160,7 +166,7 @@ class Panel:
             'video': room.on and room.connected, 'aspect': round(room.main_size[1] / room.main_size[0], 4) if room.main_size else 16 / 9, 'move': self._move_controls(slug),
             'region': REGION_TEXTS[room.engine.exclusion.state][0], 'zone': self._zone(room),
             'switches': [{'command': s.command, 'label': s.label, 'on': entities.is_on(s), 'icon': s.drawing,
-                          'note': 'Desligado na aba Ajustes' if s.command == 'confirmar' and not self.confirm_people else ''}
+                          'note': t('Desligado na aba Ajustes') if s.command == 'confirmar' and not self.confirm_people else ''}
                          for s in entities.switches()],
         }
 
@@ -168,15 +174,15 @@ class Panel:
     def _details(room: RoomVideo, entities: Room, camera: str, light: str) -> list[dict]:
         details = [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])]
         if room.on and entities.confirmed_names:
-            details.append({'text': 'Confirmado: ' + ', '.join(entities.confirmed_names), 'icon': 'check'})
+            details.append({'text': t('Confirmado: {names}', names=', '.join(entities.confirmed_names)), 'icon': 'check'})
         if room.on and room.connected and entities.angle_on and entities.angle_now:
-            details.append({'text': f'Ângulo: {entities.angle_now}', 'icon': 'person'})
+            details.append({'text': t('Ângulo: {angle_now}', angle_now=entities.angle_now), 'icon': 'person'})
         return details
 
     @staticmethod
     def _nobody(text: str, note: str) -> list[dict]:
         """O aviso no lugar das pessoas; `note` é a situação do rosto que não deu para identificar."""
-        return [{'name': in_full(text) or 'Aguardando', 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': [note] if note else []}]
+        return [{'name': in_full(text) or t('Aguardando'), 'id': '', 'color': NOBODY_COLOR, 'photo': '', 'notes': [note] if note else []}]
 
     def watching(self, slug: str) -> bool:
         """Há alguma página aberta mostrando a malha deste ambiente?"""
@@ -201,7 +207,7 @@ class Panel:
     def _asked(self, request, what: str) -> tuple[str, str]:
         """(ambiente, valor pedido), com o ambiente conferido."""
         if not isinstance(request, dict):
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         self._room(request.get('room'))
         return request['room'], str(request.get(what))
 
@@ -228,7 +234,7 @@ class Panel:
 
     def past(self, room: str, kind: str, limit: str) -> dict:
         if self.history is None:
-            raise Refused('Histórico indisponível')
+            raise Refused(t('Histórico indisponível'))
         return history_rows(self.history, [r.camera for r in self.rooms.values()], room, kind, limit,
                             self.gallery.colors() if self.gallery is not None else {})
 
@@ -241,12 +247,13 @@ class Panel:
         motor = self.motors.get(slug)
         if motor is None or not motor.ready:
             return None
-        return {'buttons': [{'direction': d, 'label': MOVES[d]} for d in DIRECTIONS], 'steps': list(STEPS), 'step': self._step(slug)}
+        return {'buttons': [{'direction': d, 'label': MOVES[d]} for d in DIRECTIONS], 'steps': [{'value': step, 'name': STEP_NAMES[step]} for step in STEPS],
+                'step': self._step(slug)}
 
     def choose_step(self, request) -> dict:
         slug, step = self._asked(request, 'step')
         if step not in STEPS:
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         self.steps = {**self.steps, slug: step}
         saved = storage.save_prefs({**storage.load_prefs(), 'ptz_steps': self.steps})
         return {**self.status(), 'warning': '' if saved else NOT_SAVED}
@@ -256,12 +263,12 @@ class Panel:
         slug, direction = self._asked(request, 'direction')
         motor = self.motors.get(slug)
         if motor is None or not motor.ready or direction not in DIRECTIONS:
-            raise Refused('Esta câmera não tem esse movimento')
+            raise Refused(t('Esta câmera não tem esse movimento'))
         try:
             motor.move(direction, self._step(slug))
         except NoAnswer as e:
             log(f'[{motor.room}] A câmera não girou: {e}')
-            raise Refused('A câmera não respondeu ao comando de movimento. Tente novamente') from None
+            raise Refused(t('A câmera não respondeu ao comando de movimento. Tente novamente')) from None
         return {}
 
     def video(self, slug) -> LiveVideo:
@@ -306,13 +313,13 @@ class Panel:
                 cv2.rectangle(shown, corners[0], corners[1], GREEN, 2)
         done, jpeg = cv2.imencode('.jpg', shown, [cv2.IMWRITE_JPEG_QUALITY, 80])
         if not done:
-            raise Refused('Não foi possível preparar a imagem')
+            raise Refused(t('Não foi possível preparar a imagem'))
         return jpeg.tobytes(), number
 
     def switch(self, request) -> dict:
         """Liga ou desliga um botão de uma câmera (ou o geral, sem ambiente), como o interruptor do HA."""
         if not isinstance(request, dict) or not isinstance(request.get('on'), bool):
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         slug, on = request.get('room'), request['on']
         if slug is None:
             saved = self.pub.turn_all(on)
@@ -321,25 +328,25 @@ class Panel:
             entities = self.entities[slug]
             switch = next((s for s in entities.switches() if s.command == request.get('command')), None)
             if switch is None:
-                raise Refused('Esta câmera não tem esse botão')
+                raise Refused(t('Esta câmera não tem esse botão'))
             saved = entities.turn(switch, on)
         return {**self.status(), 'warning': '' if saved else NOT_SAVED}
 
     def _room(self, slug) -> RoomVideo:
         room = self.rooms.get(slug) if isinstance(slug, str) else None
         if room is None:
-            raise Refused('Ambiente não encontrado')
+            raise Refused(t('Ambiente não encontrado'))
         return room
 
     def image(self, slug) -> dict:
         """A imagem de agora, com a região dela."""
         room = self._room(slug)
         if room.engine.seen is None or not room.on or not room.connected:
-            raise Refused('Sem imagem agora: o reconhecimento está desligado ou a câmera está indisponível')
+            raise Refused(t('Sem imagem agora: o reconhecimento está desligado ou a câmera está indisponível'))
         frame, aspect = room.engine.seen
         done, jpeg = cv2.imencode('.jpg', stretch(frame, aspect), [cv2.IMWRITE_JPEG_QUALITY, 85])
         if not done:
-            raise Refused('Não foi possível preparar a imagem')
+            raise Refused(t('Não foi possível preparar a imagem'))
         shown = secrets.token_hex(8)
         self.views[shown] = slug, View.of(frame)
         while len(self.views) > KEPT_VIEWS:
@@ -363,20 +370,20 @@ class Panel:
     def save(self, request) -> dict:
         """Guarda a região marcada (sem quadradinhos: apaga)."""
         if not isinstance(request, dict):
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         slug = request.get('room')
         room = self._room(slug)
         try:
             cells = valid_cells(request.get('cells'))
-        except ValueError as e:
-            raise Refused(f'Pedido inválido: {e}') from None
+        except ValueError:
+            raise Refused(t('Pedido inválido')) from None
         view = None
         if cells:
             shown, view = self.views.get(str(request.get('id')), (None, None))
             if view is None or shown != slug:
-                raise Refused('A imagem está desatualizada. Atualize a imagem e marque novamente')
+                raise Refused(t('A imagem está desatualizada. Atualize a imagem e marque novamente'))
             if not view.usable:
-                raise Refused('Imagem escura ou com poucos detalhes: não seria possível detectar o movimento da câmera. Tente com mais luz')
+                raise Refused(t('Imagem escura ou com poucos detalhes: não seria possível detectar o movimento da câmera. Tente com mais luz'))
         exclusion = room.engine.exclusion
         old = exclusion.cells, exclusion.view
         again = exclusion.invalid and exclusion.cells == frozenset(cells)  # botão Revalidar: a mesma região, na imagem de agora
@@ -386,11 +393,11 @@ class Panel:
             del saved[slug]
         if not storage.save_regions(saved):
             exclusion.set(*old)
-            raise Refused('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
+            raise Refused(t('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'))
         self.saved = saved
         done = 'apagada' if not cells else f'{"revalidada" if again else "marcada"}: {len(exclusion.cells)} quadradinhos'
         note(f'[{room.camera.room}] Região de exclusão {done}')
-        return self._region(room) if cells else {**self._region(room), 'text': 'Região apagada.'}
+        return self._region(room) if cells else {**self._region(room), 'text': t('Região apagada.')}
 
     # ------------------------------------------------------- servidor ---
     def ask(self, job: Callable[[], Answer]) -> Answer:
@@ -401,11 +408,12 @@ class Panel:
             return answer.result(ANSWER)
         except TimeoutError:
             answer.cancel()
-            raise Refused('O App está ocupado. Tente novamente') from None
+            raise Refused(t('O App está ocupado. Tente novamente')) from None
 
     def start(self, address: tuple[str, int] = ('0.0.0.0', PORT), allowed: str = SUPERVISOR_IP) -> ThreadingHTTPServer | None:
         """Começa a atender. Sem a página, o reconhecimento segue normalmente."""
-        handler = type('Handler', (_Handler,), {'panel': self, 'allowed': allowed, 'page': PAGE.read_bytes(), 'login_page': LOGIN_PAGE.read_bytes()})
+        handler = type('Handler', (_Handler,), {'panel': self, 'allowed': allowed, 'page': PAGE.read_text(encoding='utf-8'),
+                                                'login_page': LOGIN_PAGE.read_text(encoding='utf-8')})
         try:
             server = ThreadingHTTPServer(address, handler)
         except OSError as e:
@@ -419,8 +427,8 @@ class Panel:
 class _Handler(BaseHTTPRequestHandler):
     panel: Panel
     allowed: str
-    page: bytes
-    login_page: bytes
+    page: str
+    login_page: str
     timeout = 15  # s de uma conexão parada
 
     def log_message(self, *_args) -> None:
@@ -445,7 +453,16 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header(name, value)
 
     def _json(self, code: int, content: dict, session: str | None = None) -> None:
-        self._send(code, json.dumps(content).encode(), 'application/json', session=session)
+        language = self._language()
+        if 'page' in content:
+            content = {**content, 'page': f'{content["page"]}-{language}'}  # com outro idioma, a página aberta se recarrega
+        self._send(code, json.dumps(translated(content, language)).encode(), 'application/json', session=session)
+
+    def _page(self, html: str) -> None:
+        self._send(200, page_in(html, self._language()).encode(), 'text/html; charset=utf-8')
+
+    def _language(self) -> str:
+        return self.panel.languages.of(self.headers.get('Accept-Language'))
 
     # -------------------------------------------- login do modo avulso ---
     def _cookie(self, session: str) -> str:
@@ -467,9 +484,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif access.valid(self._session()):
             return False
         elif path == '':
-            self._send(200, self.login_page, 'text/html; charset=utf-8')
+            self._page(self.login_page)
         else:
-            self._json(401, {'error': 'Entre novamente'})
+            self._json(401, {'error': t('Entre novamente')})
         return True
 
     def _account(self, access: Access, path: str, request) -> None:
@@ -478,7 +495,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == 'api/login':
             self._json(200, {'message': ''}, access.enter(request, address))
         elif path == 'api/password':
-            self._json(200, {'message': 'Senha alterada. As outras sessões foram encerradas'}, access.change(request, address))
+            self._json(200, {'message': t('Senha alterada. As outras sessões foram encerradas')}, access.change(request, address))
         else:
             access.leave(self._session())
             self._json(200, {'message': ''}, '')
@@ -492,36 +509,36 @@ class _Handler(BaseHTTPRequestHandler):
         except (ConnectionError, TimeoutError):
             pass  # a página foi fechada no meio
         except Refused as e:
-            self._json(409, {'error': str(e)})
+            self._json(409, {'error': e.args[0]})
         except Exception as e:  # noqa: BLE001 - um pedido com problema não derruba a página
             if (text := error_text('página do App', e)) is not None:
                 log(text)
-            self._json(500, {'error': 'Ocorreu um erro. Consulte o log do App'})
+            self._json(500, {'error': t('Ocorreu um erro. Consulte o log do App')})
 
     def _gallery(self) -> PeoplePage:
         if self.panel.gallery is None:
-            raise Refused('Galeria indisponível')
+            raise Refused(t('Galeria indisponível'))
         return self.panel.gallery
 
     def _stats(self, query: dict[str, list[str]]) -> dict:
         if self.panel.stats is None:
-            raise Refused('Estatísticas indisponíveis')
+            raise Refused(t('Estatísticas indisponíveis'))
         return self.panel.stats.show(*(query.get(name, [''])[0] for name in ('part', 'period', 'room')))
 
     def _records(self, query: dict[str, list[str]]) -> dict:
         """Os registros de uma tabela (ver facerec/records.py): `table`, `room`, `start` e `end` (segundos desde 1970) e `limit`."""
         history, given = self.panel.history, {name: values[0] for name, values in query.items()}
         if history is None or given.get('table') not in TABLES:
-            raise Refused(f'Informe a tabela em "table": {", ".join(TABLES)}')
+            raise Refused(t('Informe a tabela em "table": {tables}', tables=', '.join(TABLES)))
         try:
             start, end, limit = float(given.get('start', 0)), float(given.get('end', 'inf')), int(given.get('limit', 100))
         except ValueError:
-            raise Refused('"start", "end" e "limit" precisam ser números') from None
+            raise Refused(t('"start", "end" e "limit" precisam ser números')) from None
         return history.records(given['table'], given.get('room', ''), start, end, limit)
 
     def _config(self) -> ConfigPage:
         if self.panel.config is None:
-            raise Refused('Ajustes indisponíveis')
+            raise Refused(t('Ajustes indisponíveis'))
         return self.panel.config
 
     def _photo(self, ident: str) -> None:
@@ -539,7 +556,7 @@ class _Handler(BaseHTTPRequestHandler):
                         return
                     self.wfile.write(data)
         except NoVideo as e:
-            raise Refused(f'Vídeo indisponível: {e}') from None
+            raise Refused(t('Vídeo indisponível: {reason}', reason=e.args[0])) from None
 
     def _guided_video(self, ident: str) -> None:
         """O vídeo do Juntar amostras, inteiro ou o trecho pedido. Lido aos poucos: pode ter centenas de MB."""
@@ -547,7 +564,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             file = path.open('rb')
         except FileNotFoundError:  # venceu agora
-            raise Refused('O vídeo não está mais disponível') from None
+            raise Refused(t('O vídeo não está mais disponível')) from None
         with file:
             size = os.fstat(file.fileno()).st_size
             try:
@@ -582,7 +599,7 @@ class _Handler(BaseHTTPRequestHandler):
             return False
         groups = self.headers.get(GROUPS)
         if self.client_address[0] != self.allowed:
-            reason = 'Abra pelo Home Assistant'
+            reason = t('Abra pelo Home Assistant')
         elif groups is None:
             reason = OLD_SUPERVISOR
         elif ADMINS not in (g.strip() for g in groups.split(',')):
@@ -592,7 +609,7 @@ class _Handler(BaseHTTPRequestHandler):
         if urlsplit(self.path).path.strip('/'):
             self._json(403, {'error': reason})
         else:
-            self._send(403, reason.encode(), 'text/plain; charset=utf-8')
+            self._send(403, translated(reason, self._language()).encode(), 'text/plain; charset=utf-8')
         return True
 
     def do_GET(self) -> None:  # noqa: N802 - nome exigido pelo http.server
@@ -608,7 +625,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _open(self, path: str, query: dict[str, list[str]]) -> None:
         slug, ident = query.get('room', [''])[0], query.get('id', [''])[0]
         if path == '':
-            self._send(200, self.page, 'text/html; charset=utf-8')
+            self._page(self.page)
         elif path == 'api/status':
             self._answer(self.panel.status)
         elif path == 'api/live':
@@ -646,7 +663,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/state':
             self._answer(lambda: self.panel.state(slug))
         else:
-            self._json(404, {'error': 'Página não encontrada'})
+            self._json(404, {'error': t('Página não encontrada')})
 
     def do_POST(self) -> None:  # noqa: N802
         try:
@@ -658,16 +675,16 @@ class _Handler(BaseHTTPRequestHandler):
         if self._blocked():
             return
         if not 0 <= size <= MAX_BODY or self.headers.get_content_type() != 'application/json':
-            self._json(400, {'error': 'Pedido inválido'})
+            self._json(400, {'error': t('Pedido inválido')})
             return
         try:
             request = json.loads(body)
         except ValueError:
-            self._json(400, {'error': 'Pedido inválido'})
+            self._json(400, {'error': t('Pedido inválido')})
             return
         path, access = urlsplit(self.path).path.strip('/'), self.panel.access
         if access is not None and path != 'api/login' and not access.valid(self._session()):
-            self._json(401, {'error': 'Entre novamente'})
+            self._json(401, {'error': t('Entre novamente')})
         elif access is not None and path in ('api/login', 'api/password', 'api/logout'):
             self._reply(lambda: self._account(access, path, request))
         else:
@@ -693,4 +710,4 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/move':
             self._reply(lambda: self._json(200, self.panel.move(request)))
         else:
-            self._json(404, {'error': 'Página não encontrada'})
+            self._json(404, {'error': t('Página não encontrada')})

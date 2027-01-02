@@ -8,20 +8,23 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from facerec.i18n import capital, joined, number, stored, t
+from facerec.i18n import moment as written_moment
 from facerec import stats as st
 from facerec.cpu_parts import LOOP, OTHERS
 from facerec.gallery.sample import info_of
 from facerec.vision.light import INFRARED, LOW, NORMAL
 
-PERIODS = {'today': ('Hoje', 1), 'week': ('7 dias', 7), 'month': ('30 dias', 30)}
-PARTS = {'summary': 'Resumo', 'rooms': 'Ambientes', 'recognition': 'Reconhecimento', 'use': 'Consumo'}
+PERIODS = {'today': (t('Hoje'), 1), 'week': (t('7 dias'), 7), 'month': (t('30 dias'), 30)}
+PARTS = {'summary': t('Resumo'), 'rooms': t('Ambientes'), 'recognition': t('Reconhecimento'), 'use': t('Consumo')}
 LIGHTS = (NORMAL, LOW, INFRARED)
-WEEKDAYS = ('Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom')
+WEEKDAYS = (t('Seg'), t('Ter'), t('Qua'), t('Qui'), t('Sex'), t('Sáb'), t('Dom'))
 SERIES = 8  # cores prontas na página: a 1 é do App (ou "Com nome"); as câmeras usam da 2 em diante, sempre a mesma
 NOW = 60.0  # s: visto há menos que isto é "agora"
 LISTED = 50  # pessoas em cada quadro: as primeiras da ordem dele
-NOTHING = 'Ainda não há dados neste período'
-PART_NAMES = {LOOP: 'Coordenação', OTHERS: 'Outros'}
+NOTHING = t('Ainda não há dados neste período')
+PART_NAMES = {LOOP: t('Coordenação'), OTHERS: t('Outros'), 'página': t('Página'), 'receber imagens': t('Receber imagens'), 'girar câmera': t('Girar câmera'),
+              'horários das imagens': t('Horários das imagens'), 'movimento-cameras': t('Movimento das câmeras')}
 
 
 @dataclass
@@ -36,11 +39,11 @@ class Person:
 
 # ------------------------------------------------------------ textos ---
 def whole(value: float) -> str:
-    return f'{value:,.0f}'.replace(',', '.')
+    return number(value, ',.0f')
 
 
 def decimal(value: float) -> str:
-    return f'{value:,.1f}'.translate(str.maketrans(',.', '.,'))
+    return number(value, ',.1f')
 
 
 def share(part: float, total: float) -> str:
@@ -57,12 +60,12 @@ def lasting(seconds: float) -> str:
 def moment(at: float, now: float) -> str:
     clock = time.strftime('%H:%M', time.localtime(at))
     if now - at < NOW:
-        return 'Agora'
+        return t('Agora')
     if now - at < 3600:
-        return f'Há {(now - at) / 60:.0f} min'
+        return t('Há {minutes:.0f} min', minutes=(now - at) / 60)
     if at >= st.day_start(now):
-        return f'Hoje, {clock}'
-    return f'Ontem, {clock}' if at >= st.day_start(now, 1) else time.strftime('%d/%m, %H:%M', time.localtime(at))
+        return t('Hoje, {clock}', clock=clock)
+    return t('Ontem, {clock}', clock=clock) if at >= st.day_start(now, 1) else written_moment(at, '%d/%m, %H:%M')
 
 
 def top_of(value: float) -> float:
@@ -82,7 +85,7 @@ def table(title: str, head: list[str], rows: list[list], note: str = '', left: i
 def first(block: dict, total: int) -> dict:
     """Um quadro de pessoas com só as primeiras: avisa quantas ficaram de fora."""
     if total > LISTED:
-        block['note'] = f'{block["note"]} Mostra {LISTED} de {whole(total)} pessoas.'.strip()
+        block['note'] = (block['note'] + ' ' if block['note'] else '') + t('Mostra {listed} de {total} pessoas.', listed=LISTED, total=whole(total))
     return block
 
 
@@ -105,7 +108,7 @@ class StatsPage:
             'blocks': blocks, 'note': view.note(part),
             'parts': [{'value': k, 'name': n} for k, n in PARTS.items()], 'part': part,
             'periods': [{'value': k, 'name': n} for k, (n, _days) in PERIODS.items()], 'period': period,
-            'rooms': [{'value': '', 'name': 'Todos os ambientes'}, *({'value': slug, 'name': name} for slug, name in self.rooms.items())],
+            'rooms': [{'value': '', 'name': t('Todos os ambientes')}, *({'value': slug, 'name': name} for slug, name in self.rooms.items())],
         }
 
 
@@ -123,11 +126,11 @@ class _View:
     def note(self, part: str) -> str:
         notes = []
         if PERIODS['month'][1] > self.history.days and len(self.days) > self.history.days:
-            notes.append(f'O App guarda {self.history.days:g} dias. Para ver mais, aumente Dias guardados em Ajustes.')
+            notes.append(t('O App guarda {days:g} dias. Para ver mais, aumente Dias guardados em Ajustes.', days=self.history.days))
         since = self.history.counting_since()
         if part != 'rooms' and (since is None or since > self.days[0].start):
-            notes.append('Rostos e consumo são contados desde ' + (time.strftime('%d/%m/%Y, %H:%M', time.localtime(since)) if since else 'agora') + '.')
-        return ' '.join(notes)
+            notes.append(t('Rostos e consumo são contados desde {since}.', since=written_moment(since, '%d/%m/%Y, %H:%M') if since else t('agora')))
+        return joined(' ', notes)
 
     def total(self, name: str, room: str | None = None) -> float:
         """Um contador somado: nos ambientes escolhidos, ou só em `room` ('' é o App)."""
@@ -175,21 +178,22 @@ class _View:
             'scale': [scale(top), scale(top / 2), scale(0)], 'labels': labels,
             'names': names, 'selected': last,
             'series': [{'name': name, 'color': color, 'heights': [round(100 * (v or 0) / top, 1) for v in row],
-                        'texts': ['Sem dados' if v is None else text(v) for v in row]} for (name, color, _get), row in zip(series, values)],
+                        'texts': [t('Sem dados') if v is None else text(v) for v in row]} for (name, color, _get), row in zip(series, values)],
         }
 
     def _axis(self) -> tuple[list[str], list[str], int]:
         """Textos do eixo (só alguns, para caberem), o nome completo de cada coluna e a mais recente."""
         if self.today:
-            return [f'{h}h' if h % 4 == 0 else '' for h in range(24)], [f'{h}h às {h + 1}h' for h in range(24)], time.localtime(self.now).tm_hour
+            return [f'{h}h' if h % 4 == 0 else '' for h in range(24)], [t('{start}h às {end}h', start=h,
+                                                                          end=h + 1) for h in range(24)], time.localtime(self.now).tm_hour
         dates, last = [time.localtime(day.start + 43200) for day in self.days], len(self.days) - 1
-        short = [f'{d.tm_mday:02d}/{d.tm_mon:02d}' for d in dates]
-        names = [f'{WEEKDAYS[d.tm_wday]}, {text}' for d, text in zip(dates, short)]
+        short = [written_moment(day.start + 43200, '%d/%m') for day in self.days]
+        names = [WEEKDAYS[d.tm_wday] + ', ' + text for d, text in zip(dates, short)]
         labels = [WEEKDAYS[d.tm_wday] for d in dates] if len(dates) <= 7 else [text if (last - i) % 5 == 0 else '' for i, text in enumerate(short)]
         return labels, names, last
 
     def _names(self, head: str) -> list[str]:
-        return [head, *(self.page.rooms[slug] for slug in self.rooms), *(['Total'] if len(self.rooms) > 1 else [])]
+        return [head, *(self.page.rooms[slug] for slug in self.rooms), *([t('Total')] if len(self.rooms) > 1 else [])]
 
     def _per_room(self, name, values: Sequence[float], text: Callable[[float], str]) -> list:
         return [name, *map(text, values), *([text(sum(values))] if len(self.rooms) > 1 else [])]
@@ -204,20 +208,21 @@ class _View:
                                          if room in self.rooms and named == is_known and hour in (None, h))
         rows = self.by_person(self.added('people'), whole)
         nameless = [self.passages(slug, known=False) for slug in self.rooms]
-        nameless_row = [self._per_room({'text': 'Sem nome', 'color': ''}, nameless, whole)] if any(nameless) else []
+        nameless_row = [self._per_room({'text': t('Sem nome'), 'color': ''}, nameless, whole)] if any(nameless) else []
         seen = sorted((p for p in self.people if p.last_seen), key=lambda p: -(p.last_seen or 0))
         return [
             {'type': 'numbers', 'items': [
-                {'name': 'Passagens', 'value': whole(every), 'note': 'Cada vez que um rosto aparece'},
-                {'name': 'Com nome', 'value': whole(known), 'note': f'{share(known, every)} das passagens'},
-                {'name': 'Sem nome', 'value': whole(every - known), 'note': f'{share(every - known, every)} das passagens'},
-                {'name': 'Rostos detectados', 'value': whole(found), 'note': 'Um por imagem'},
-                {'name': 'Rostos rejeitados', 'value': whole(rejected), 'note': f'{share(rejected, read)} dos analisados'},
-                {'name': 'Objetos ignorados', 'value': whole(self.total(st.OBJECTS)), 'note': 'Confundidos com rosto'}]},
-            self.columns('Passagens por hora' if self.today else 'Passagens por dia', [('Com nome', 1, count(True)), ('Sem nome', 2, count(False))], whole),
-            {**first(table('Pessoas em cada ambiente', self._names('Pessoa'), [row for _n, row in rows[:LISTED]] + nameless_row,
-                           'Número de passagens. As sem nome podem ser da mesma pessoa.'), len(rows)), 'half': True},
-            {**first(table('Visto por último', ['Pessoa', 'Ambiente', 'Quando'],
+                {'name': t('Passagens'), 'value': whole(every), 'note': t('Cada vez que um rosto aparece')},
+                {'name': t('Com nome'), 'value': whole(known), 'note': t('{share} das passagens', share=share(known, every))},
+                {'name': t('Sem nome'), 'value': whole(every - known), 'note': t('{share} das passagens', share=share(every - known, every))},
+                {'name': t('Rostos detectados'), 'value': whole(found), 'note': t('Um por imagem')},
+                {'name': t('Rostos rejeitados'), 'value': whole(rejected), 'note': t('{share} dos analisados', share=share(rejected, read))},
+                {'name': t('Objetos ignorados'), 'value': whole(self.total(st.OBJECTS)), 'note': t('Confundidos com rosto')}]},
+            self.columns(t('Passagens por hora') if self.today else t('Passagens por dia'), [(t('Com nome'), 1, count(True)), (t('Sem nome'), 2, count(False))],
+                         whole),
+            {**first(table(t('Pessoas em cada ambiente'), self._names(t('Pessoa')), [row for _n, row in rows[:LISTED]] + nameless_row,
+                           t('Número de passagens. As sem nome podem ser da mesma pessoa.')), len(rows)), 'half': True},
+            {**first(table(t('Visto por último'), [t('Pessoa'), t('Ambiente'), t('Quando')],
                            [[{'text': p.name, 'color': p.color}, p.last_room or '-', moment(p.last_seen or 0, self.now)] for p in seen[:LISTED]], left=2),
                      len(seen)), 'half': True},
         ]
@@ -228,11 +233,11 @@ class _View:
         names, facts = [self.page.rooms[slug] for slug in self.rooms], [self._facts(slug, stays) for slug in self.rooms]
         stay_rows = self.by_person(stays, lasting)
         return [
-            table('Comparação dos ambientes' if len(names) > 1 else 'Dados do ambiente', ['', *names],
-                  [[name, *(room[name] for room in facts)] for name in (facts[0] if facts else {})], 'Tempo com alguém inclui quem não foi identificado.'),
+            table(t('Comparação dos ambientes') if len(names) > 1 else t('Dados do ambiente'), ['', *names],
+                  [[name, *(room[name] for room in facts)] for name in (facts[0] if facts else {})], t('Tempo com alguém inclui quem não foi identificado.')),
             *self._busy_charts(),
-            {**first(table('Tempo de cada pessoa', self._names('Pessoa'), [row for _n, row in stay_rows[:LISTED]]), len(stay_rows)), 'half': True},
-            {**table('Luminosidade', ['', *names], [[light, *(lasting(lights[slug, light]) for slug in self.rooms)] for light in LIGHTS
+            {**first(table(t('Tempo de cada pessoa'), self._names(t('Pessoa')), [row for _n, row in stay_rows[:LISTED]]), len(stay_rows)), 'half': True},
+            {**table(t('Luminosidade'), ['', *names], [[light, *(lasting(lights[slug, light]) for slug in self.rooms)] for light in LIGHTS
                                                    if any(lights[slug, light] for slug in self.rooms)]), 'half': True},
         ]
 
@@ -244,17 +249,17 @@ class _View:
         every, known, time_in = self.passages(slug), self.passages(slug, known=True), sum(hours.values())
         busy, last = max(hours, key=lambda h: hours[h], default=0), max((day.last.get(slug, 0.0) for day in self.days), default=0.0)
         return {
-            'Tempo com alguém': f'{lasting(time_in)} ({share(time_in, self.now - self.days[0].start)})' if time_in else '-',
-            'Horário mais ocupado': f'{busy}h às {busy + 1}h' if hours else '-',
-            'Quem ficou mais tempo': next((name for (room, name), _v in stays.most_common() if room == slug), '-'),
-            'Passagens': whole(every),
-            'Passagens com nome': f'{whole(known)} ({share(known, every)})' if every else '-',
-            'Última passagem': moment(last, self.now) if last else '-',
-            'Rostos detectados': whole(self.total(st.FOUND, slug)),
-            'Rostos rejeitados': whole(sum(self.starting(st.REJECTED, [slug]).values())),
-            'Objetos ignorados': whole(self.total(st.OBJECTS, slug)),
-            'Ignorados na região de exclusão': whole(self.total(st.EXCLUDED, slug)),
-            'Câmera desconectada': lasting(self.added('lost')[slug]),
+            t('Tempo com alguém'): f'{lasting(time_in)} ({share(time_in, self.now - self.days[0].start)})' if time_in else '-',
+            t('Horário mais ocupado'): t('{start}h às {end}h', start=busy, end=busy + 1) if hours else '-',
+            t('Quem ficou mais tempo'): next((name for (room, name), _v in stays.most_common() if room == slug), '-'),
+            t('Passagens'): whole(every),
+            t('Passagens com nome'): whole(known) + f' ({share(known, every)})' if every else '-',
+            t('Última passagem'): moment(last, self.now) if last else '-',
+            t('Rostos detectados'): whole(self.total(st.FOUND, slug)),
+            t('Rostos rejeitados'): whole(sum(self.starting(st.REJECTED, [slug]).values())),
+            t('Objetos ignorados'): whole(self.total(st.OBJECTS, slug)),
+            t('Ignorados na região de exclusão'): whole(self.total(st.EXCLUDED, slug)),
+            t('Câmera desconectada'): lasting(self.added('lost')[slug]),
         }
 
     def _busy_charts(self) -> list[dict]:
@@ -264,7 +269,7 @@ class _View:
         gets = {slug: busy_time(slug) for slug in self.rooms}
         most = max((get(day, None) for day in self.days for get in gets.values()), default=0.0)
         top = 3600.0 * (1 if self.today else top_of(most / 3600))
-        return [{**self.columns(f'{self.page.rooms[slug]}: tempo com alguém', [(self.page.rooms[slug], self.color(slug), get)], lasting, top=top,
+        return [{**self.columns(t('{room}: tempo com alguém', room=self.page.rooms[slug]), [(self.page.rooms[slug], self.color(slug), get)], lasting, top=top,
                                 scale=lambda s: lasting(s) if s else '0'), 'half': True} for slug, get in gets.items()]
 
     def color(self, slug: str) -> int:
@@ -295,14 +300,15 @@ class _View:
         samples = sorted(((sum(map(self._is_new, p.samples)), len(p.samples), p) for p in self.people), key=lambda row: (-row[0], -row[1]))
         unnamed, refused = sum(reasons.values()), sum(rejected.values())
         return [
-            first(bars('Passagens reconhecidas de cada pessoa',
-                       [(name, 100 * known[name] / every[name], f'{share(known[name], every[name])} de {whole(every[name])}') for name in people[:LISTED]],
-                       'É uma estimativa: cada passagem sem nome é contada para a pessoa mais parecida.', 100), len(people)),
-            {**bars('Por que a passagem ficou sem nome', [(name, n, f'{whole(n)} ({share(n, unnamed)})') for name, n in reasons.most_common()]), 'half': True},
-            {**bars('Por que o rosto foi rejeitado', [(name, n, f'{whole(n)} ({share(n, refused)})') for name, n in rejected.most_common()],
-                    'Cada imagem analisada conta uma vez.'), 'half': True},
-            {**table('Luminosidade nas passagens', ['Luminosidade', 'Passagens', 'Com nome'], lights), 'half': True},
-            {**first(table('Amostras', ['Pessoa', 'Total', 'Novas no período'],
+            first(bars(t('Passagens reconhecidas de cada pessoa'),
+                       [(name, 100 * known[name] / every[name],
+                         t('{share} de {total}', share=share(known[name], every[name]), total=whole(every[name]))) for name in people[:LISTED]],
+                       t('É uma estimativa: cada passagem sem nome é contada para a pessoa mais parecida.'), 100), len(people)),
+            {**bars(t('Por que a passagem ficou sem nome'), [(name, n, whole(n) + f' ({share(n, unnamed)})') for name, n in reasons.most_common()]), 'half': True},
+            {**bars(t('Por que o rosto foi rejeitado'), [(name, n, whole(n) + f' ({share(n, refused)})') for name, n in rejected.most_common()],
+                    t('Cada imagem analisada conta uma vez.')), 'half': True},
+            {**table(t('Luminosidade nas passagens'), [t('Luminosidade'), t('Passagens'), t('Com nome')], lights), 'half': True},
+            {**first(table(t('Amostras'), [t('Pessoa'), t('Total'), t('Novas no período')],
                            [[{'text': p.name, 'color': p.color}, whole(total), whole(new)] for new, total, p in samples[:LISTED]]), len(samples)), 'half': True},
         ]
 
@@ -314,7 +320,7 @@ class _View:
     def use(self) -> list[dict]:
         measured = self.total(st.SECONDS, '')
         if not measured:
-            return [{'type': 'numbers', 'items': []}, {'type': 'text', 'title': 'Uso do processador', 'text': NOTHING}]
+            return [{'type': 'numbers', 'items': []}, {'type': 'text', 'title': t('Uso do processador'), 'text': NOTHING}]
         cores = self.page.cores
 
         def used(name: str, room: str):
@@ -324,44 +330,51 @@ class _View:
                 spent = sum(v for (h, where, what), v in day.counts.items() if where == room and what == name and hour in (None, h))
                 return 100 * spent / seconds if seconds else None
             return get
-        series = [('App', 1, used(st.APP_CPU, '')), *((f'Vídeo {self.page.rooms[slug]}', self.color(slug), used(st.VIDEO_CPU, slug)) for slug in self.rooms)]
+        series = [('App', 1, used(st.APP_CPU, '')),
+                  *((t('Vídeo {room}', room=self.page.rooms[slug]), self.color(slug), used(st.VIDEO_CPU, slug)) for slug in self.rooms)]
         peak, when = max((sum(get(day, hour) or 0 for _n, _c, get in series), (day.start, hour)) for day in self.days for hour in range(24))
         spent = self.total(st.APP_CPU, '') + self.total(st.VIDEO_CPU)
-        what = 'App e vídeos' if len(self.rooms) == len(self.page.rooms) else f'App e vídeo {self.page.rooms[self.rooms[0]]}'
-        date = '' if self.today else time.strftime('%d/%m, ', time.localtime(when[0] + 43200))
-        numbers = [{'name': 'Média do processador', 'value': f'{decimal(100 * spent / measured / cores)}%', 'note': what},
-                   {'name': 'Pico', 'value': f'{decimal(peak / cores)}%', 'note': f'{date}{when[1]}h às {when[1] + 1}h'},
-                   {'name': 'Memória', 'value': f'{whole(self.total(st.MEMORY, "") / measured)} MB', 'note': 'Média do App e dos vídeos'}]
+        what = t('App e vídeos') if len(self.rooms) == len(self.page.rooms) else t('App e vídeo {room}', room=self.page.rooms[self.rooms[0]])
+        date = '' if self.today else written_moment(when[0] + 43200, '%d/%m, ')
+        numbers = [{'name': t('Média do processador'), 'value': decimal(100 * spent / measured / cores) + '%', 'note': what},
+                   {'name': t('Pico'), 'value': decimal(peak / cores) + '%', 'note': date + t('{start}h às {end}h', start=when[1], end=when[1] + 1)},
+                   {'name': t('Memória'), 'value': whole(self.total(st.MEMORY, '') / measured) + ' MB', 'note': t('Média do App e dos vídeos')}]
         card = self.starting(st.CARD, [''])
         if card:
-            numbers += [{'name': f'Placa de vídeo: {name}', 'value': f'{decimal(100 * seconds / measured)}%', 'note': 'Tempo ocupada só pelo App'}
+            numbers += [{'name': t('Placa de vídeo: {name}', name=name), 'value': decimal(100 * seconds / measured) + '%', 'note': t('Tempo ocupada só pelo App')}
                         for name, seconds in sorted(card.items())]
-        parts = [(PART_NAMES.get(name, name[:1].upper() + name[1:]), 100 * v / measured) for name, v in self.starting(st.PART, ['']).most_common()]
+        parts = [(PART_NAMES.get(name) or capital(stored(name)), 100 * v / measured) for name, v in self.starting(st.PART, ['']).most_common()]
         detail = [(self.page.rooms[slug], self.total(st.DETAIL, slug)) for slug in self.rooms if slug in self.page.dual]
         return [
             {'type': 'numbers', 'items': numbers},
-            self.columns('Uso do processador', series, lambda v: f'{decimal(v)}%', f'Em % de um núcleo. Este computador tem {cores}: 100% aqui são {decimal(100 / cores)}% dele.',
+            self.columns(t('Uso do processador'), series, lambda v: decimal(v) + '%',
+                         t('Em % de um núcleo. Este computador tem {cores}: 100% aqui são {share}% dele.', cores=cores, share=decimal(100 / cores)),
                          scale=lambda v: f'{v:.0f}%'),
-            {**bars('O que o App faz', [(name, v, f'{decimal(v)}%') for name, v in parts if v >= 0.05], 'Em % de um núcleo, sem contar os vídeos.'), 'half': True},
-            *([{**bars('Vídeo de alta qualidade aberto', [(name, min(v, measured), lasting(v)) for name, v in detail], 'Só abre com movimento ou alguém no ambiente.', max(1.0, measured)),
+            {**bars(t('O que o App faz'), [(name, v, decimal(v) + '%') for name, v in parts if v >= 0.05], t('Em % de um núcleo, sem contar os vídeos.')),
+             'half': True},
+            *([{**bars(t('Vídeo de alta qualidade aberto'), [(name, min(v, measured), lasting(v)) for name, v in detail],
+                       t('Só abre com movimento ou alguém no ambiente.'), max(1.0, measured)),
                 'half': True}] if detail else []),
-            table('Modelos', ['Modelo', 'Vezes', 'Cada vez', 'Tempo total'], self._models()),
+            table(t('Modelos'), [t('Modelo'), t('Vezes'), t('Cada vez'), t('Tempo total')], self._models()),
             self._versions(),
         ]
 
     def _versions(self) -> dict:
         def ms(value: float | None) -> str:
-            return '-' if value is None else f'{whole(value)} ms'
+            return '-' if value is None else whole(value) + ' ms'
 
         def percent(value: float | None) -> str:
-            return '-' if value is None else f'{decimal(value)}%'
-        rows = [[v['version'] or 'Anteriores', lasting(60 * v['minutes']), percent(v['cpu']), percent(v['empty']), *(ms(v[k]) for k in ('detection', 'face', 'open', 'save'))]
+            return '-' if value is None else decimal(value) + '%'
+        rows = [[v['version'] or t('Anteriores'), lasting(60 * v['minutes']), percent(v['cpu']), percent(v['empty']),
+                 *(ms(v[k]) for k in ('detection', 'face', 'open', 'save'))]
                 for v in self.history.versions(self.days[0].start, self.now, self.rooms)]
-        return table('Versões do App', ['Versão', 'Medida por', 'Processador', 'Sem ninguém', 'Procurar rostos', 'Reconhecer', 'Abrir cadastro', 'Gravar cadastro'], rows,
-                     'Médias no período. Processador em % de um núcleo, sem contar os vídeos. Para comparar versões, prefira Sem ninguém: o movimento nos ambientes não interfere.')
+        return table(t('Versões do App'), [t('Versão'), t('Medida por'), t('Processador'), t('Sem ninguém'), t('Procurar rostos'), t('Reconhecer'),
+                                           t('Abrir cadastro'), t('Gravar cadastro')], rows,
+                     t('Médias no período. Processador em % de um núcleo, sem contar os vídeos. Para comparar versões, prefira Sem ninguém: o movimento nos '
+                       'ambientes não interfere.'))
 
     def _models(self) -> list[list[str]]:
-        rows = [('Procurar rostos', self.total(st.DETECTIONS), self.total(st.DETECTION_MS)), ('Reconhecer', self.total(st.READ), self.total(st.READ_MS))]
+        rows = [(t('Procurar rostos'), self.total(st.DETECTIONS), self.total(st.DETECTION_MS)), (t('Reconhecer'), self.total(st.READ), self.total(st.READ_MS))]
         if len(self.rooms) == len(self.page.rooms):  # ele atende todos os ambientes, sem separar
-            rows.append(('Segundo modelo', self.total(st.SECOND, ''), self.total(st.SECOND_MS, '')))
+            rows.append((t('Segundo modelo'), self.total(st.SECOND, ''), self.total(st.SECOND_MS, '')))
         return [[name, whole(times), f'{ms / times:.0f} ms', lasting(ms / 1000)] for name, times, ms in rows if times]

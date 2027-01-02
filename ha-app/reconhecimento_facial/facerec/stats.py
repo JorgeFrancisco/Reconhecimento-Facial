@@ -12,6 +12,7 @@ from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from .i18n import t
 from .history import LIGHT, PASSAGE, PRESENCE, Event, History, Person
 from .passages import BAD_FACE, CAUSES, GOOD_UNKNOWN, LOOKALIKE, NOT_LIVE, TOO_CLOSE, UNCERTAIN
 from .presence import LOST, NAMELESS, NO_PERSON
@@ -26,9 +27,11 @@ SECONDS, APP_CPU, PART, MEMORY, CARD = 'medido_s', 'app_cpu_s', 'parte:', 'memor
 SECOND, SECOND_MS = 'segundo_modelo', 'segundo_modelo_ms'
 
 # por que a passagem ficou sem nome: causa -> texto
-REASONS = {CAUSES[BAD_FACE]: 'Rosto pequeno, borrado ou de lado', CAUSES[NOT_LIVE]: 'Foto, tela ou rosto sem detalhe', CAUSES[TOO_CLOSE]: 'Perto demais da câmera',
-           CAUSES[LOOKALIKE]: 'Semelhança baixa', CAUSES[UNCERTAIN]: 'Dúvida entre duas pessoas', CAUSES[GOOD_UNKNOWN]: 'Visto por pouco tempo, sem ninguém parecido'}
-OTHER_REASON = 'Outros motivos'
+REASONS = {CAUSES[BAD_FACE]: t('Rosto pequeno, borrado ou de lado'), CAUSES[NOT_LIVE]: t('Foto, tela ou rosto sem detalhe'),
+           CAUSES[TOO_CLOSE]: t('Perto demais da câmera'),
+           CAUSES[LOOKALIKE]: t('Semelhança baixa'), CAUSES[UNCERTAIN]: t('Dúvida entre duas pessoas'),
+           CAUSES[GOOD_UNKNOWN]: t('Visto por pouco tempo, sem ninguém parecido')}
+OTHER_REASON = t('Outros motivos')
 
 
 def name_of(person: Person, people: dict[str, str]) -> str:

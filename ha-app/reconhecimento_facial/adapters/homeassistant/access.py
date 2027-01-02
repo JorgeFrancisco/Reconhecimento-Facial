@@ -15,6 +15,7 @@ import secrets
 import threading
 import time
 
+from facerec.i18n import t
 from facerec.database import Database
 from facerec.log import log
 
@@ -78,19 +79,20 @@ class Access:
     @staticmethod
     def _refuse(e: OSError) -> None:
         log(f'Não foi possível gravar a senha ou a sessão da página: {type(e).__name__}')
-        raise Refused('Não foi possível gravar. Verifique o espaço em disco') from None
+        raise Refused(t('Não foi possível gravar. Verifique o espaço em disco')) from None
 
     # ------------------------------------------------------------- página ---
     def form(self) -> dict:
         """O formulário de entrada, pronto: a página só exibe."""
         if self._hash:
-            return {'title': 'Entrar', 'text': '', 'button': 'Entrar',
-                    'fields': [{'key': 'password', 'label': 'Senha', 'type': 'password', 'fill': 'current-password'}]}
-        return {'title': 'Criar senha', 'text': f'Primeiro acesso. O código está no log do App. A senha deve ter pelo menos {MIN_PASSWORD} caracteres.',
-                'button': 'Criar senha e entrar', 'fields': [
-                    {'key': 'code', 'label': 'Código do log', 'type': 'text', 'fill': 'one-time-code'},
-                    {'key': 'password', 'label': 'Senha', 'type': 'password', 'fill': 'new-password'},
-                    {'key': 'again', 'label': 'Repita a senha', 'type': 'password', 'fill': 'new-password'}]}
+            return {'title': t('Entrar'), 'text': '', 'button': t('Entrar'),
+                    'fields': [{'key': 'password', 'label': t('Senha'), 'type': 'password', 'fill': 'current-password'}]}
+        return {'title': t('Criar senha'), 'text': t('Primeiro acesso. O código está no log do App. A senha deve ter pelo menos {least} caracteres.',
+                                                     least=MIN_PASSWORD),
+                'button': t('Criar senha e entrar'), 'fields': [
+                    {'key': 'code', 'label': t('Código do log'), 'type': 'text', 'fill': 'one-time-code'},
+                    {'key': 'password', 'label': t('Senha'), 'type': 'password', 'fill': 'new-password'},
+                    {'key': 'again', 'label': t('Repita a senha'), 'type': 'password', 'fill': 'new-password'}]}
 
     def enter(self, request, address: str) -> str:
         """Entra, ou cria a senha no primeiro acesso. Devolve a sessão nova."""
@@ -100,7 +102,7 @@ class Access:
                 self._check(self._text(request, 'password'), address)
             else:
                 if not hmac.compare_digest(self._text(request, 'code').strip().lower().encode(), self.code.encode()):
-                    self._wrong(address, 'Código incorreto')
+                    self._wrong(address, t('Código incorreto'))
                 self._choose(request)
                 self.code = ''
                 log('Senha da página do App criada')
@@ -130,15 +132,15 @@ class Access:
     def _text(request, key: str) -> str:
         value = request.get(key) if isinstance(request, dict) else None
         if not isinstance(value, str) or len(value) > MAX_PASSWORD:
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         return value
 
     def _choose(self, request) -> None:
         password = self._text(request, 'password')
         if len(password) < MIN_PASSWORD:
-            raise Refused(f'A senha deve ter pelo menos {MIN_PASSWORD} caracteres')
+            raise Refused(t('A senha deve ter pelo menos {least} caracteres', least=MIN_PASSWORD))
         if password != self._text(request, 'again'):
-            raise Refused('As duas senhas não são iguais')
+            raise Refused(t('As duas senhas não são iguais'))
         old = self._salt, self._hash, self._sessions
         self._salt = secrets.token_bytes(16)
         self._hash, self._sessions = _hashed(password, self._salt), {}
@@ -157,12 +159,12 @@ class Access:
 
     def _check(self, password: str, address: str) -> None:
         if not hmac.compare_digest(_hashed(password, self._salt), self._hash):
-            self._wrong(address, 'Senha incorreta')
+            self._wrong(address, t('Senha incorreta'))
 
     def _wait(self, address: str) -> None:
         left = self._errors.get(address, (0, 0.0))[1] - time.monotonic()
         if left > 0:
-            raise Refused(f'Muitas tentativas. Aguarde {left:.0f} s')
+            raise Refused(t('Muitas tentativas. Aguarde {left:.0f} s', left=left))
 
     def _wrong(self, address: str, text: str) -> None:
         count = self._errors.pop(address, (0, 0.0))[0] + 1

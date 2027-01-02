@@ -1,5 +1,7 @@
 # Modelos e programas de terceiros
 
+[English](THIRD_PARTY.md)
+
 A licença deste projeto ([LICENSE](LICENSE)) vale só para o código dele. Os modelos de rosto não fazem parte do repositório nem da
 imagem do App: cada instalação os baixa de quem os publica, na primeira vez que são usados, e os termos deles valem para quem usa.
 

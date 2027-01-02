@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .i18n import t
 from .gallery import Gallery, Identity
 from .log import note
 from .vision.quality import photo_label
@@ -48,10 +49,10 @@ class PhotoSwap:
 
     def start(self, identity: Identity | None, now: float, room: str | None = None) -> str:
         if identity is None:
-            return 'Escolha um ID na lista antes de trocar a foto'
+            return t('Escolha um ID na lista antes de trocar a foto')
         name = self.gallery.display_name(identity)
         if not self.gallery.has_photo(identity):
-            return f'{name} ainda não tem foto: a primeira aceitável será usada automaticamente'
+            return t('{name} ainda não tem foto: a primeira aceitável será usada automaticamente', name=name)
         if self.swap is not None:
             if self.swap.identity is identity:
                 self.swap.until, self.swap.room = now + self.duration, room
@@ -68,9 +69,10 @@ class PhotoSwap:
     def _running_text(self, s: _Swap) -> str:
         name = self.gallery.display_name(s.identity)
         if self._swapped(s):
-            return f'Foto de {name} trocada (foto {photo_label(s.identity.photo_score)}); até o fim do prazo, uma melhor ainda pode substituí-la'
-        camera = f'a câmera {s.room}' if s.room else 'a câmera'
-        return f'Trocando a foto de {name}: fique de frente para {camera}, perto e com luz'
+            return t('Foto de {name} trocada (foto {photo_label}); até o fim do prazo, uma melhor ainda pode substituí-la', name=name,
+                     photo_label=photo_label(s.identity.photo_score))
+        camera = t('a câmera {room}', room=s.room) if s.room else t('a câmera')
+        return t('Trocando a foto de {name}: fique de frente para {camera}, perto e com luz', name=name, camera=camera)
 
     def remaining(self, now: float) -> str:
         """Tempo que falta, de segundo em segundo ('43 s'), ou '—' sem troca de foto."""
@@ -97,19 +99,19 @@ class PhotoSwap:
         """Botão "Cancelar e voltar foto": encerra agora e volta a foto de antes (mesmo se veio outra)."""
         s = self.swap
         if s is None:
-            return 'Nenhuma troca de foto em andamento'
+            return t('Nenhuma troca de foto em andamento')
         self.swap = None
         name = self.gallery.display_name(s.identity)
         if s.old_photo is not None:
             self.gallery.restore_photo(s.identity, s.old_photo, s.old_score)
         note(f'Trocar foto de {name} cancelado: voltou a foto anterior')
-        self._last = f'Troca cancelada: {name} voltou para a foto anterior'
+        self._last = t('Troca cancelada: {name} voltou para a foto anterior', name=name)
         return self._last
 
     def stop(self) -> str:
         """Botão "Parar Trocar foto": encerra agora (fica a foto nova, se veio; senão a anterior)."""
         if self.swap is None:
-            return 'Nenhuma troca de foto em andamento'
+            return t('Nenhuma troca de foto em andamento')
         self._last = self._finish(self.swap, stopped=True)
         return self._last
 
@@ -119,10 +121,9 @@ class PhotoSwap:
         if self._swapped(s):
             label = photo_label(s.identity.photo_score)
             note(f'Foto de {name} trocada (nota {s.identity.photo_score:.0f}, {label})')
-            return f'Foto de {name} trocada (foto {label})'
+            return t('Foto de {name} trocada (foto {label})', name=name, label=label)
         s.identity.photo_score = s.old_score  # nenhuma aceitável: volta a nota da foto anterior
         self.gallery.mark_dirty()
-        when = 'até parar' if stopped else f'em {self.duration:g} s'
+        when = t('até parar') if stopped else t('em {duration:g} s', duration=self.duration)
         note(f'Trocar foto de {name}: nenhuma foto aceitável {when}, ficou a anterior')
-        return (f'Nenhuma foto aceitável de {name} {when}: ficou a anterior. '
-                'Tente de frente para a câmera, perto e com luz')
+        return (t('Nenhuma foto aceitável de {name} {when}: ficou a anterior. Tente de frente para a câmera, perto e com luz', name=name, when=when))

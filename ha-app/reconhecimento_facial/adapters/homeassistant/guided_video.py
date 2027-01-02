@@ -17,16 +17,17 @@ import time
 from pathlib import Path
 from typing import IO
 
+from facerec.i18n import t
 from facerec.log import error_text, log, note
 from facerec.vision.camera import READ_TIMEOUT_MS, hide_password
 
 from . import mode, storage
 
 # opção video_folder -> (pasta, como ela aparece para quem a procura). A primeira é a de fábrica
-FOLDERS = {'app': (storage.DATA / 'videos', 'na pasta videos, junto dos dados do App')} if mode.STANDALONE else {
-    'app': (storage.DATA / 'videos', 'só no App'),
-    'media': (Path('/media/reconhecimento_facial'), 'na pasta Mídia do Home Assistant'),
-    'share': (storage.SHARE / 'videos', 'na pasta share do Home Assistant'),
+FOLDERS = {'app': (storage.DATA / 'videos', t('na pasta videos, junto dos dados do App'))} if mode.STANDALONE else {
+    'app': (storage.DATA / 'videos', t('só no App')),
+    'media': (Path('/media/reconhecimento_facial'), t('na pasta Mídia do Home Assistant')),
+    'share': (storage.SHARE / 'videos', t('na pasta share do Home Assistant')),
 }
 KEEP = 3600.0  # s que o vídeo fica guardado
 CHECK_INTERVAL = 20.0  # s entre conferências do prazo

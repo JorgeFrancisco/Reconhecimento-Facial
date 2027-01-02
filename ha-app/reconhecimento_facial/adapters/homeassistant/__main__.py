@@ -36,6 +36,7 @@ from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
+from facerec.i18n import capital, joined, number, t  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
 from facerec.log import error_text, keep_records, log  # noqa: E402
 from facerec.database import NewerDatabase
@@ -56,6 +57,7 @@ from .access import Access  # noqa: E402
 from .backup import GalleryBackup  # noqa: E402
 from .config_page import ConfigPage, load  # noqa: E402
 from .export import ExportedCopy  # noqa: E402
+from .language import Languages
 from .guided_video import GuidedVideo  # noqa: E402
 from .health import ANALYSIS_ERROR, AnalysisHealth  # noqa: E402
 from .motion import CameraMotion  # noqa: E402
@@ -67,7 +69,7 @@ from .supervisor import migrate_options, own_log  # noqa: E402
 from .tasks import Tasks  # noqa: E402
 
 VERSION_FILE = Path(__file__).resolve().parents[2] / 'VERSAO'
-NEW_PERSON_TITLE = 'Pessoa nova'
+NEW_PERSON_TITLE = t('Pessoa nova')
 LIVE_INTERVAL = 0.5  # s entre imagens da lista com a malha ligada e alguém na imagem
 LIST_RESEND = 5.0  # s até a lista ser refeita sem mudança: tira o rosto ao vivo de quem saiu da imagem
 
@@ -75,8 +77,8 @@ LIST_RESEND = 5.0  # s até a lista ser refeita sem mudança: tira o rosto ao vi
 def cpu_part(what: str) -> str:
     """Em que parte da CPU do resumo de minuto entra uma etapa do laço."""
     if what.startswith('análise'):
-        return 'análise sem modelo'
-    return 'gravar' if what.startswith(('gravar', 'cópia', 'exportar')) else 'painel e comandos'
+        return t('análise sem modelo')
+    return t('gravar') if what.startswith(('gravar', 'cópia', 'exportar')) else t('painel e comandos')
 
 
 def load_settings() -> Settings:
@@ -212,18 +214,18 @@ class HomeAssistantApp:
         refiner = load_detector(REFINE_SIZE, model=s.detector) if any(c.detect_source for c in s.cameras) else None
         devices = start_on_card(s.video_card, [m for m in (detector, recognizer, refiner) if m is not None], storage.database(),
                                 s.video_card_check, s.video_card_spare)
-        cpu.model(detector, 'procurar rostos', 'detect')
-        cpu.model(recognizer, 'reconhecer', 'get_embedding')
+        cpu.model(detector, t('procurar rostos'), 'detect')
+        cpu.model(recognizer, t('reconhecer'), 'get_embedding')
         if refiner is not None:
-            cpu.model(refiner, 'rosto no recorte', 'detect')
+            cpu.model(refiner, t('rosto no recorte'), 'detect')
         self.together.model(detector, 'detect')
         self.together.model(recognizer, 'get_embedding')
         if refiner is not None:
             self.together.model(refiner, 'detect')
         quality = QualityModels()
-        cpu.model(quality, 'qualidade', 'face_quality', 'learn_check', 'photo_score', 'covered')
-        cpu.model(quality, 'ângulo', 'angles')
-        cpu.model(quality, 'prova de vida', 'live')
+        cpu.model(quality, t('qualidade'), 'face_quality', 'learn_check', 'photo_score', 'covered')
+        cpu.model(quality, t('ângulo'), 'angles')
+        cpu.model(quality, t('prova de vida'), 'live')
         self.together.model(quality, *MODEL_METHODS)
         began = time.perf_counter()
         self.gallery = open_gallery(s)
@@ -241,6 +243,7 @@ class HomeAssistantApp:
         self.tasks = Tasks([c.room for c in s.cameras])
         self.rooms = [RoomRuntime(c, e, r, s.fps) for c, e, r in zip(s.cameras, self.hub.engines, self.pub.rooms)]
         self.panel = Panel(self.rooms, self.pub, self.people_in, s.confirm_people)  # página do App
+        self.panel.languages = Languages(lambda: self.settings.language)
         if mode.STANDALONE:
             self.panel.access = Access(storage.database())
         self.backup = GalleryBackup(mode.backup_folder())
@@ -378,13 +381,13 @@ class HomeAssistantApp:
     def publish_angle(room: RoomRuntime) -> None:
         """Ângulo de quem está na imagem agora, com o interruptor "Medir ângulo do rosto" ligado."""
         if not room.on or not room.entities.angle_on:
-            text = 'Desligado'
+            text = t('Desligado')
         elif room.error:
             text = ANALYSIS_ERROR
         elif not room.connected:
-            text = 'Sem câmera'
+            text = t('Sem câmera')
         else:
-            text = '; '.join(room.engine.angles_now(time.time())) or 'Nenhum rosto'
+            text = joined('; ', found) if (found := room.engine.angles_now(time.time())) else t('Nenhum rosto')
         room.entities.angle_now = text
 
     @staticmethod
@@ -406,13 +409,13 @@ class HomeAssistantApp:
         confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
         people: list[dict] = []
         if not room.on or not confirmer.enabled:
-            text = 'Desligado'
+            text = t('Desligado')
         elif not self.settings.confirm_people:  # o interruptor do ambiente, sozinho, não liga
-            text = 'Desligado na aba Ajustes'
+            text = t('Desligado na aba Ajustes')
         elif room.error:
             text = ANALYSIS_ERROR
         elif not room.connected:
-            text = 'Sem câmera'
+            text = t('Sem câmera')
         else:
             people = [p for p in map(self._confirmation, confirmer.current(time.time())) if p is not None]
             text = join_names([p['nome'] for p in people])
@@ -507,7 +510,7 @@ class HomeAssistantApp:
         if guided and not hub.guided.active:
             tasks.guided_text = hub.guided.status
         if swap and not hub.photo_swap.active:
-            tasks.photo_text = 'Troca encerrada: o ID foi apagado'
+            tasks.photo_text = t('Troca encerrada: o ID foi apagado')
         return message
 
     def enroll(self) -> None:
@@ -540,9 +543,9 @@ class HomeAssistantApp:
     def delete_video(self, ident: str) -> str:
         who = self.gallery.get(ident)
         if who is None:
-            return 'Escolha o ID para apagar o vídeo'
+            return t('Escolha o ID para apagar o vídeo')
         name = self.gallery.display_name(who)
-        return f'Vídeo de {name} apagado' if self.video.forget(who.id) else f'{name} não tem vídeo guardado'
+        return t('Vídeo de {name} apagado', name=name) if self.video.forget(who.id) else t('{name} não tem vídeo guardado', name=name)
 
     def follow_video(self) -> None:
         """O vídeo dura o que durar o Juntar amostras: para quando ele termina (ou se o interruptor ou o ambiente
@@ -610,8 +613,8 @@ class HomeAssistantApp:
         """Uma linha da lista, pronta para a página do App."""
         new = row.name == NEW_PERSON_TITLE
         photo = f'api/photo?id={"nova" if new else row.ident}&v={zlib.crc32(row.photo)}' if photo_on and row.photo else ''
-        return {'name': row.name, 'id': 'Cadastre na aba Pessoas' if new else row.ident, 'color': hex_color(row_color(row)),
-                'photo': photo, 'notes': [text[:1].upper() + text[1:] for text in (row.status, row.extra.replace('.', ',')) if text]}
+        return {'name': row.name, 'id': t('Cadastre na aba Pessoas') if new else row.ident, 'color': hex_color(row_color(row)),
+                'photo': photo, 'notes': [capital(text) for text in (row.status, row.extra) if text]}
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
@@ -678,7 +681,7 @@ class HomeAssistantApp:
                        candidate.photo if candidate else None, status, known=False)
         identity = self.gallery.by_name(name)
         visitor = name.startswith('Desconhecido (')
-        return Row('Visitante' if visitor else name, identity.id if identity else '',
+        return Row(t('Visitante') if visitor else name, identity.id if identity else '',
                    self.gallery.best_photo(name), status, known=not visitor,
                    color=self.gallery.color(identity) if identity else None)
 
@@ -690,7 +693,7 @@ class HomeAssistantApp:
             if view is not None and room.frame is not None:
                 row.live = face_live(room.frame, view.face, self.mesher, self.draw_mesh)
                 x1, y1, x2, y2 = view.face.bbox[:4]
-                row.extra = f'semelhança {view.sim:.2f}, rosto {int(max(x2 - x1, y2 - y1))} px'
+                row.extra = t('semelhança {sim}, rosto {side} px', sim=number(view.sim), side=int(max(x2 - x1, y2 - y1)))
         self.mesh_retry_at = 0.0  # funcionou
 
 

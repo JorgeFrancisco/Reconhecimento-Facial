@@ -34,6 +34,15 @@ def ha_state(entity_id: str) -> str | None:
         return None
 
 
+def ha_language() -> str | None:
+    """O idioma do HA (ex.: "pt-BR"); None se ele não respondeu."""
+    try:
+        answer = requests.get(f'{SUPERVISOR}/core/api/config', headers=_headers(), timeout=3)
+        return answer.json().get('language') if answer.ok else None
+    except Exception:  # noqa: BLE001 - sem resposta, vale o idioma do navegador
+        return None
+
+
 def ha_state_changes(entities: list[str]) -> Iterator[dict[str, str | None]]:
     """Estados dessas entidades: primeiro os de agora, depois só os que mudarem, assim que o HA avisar.
 

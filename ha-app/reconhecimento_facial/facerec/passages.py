@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from statistics import median
 
+from .i18n import t
 from .still_photo import PHOTO_SHIFT, moved
 
 MAX_READINGS = 40  # leituras por passagem no log
@@ -21,12 +22,12 @@ FRONT_YAW, SIDE_YAW = 25, 50  # graus para o lado: até 25 de frente, até 50 vi
 
 # classificações de um quadro (o que o motor concluiu sobre o rosto)
 RECOGNIZED = 'reconhecido'
-BAD_FACE = 'rosto pequeno, borrado ou de lado'
+BAD_FACE = t('rosto pequeno, borrado ou de lado')
 UNCERTAIN = 'incerto'
 LOOKALIKE = 'parecido'
 GOOD_UNKNOWN = 'desconhecido com rosto bom'
-NOT_LIVE = 'não passou na prova de vida (foto, tela ou rosto sem detalhe)'
-TOO_CLOSE = 'rosto perto demais da câmera'
+NOT_LIVE = t('não passou na prova de vida (foto, tela ou rosto sem detalhe)')
+TOO_CLOSE = t('rosto perto demais da câmera')
 
 
 # por que a passagem ficou sem nome, sem o texto: o que as estatísticas contam
@@ -45,7 +46,7 @@ def cause_of(reason: str | None) -> str | None:
 def short_name(name: str) -> str:
     """"Desconhecido (FACE-XXXX)" -> "Visitante FACE-XXXX"; nomes comuns ficam como estão."""
     if name.startswith('Desconhecido (') and name.endswith(')'):
-        return f'Visitante {name[len("Desconhecido (") : -1]}'
+        return t('Visitante {id}', id=name[len('Desconhecido (') : -1])
     return name
 
 
@@ -305,7 +306,7 @@ def signed(value: int) -> str:
 def angle_label(yaw: float) -> str:
     """Posição do rosto pelo ângulo lateral em graus."""
     yaw = abs(yaw)
-    return 'de frente' if yaw <= FRONT_YAW else 'virado' if yaw <= SIDE_YAW else 'de perfil'
+    return t('de frente') if yaw <= FRONT_YAW else t('virado') if yaw <= SIDE_YAW else t('de perfil')
 
 
 def angle_text(passage: dict) -> str:
@@ -320,19 +321,19 @@ def angle_text(passage: dict) -> str:
 def _why_unknown(log: PassageLog, min_samples: int) -> str:
     """Motivo mais frequente entre os quadros (o que impediu o reconhecimento)."""
     if log.id_deleted:
-        return 'o ID com que se parecia foi apagado'
+        return t('o ID com que se parecia foi apagado')
     reason, _count = log.outcomes.most_common(1)[0]
     if reason in (BAD_FACE, NOT_LIVE, TOO_CLOSE):
-        return f'{reason} em {log.outcomes[reason]} de {log.frames} quadros'
+        return t('{reason} em {n} de {total} quadros', reason=reason, n=log.outcomes[reason], total=log.frames)
     if reason == LOOKALIKE:
         name = short_name(log.lookalike.most_common(1)[0][0])
-        return f'parecido com {name}, sem semelhança suficiente para dar o nome'
+        return t('parecido com {name}, sem semelhança suficiente para dar o nome', name=name)
     if reason == UNCERTAIN:
-        return f'incerto entre {log.uncertain.most_common(1)[0][0]}'
+        return t('incerto entre {names}', names=log.uncertain.most_common(1)[0][0])
     good = log.outcomes[GOOD_UNKNOWN]
     if good < min_samples:
-        return f'rosto bom em {good} quadros, poucos para pessoa nova (mínimo {min_samples})'
-    return f'rosto bom em {good} quadros, mas acompanhado por pouco tempo para ser considerado pessoa nova'
+        return t('rosto bom em {n} quadros, poucos para pessoa nova (mínimo {least})', n=good, least=min_samples)
+    return t('rosto bom em {n} quadros, mas acompanhado por pouco tempo para ser considerado pessoa nova', n=good)
 
 
 def _learn_summary(attempts: list) -> str | None:

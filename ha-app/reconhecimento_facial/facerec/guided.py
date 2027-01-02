@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .i18n import count, joined, number, t
 from .gallery import VARIED_PER_CAPTURE, Gallery, Identity, normalize
 from .gallery.sample import SAMPLE_FORMAT, format_of, info_of, sides_text
 from .log import note
@@ -39,9 +40,9 @@ MIN_GROUP = 2  # rostos mínimos de uma luz (normal ou pouca) para guardar amost
 MIN_QUALITY = 0.10
 ENOUGH_SAMPLES = 15
 # por que um rosto visto não serviu (texto do resultado)
-UNCLEAR, CROWD, SOMEONE_ELSE = 'pequenos ou incertos', 'com mais de um rosto na imagem', 'de outra pessoa cadastrada'
-TOO_TURNED, POOR_SIDE, FRONT_FIRST = ('virados demais para o lado', 'de lado e sem qualidade (borrados ou escuros)',
-                                      'de lado antes do primeiro rosto de frente')
+UNCLEAR, CROWD, SOMEONE_ELSE = t('pequenos ou incertos'), t('com mais de um rosto na imagem'), t('de outra pessoa cadastrada')
+TOO_TURNED, POOR_SIDE, FRONT_FIRST = (t('virados demais para o lado'), t('de lado e sem qualidade (borrados ou escuros)'),
+                                      t('de lado antes do primeiro rosto de frente'))
 # Rosto virado também serve de amostra, até este ângulo e com esta nota (eDifFIQA). Medido em 44 mil rostos de fotos
 # (29/12/2026): com amostras de lado, os rostos a 30-60 graus reconhecidos foram de 32-68% para 47-77%, sem troca entre
 # as duas pessoas cadastradas e com 0,01% dos outros recebendo o nome de uma delas (antes, 0,00%)
@@ -82,26 +83,26 @@ class Guided:
         """`where`: só a câmera desse ambiente ("no ambiente Sala"); None aceita a primeira que achar o rosto."""
         name, duration = self.gallery.display_name(identity), self.duration
         self.capture = GuidedCapture(identity, name, now + duration, duration, where=where)
-        place = f' {where}' if where else ''
+        place = ' ' + where if where else ''
         note(f'Cadastro guiado de {name} ({identity.id}){place}: juntando amostras por {duration:.0f} s')
-        self.status = (f'Juntando amostras de {name}{place} por {duration:.0f} s: peça para a pessoa ficar sozinha '
-                       'na frente da câmera, olhando para ela')
+        self.status = (t('Juntando amostras de {name}{place} por {duration:.0f} s: peça para a pessoa ficar sozinha na frente da câmera, olhando para ela',
+                         name=name, place=place, duration=duration))
         return self.status
 
     def cancel(self) -> str:
         """Botão Cancelar e descartar: para na hora e joga fora o que foi juntado."""
         c, self.capture = self.capture, None
         if c is None:
-            return 'Nenhum Juntar amostras em andamento'
+            return t('Nenhum Juntar amostras em andamento')
         note(f'Cadastro guiado de {c.name} cancelado: {len(c.samples)} rostos descartados')
-        self.status = f'{c.name}: cancelado, {len(c.samples)} rostos descartados, nada guardado'
+        self.status = t('{name}: cancelado, {n} rostos descartados, nada guardado', name=c.name, n=len(c.samples))
         return self.status
 
     def stop(self) -> str:
         """Botão Parar e guardar: termina antes do tempo e guarda o que já foi juntado."""
         c = self.capture
         if c is None:
-            return 'Nenhum Juntar amostras em andamento'
+            return t('Nenhum Juntar amostras em andamento')
         note(f'Cadastro guiado de {c.name} parado antes do tempo')
         self.status = self._finish(c)
         return self.status
@@ -168,8 +169,8 @@ class Guided:
         c.elapsed = min(max(c.duration - (c.until - now), 0.0), c.duration)
         if now < c.until and len(c.samples) < self.max_samples(c):
             # o tempo que falta fica no sensor próprio (remaining): aqui só muda quando junta rosto
-            msg = (f'Juntando amostras de {c.name}: {len(c.samples)} rostos bons até agora. No fim, entram '
-                   f'até {VARIED_PER_CAPTURE} amostras variadas de cada ângulo (as quase iguais ficam de fora)')
+            msg = (t('Juntando amostras de {name}: {n} rostos bons até agora. No fim, entram até {varied_per_capture} amostras variadas de cada ângulo (as quase '
+                     'iguais ficam de fora)', name=c.name, n=len(c.samples), varied_per_capture=VARIED_PER_CAPTURE))
         else:
             msg = self._finish(c)
         if msg == self.status:
@@ -179,17 +180,17 @@ class Guided:
 
     def _finish(self, c: GuidedCapture) -> str:
         self.capture = None
-        head = f'{c.name}: {_count(len(c.samples), "rosto bom", "rostos bons")} em {c.elapsed:.0f} s'
+        head = t('{name}: {count} em {elapsed:.0f} s', name=c.name, count=count(len(c.samples), 'rosto bom', 'rostos bons'), elapsed=c.elapsed)
         seen = _refused_text(c)
         if len(c.samples) < MIN_SAMPLES:
             note(f'Cadastro guiado: {head}, nada guardado. {seen}')
-            return (f'{head} (mínimo {MIN_SAMPLES}), nada guardado. {seen} Tente novamente com a pessoa de frente, '
-                    'perto da câmera e com luz')
+            return (t('{head} (mínimo {min_samples}), nada guardado. {seen} Tente novamente com a pessoa de frente, perto da câmera e com luz', head=head,
+                      min_samples=MIN_SAMPLES, seen=seen))
         mean = normalize(np.mean(c.samples, axis=0))
         same = [float(e @ mean) >= SIM_SAME_PERSON for e in c.samples]
         if sum(same) < MIN_SAMPLES:
             note(f'Cadastro guiado de {c.name}: amostras muito diferentes entre si, nada guardado')
-            return f'{c.name}: as amostras ficaram muito diferentes entre si (possivelmente havia outra pessoa na imagem), nada guardado'
+            return t('{name}: as amostras ficaram muito diferentes entre si (possivelmente havia outra pessoa na imagem), nada guardado', name=c.name)
         before = c.identity.samples_text()
         parts = []
         for night in (False, True):  # cada rosto vai para a gaveta da luz em que foi visto
@@ -197,25 +198,25 @@ class Guided:
             if group:
                 parts.append(self._store(c.identity, group, night))
         if odd := len(same) - sum(same):
-            parts.append(f'{_count(odd, "rosto destoava", "rostos destoavam")} dos outros e não {"entrou" if odd == 1 else "entraram"}.')
+            parts.append(count(odd, 'rosto destoava dos outros e não entrou.', 'rostos destoavam dos outros e não entraram.'))
         total = c.identity.samples_text()
         note(f'Cadastro guiado: {head}. ' + ' '.join(parts) + f' {seen} ({before} -> {total})')
-        return f'{head}. ' + ' '.join(parts) + f' Agora: {total}. {seen}'
+        return head + '. ' + joined(' ', parts) + ' ' + t('Agora: {total}. {seen}', total=total, seen=seen)
 
     def _store(self, identity: Identity, group: list, night: bool) -> str:
         """Guarda os rostos de uma luz; devolve quantas amostras foram aceitas, trocadas e recusadas."""
-        light = 'Luminosidade baixa' if night else 'Luminosidade normal'
+        light = t('Luminosidade baixa') if night else t('Luminosidade normal')
         if len(group) < MIN_GROUP:
-            return f'{light}: só {_count(len(group), "rosto", "rostos")}, poucos para guardar.'
+            return t('{light}: só {count}, poucos para guardar.', light=light, count=count(len(group), 'rosto', 'rostos'))
         before = identity.night_prototypes if night else identity.prototypes
         seen = len(group)
         if len(before) >= ENOUGH_SAMPLES:
             group = [e for e in group if not _too_weak(e)]
         weak = seen - len(group)
-        low = f'{weak} com nota abaixo de {MIN_QUALITY:.2f}'.replace('.', ',')
+        low = t('{weak} com nota abaixo de {least}', weak=weak, least=number(MIN_QUALITY))
         if len(group) < MIN_GROUP:
-            left = f'; {_count(len(group), "rosto restante", "rostos restantes")}, pouco para guardar' if group else ''
-            return f'{light}: nada guardado; recusadas: {low}{left}.'
+            left = '; ' + count(len(group), 'rosto restante, pouco para guardar', 'rostos restantes, pouco para guardar') if group else ''
+            return t('{light}: nada guardado; recusadas: {low}{left}.', light=light, low=low, left=left)
         added = self.gallery.add_samples(identity, group, night)
         kept = identity.night_prototypes if night else identity.prototypes
         old = {id(e) for e in before}
@@ -223,28 +224,28 @@ class Guided:
         replaced = len(before) + added - len(kept)
         blocked, outranked = self.gallery.blocked, self.gallery.outranked
         repeated = len(group) + 1 - added - len(blocked) - outranked  # + 1: a média dos rostos também é candidata
-        text = f'{light}: {_count(added, "amostra aceita", "amostras aceitas")}'
+        text = light + ': ' + count(added, 'amostra aceita', 'amostras aceitas')
         if new:
-            text += f' ({sides_text(new)})'
+            text += ' (' + sides_text(new) + ')'
         if replaced:
             text += _replaced_text(replaced, [e for e in before if not any(e is k for k in kept)])
         refused = ([low] if weak else []) + _refusals(repeated, outranked, blocked)
-        return text + (f'; recusadas: {", ".join(refused)}' if refused else '') + '.'
+        return text + ('; ' + t('recusadas: {refused}', refused=joined(', ', refused)) if refused else '') + '.'
 
 
 def _replaced_text(replaced: int, gone: list) -> str:
     """Quantas entraram no lugar de outras (`gone`: as que saíram)."""
     old_format = sum(format_of(e) < SAMPLE_FORMAT for e in gone)
-    text = f', {replaced} no lugar de {"uma pior ou repetida" if replaced == 1 else "piores ou repetidas"}'
-    return text + (f' ({old_format} de formato antigo)' if old_format else '')
+    text = ', ' + count(replaced, 'no lugar de uma pior ou repetida', 'no lugar de piores ou repetidas')
+    return text + (' (' + t('{n} de formato antigo', n=old_format) + ')' if old_format else '')
 
 
 def _refusals(repeated: int, outranked: int, blocked: list) -> list[str]:
     """Quantas amostras a galeria recusou, por motivo."""
-    return [f'{n} {why}' for n, why in (
-        (repeated, 'quase igual a outra' if repeated == 1 else 'quase iguais a outras'),
-        (outranked, 'pior que as atuais' if outranked == 1 else 'piores que as atuais'),
-        (len(blocked), f'{"suspensa" if len(blocked) == 1 else "suspensas"} por parecer {blocked[0].resembles}' if blocked else ''),
+    return [f'{n} ' + why for n, why in (
+        (repeated, t('quase igual a outra') if repeated == 1 else t('quase iguais a outras')),
+        (outranked, t('pior que as atuais') if outranked == 1 else t('piores que as atuais')),
+        (len(blocked), (t('suspensa por parecer {who}', who=blocked[0].resembles) if len(blocked) == 1 else t('suspensas por parecer {who}', who=blocked[0].resembles)) if blocked else ''),
     ) if n]
 
 
@@ -263,12 +264,8 @@ def _too_weak(sample: np.ndarray) -> bool:
     return info is not None and info.quality is not None and info.quality < MIN_QUALITY
 
 
-def _count(n: int, one: str, many: str) -> str:
-    return f'{n} {one if n == 1 else many}'
-
-
 def _refused_text(c: GuidedCapture) -> str:
     """Os rostos vistos que não serviram, com o motivo."""
     if not c.refused:
-        return 'Nenhum rosto descartado.' if c.samples else 'Nenhum rosto apareceu na câmera.'
-    return 'Rostos descartados: ' + ', '.join(f'{n} {why}' for why, n in c.refused.most_common()) + '.'
+        return t('Nenhum rosto descartado.') if c.samples else t('Nenhum rosto apareceu na câmera.')
+    return t('Rostos descartados: {reasons}.', reasons=joined(', ', (f'{n} ' + why for why, n in c.refused.most_common())))

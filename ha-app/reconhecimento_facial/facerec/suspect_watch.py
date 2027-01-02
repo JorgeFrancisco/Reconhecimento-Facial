@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
 
+from .i18n import joined, t
 from .gallery import Gallery
 from .gallery.checks import Checks
 from .gallery.crowd import DARK, NORMAL, Crowd
@@ -265,8 +266,8 @@ class SuspectWatch:
         self._save()
         n = len(records)
         if n == 1:
-            return f'1 amostra restaurada em {records[0].person}. Ela volta a ser usada e não será mais suspensa'
-        return f'{n} amostras restauradas em {records[0].person}. Elas voltam a ser usadas e não serão mais suspensas'
+            return t('1 amostra restaurada em {person}. Ela volta a ser usada e não será mais suspensa', person=records[0].person)
+        return t('{n} amostras restauradas em {person}. Elas voltam a ser usadas e não serão mais suspensas', n=n, person=records[0].person)
 
     @staticmethod
     def _place(r: SuspendedSample) -> dict:
@@ -283,7 +284,7 @@ class SuspectWatch:
             identity = self.gallery.get(s.identity_id)
             if identity is not None:
                 people.setdefault(f'{self.gallery.display_name(identity)} ({s.identity_id})', []).append(s)
-        every = {f'Todas de {who}': samples for who, samples in people.items() if len(samples) > 1}
+        every = {t('Todas de {who}', who=who): samples for who, samples in people.items() if len(samples) > 1}
         return every | {s.label: [s] for samples in people.values() for s in samples}
 
     def forget(self, identity_id: str) -> None:
@@ -313,22 +314,22 @@ class SuspectWatch:
 
     def pair_options(self) -> dict[str, tuple[tuple[str, str], bool]]:
         """As escolhas da lista de pares: texto -> (IDs, já confirmado?)."""
-        return {f'{self._who(ids[0])} e {self._who(ids[1])}{": diferentes" if known else ""}': (ids, known)
+        return {t('{first} e {second}: diferentes' if known else '{first} e {second}', first=self._who(ids[0]), second=self._who(ids[1])): (ids, known)
                 for ids, _, known in self._similar()}
 
     def set_different(self, ids: tuple[str, str], different: bool) -> str:
         """O usuário respondeu se os dois são pessoas diferentes. Devolve a mensagem para ele."""
         first, second = (self._who(i, False) for i in ids)
         if not self.gallery.set_different(ids, different):
-            return 'Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'
+            return t('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
         self._recheck()
         self.version += 1
         if not different:
-            text = f'Confirmação desfeita entre {first} e {second}. O que já está suspenso continua suspenso'
+            text = t('Confirmação desfeita entre {first} e {second}. O que já está suspenso continua suspenso', first=first, second=second)
         elif self.gallery.protect:
-            text = f'Confirmado: {first} e {second} são pessoas diferentes. Amostra de um no cadastro do outro pode ser suspensa'
+            text = t('Confirmado: {first} e {second} são pessoas diferentes. Amostra de um no cadastro do outro pode ser suspensa', first=first, second=second)
         else:
-            text = f'Confirmado: {first} e {second} são pessoas diferentes. A suspensão está desligada, então o App só avisa'
+            text = t('Confirmado: {first} e {second} são pessoas diferentes. A suspensão está desligada, então o App só avisa', first=first, second=second)
         note(f'{text} ({ids[0]} e {ids[1]})')
         return text
 
@@ -345,10 +346,10 @@ class SuspectWatch:
                      'amostras': [{'amostra': s.sample, 'gaveta': s.drawer, 'posicao': s.position}],
                      'desde': self.alerts.get(key, {}).get('desde', now)}
             if suspects[s.person] >= total[s.person] * MIXED:
-                alert['atencao'] = (f'{suspects[s.person]} das {total[s.person]} amostras deste cadastro estão sob '
-                                    'suspeita: a certa pode ser a outra parte')
+                alert['atencao'] = (t('{suspects} das {total} amostras deste cadastro estão sob suspeita: a certa pode ser a outra parte',
+                                      suspects=suspects[s.person], total=total[s.person]))
             if s.key in plan:
-                alert['nao_suspensa'] = plan[s.key].refusal or 'não foi possível gravar em disco'
+                alert['nao_suspensa'] = plan[s.key].refusal or t('não foi possível gravar em disco')
             current[key] = alert
             if key not in self.alerts:
                 why = f'. Não foi suspensa: {alert["nao_suspensa"]}' if 'nao_suspensa' in alert else ''
@@ -369,8 +370,9 @@ class SuspectWatch:
         if entries and (blocked := self.gallery.blocked):
             self.gallery.blocked = []
             self._note_suspended(blocked)
-            warnings.append(f'ATENÇÃO: {len(blocked)} {"amostra parece" if len(blocked) == 1 else "amostras parecem"} '
-                            f'{blocked[0].resembles}, não {blocked[0].person}, e {"ficou suspensa" if len(blocked) == 1 else "ficaram suspensas"}')
+            warnings.append(t('ATENÇÃO: {n} amostra parece {who}, não {person}, e ficou suspensa' if len(blocked) == 1
+                              else 'ATENÇÃO: {n} amostras parecem {who}, não {person}, e ficaram suspensas', n=len(blocked), who=blocked[0].resembles,
+                              person=blocked[0].person))
         for identity, before, new in entries:
             name = self.gallery.display_name(identity)
             verdict = entry_evidence(new, before, partial(self.gallery.closest_other, name))
@@ -388,12 +390,12 @@ class SuspectWatch:
                 'parece': who, 'evidencias': evidence, 'medidas': measures, 'amostras': samples, 'desde': time.time()}
             note(f'Amostras suspeitas: {len(samples)} novas em {name} ({identity.id}): {ENTRY}'
                 f'{f" ({who})" if who else ""}. {"; ".join(evidence)}. {ONLY_WARNING}')
-            like = f' e parecem {who}' if who else ''
-            warnings.append(f'ATENÇÃO: as amostras novas não combinam com {name}{like}. Confira em Amostras suspeitas')
+            warnings.append(t('ATENÇÃO: as amostras novas não combinam com {name} e parecem {who}. Confira em Amostras suspeitas' if who
+                              else 'ATENÇÃO: as amostras novas não combinam com {name}. Confira em Amostras suspeitas', name=name, who=who))
         if warnings:
             self.version += 1
             self._save()
-        return '. '.join(warnings)
+        return joined('. ', warnings) if warnings else ''
 
     # ---------------------------------------------------------- consulta ---
     @property

@@ -19,7 +19,9 @@ from pathlib import Path
 from . import old_history, old_log, records
 from .gallery.people_store import ACTIVITY
 from .gallery.store import aside_name
+from .i18n import capital, joined, number, stored, t
 from .log import error_text, log
+from .presence import shown_name
 
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
 DAYS = 30  # dias guardados (padrão)
@@ -54,15 +56,15 @@ class Event:
 
 def passage_lines(row: dict, people: list[Person]) -> list[str]:
     """Os detalhes de uma passagem, por extenso."""
-    lines = [row['reason'][:1].upper() + row['reason'][1:]] if row['reason'] else []
+    lines: list[str] = [capital(stored(row['reason']))] if row['reason'] else []
     if row['guided']:
-        lines.append(f'Juntar amostras de {row["guided"]}')
-    if similar := [f'{p.name} {p.similarity:.2f}'.replace('.', ',') for p in people if p.similarity is not None]:
-        lines.append('Semelhança: ' + ', '.join(similar))
-    parts = [f'Duração: {row["ended"] - row["at"]:.0f} s']
+        lines.append(t('Juntar amostras de {name}', name=row['guided']))
+    if similar := [shown_name(p.name) + ' ' + number(p.similarity) for p in people if p.similarity is not None]:
+        lines.append(t('Semelhança: {similar}', similar=joined(', ', similar)))
+    parts: list[str] = [t('Duração: {seconds:.0f} s', seconds=row['ended'] - row['at'])]
     if row['side'] is not None:
-        parts.append(f'Maior rosto: {row["side"]} px')
-    return [*lines, ' · '.join([*parts, *filter(None, ((row['facing'] or '').capitalize(), row['light']))])]
+        parts.append(t('Maior rosto: {side} px', side=row['side']))
+    return [*lines, joined(' · ', [*parts, *(capital(stored(text)) for text in (row['facing'], row['light']) if text)])]
 
 
 class History:

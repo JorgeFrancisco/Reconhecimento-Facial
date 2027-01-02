@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
+from facerec.i18n import t
 from facerec.log import error_text, log, note
 from facerec.presence import situation
 
@@ -139,18 +140,18 @@ class Switch(NamedTuple):
 
 SWITCHES = (
     # com o geral desligado, o Reconhecimento guarda o estado: ao religar o geral, o ambiente volta como estava
-    Switch('ligado', 'enabled', 'Reconhecimento', 'Reconhecer rostos', 'rooms_off',
+    Switch('ligado', 'enabled', 'Reconhecimento', t('Reconhecer rostos'), 'rooms_off',
            suffix='_ligado', entity='reconhecimento', icon='mdi:cctv'),
-    Switch('confirmar', 'confirm_on', 'Confirmar pessoas', 'Confirmar pessoas', 'confirm_off',
+    Switch('confirmar', 'confirm_on', 'Confirmar pessoas', t('Confirmar pessoas'), 'confirm_off',
            suffix='_confirmar', entity='confirmar_pessoas', icon='mdi:account-check'),
     # desligado, a lista mostra só nome e ID (a malha continua com o próprio interruptor)
-    Switch('foto', 'photo_on', 'Foto do cadastro', 'Foto do cadastro na lista', 'photos_off'),
-    Switch('malha', 'mesh_on', 'Malha facial', 'Malha facial na lista'),
+    Switch('foto', 'photo_on', 'Foto do cadastro', t('Foto do cadastro na lista'), 'photos_off'),
+    Switch('malha', 'mesh_on', 'Malha facial', t('Malha facial na lista')),
     # só registro (log e Passagens); desligado, o modelo do ângulo não roda
-    Switch('angulo', 'angle_on', 'Medir ângulo do rosto', 'Medir ângulo do rosto', 'angle_on'),
-    Switch('marcar', 'marks_on', 'Marcar rostos no vídeo', 'Marcar rostos no vídeo', drawing='face'),
+    Switch('angulo', 'angle_on', 'Medir ângulo do rosto', t('Medir ângulo do rosto'), 'angle_on'),
+    Switch('marcar', 'marks_on', 'Marcar rostos no vídeo', t('Marcar rostos no vídeo'), drawing='face'),
     # desligado, o App usa só a detecção de movimento dele, como numa câmera sem sensor
-    Switch('movimento', 'motion_on', 'Usar o sensor de movimento', 'Usar o sensor de movimento da câmera', 'motion_off', needs_sensor=True),
+    Switch('movimento', 'motion_on', 'Usar o sensor de movimento', t('Usar o sensor de movimento da câmera'), 'motion_off', needs_sensor=True),
 )
 
 

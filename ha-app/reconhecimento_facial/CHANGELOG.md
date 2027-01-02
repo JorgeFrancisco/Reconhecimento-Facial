@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.0
+
+- **Página do App em inglês:** todas as abas, o aviso inicial e a tela de login existem em português e em inglês.
+- **Idioma em Ajustes:** Automático, Português ou English. No Automático, a página segue o idioma do Home Assistant; fora dele, o do navegador.
+- **Registros antigos também:** o que já está no Histórico aparece no idioma escolhido, sem mudar o que está guardado.
+- **Sem mudança no Home Assistant:** os nomes e os estados das entidades, os avisos e o log continuam em português.
+
 ## 1.12.7
 
 - **Sobras de formatos antigos apagadas:** os arquivos que as versões anteriores guardavam depois de passar o cadastro, os ajustes e o histórico para

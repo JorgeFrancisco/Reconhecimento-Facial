@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="«pt-BR»">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reconhecimento Facial</title>
+<title>«Reconhecimento Facial»</title>
 <style>
 :root{color-scheme:light dark;--fundo:#fafafa;--cartao:#fff;--texto:#1c1c1c;--fraco:#5f6368;--linha:#d5d8dc;--destaque:#0277bd;--erro:#b3261e;--sol:#b26a00;--lua:#5e4bb6;--infra:#d32f2f;--duvida:#b45309;--sobre:#fff}
 @media (prefers-color-scheme:dark){:root{--fundo:#111;--cartao:#1c1c1c;--texto:#e6e6e6;--fraco:#a0a4a8;--linha:#3a3d40;--destaque:#4fb3e8;--erro:#ff8a80;--sol:#ffca28;--lua:#b39ddb;--infra:#ff5252;--duvida:#ff9d4d;--sobre:#08202e}}
@@ -137,82 +137,82 @@ dd small{display:block;margin-top:4px;color:var(--fraco)}
 </head>
 <body>
 <main>
-<nav id="abas" aria-label="Abas"></nav>
+<nav id="abas" aria-label="«Abas»"></nav>
 <div class="conteudo">
 <div id="alertas"></div>
-<div id="recado" role="status" aria-live="polite">Carregando...</div>
-<section id="agora" aria-label="Agora" hidden><h1>Agora</h1><div id="espera"></div><div class="grade" id="ambientes"></div></section>
-<section id="pessoas" aria-label="Pessoas" hidden>
-<h1>Pessoas</h1>
+<div id="recado" role="status" aria-live="polite">«Carregando...»</div>
+<section id="agora" aria-label="«Agora»" hidden><h1>«Agora»</h1><div id="espera"></div><div class="grade" id="ambientes"></div></section>
+<section id="pessoas" aria-label="«Pessoas»" hidden>
+<h1>«Pessoas»</h1>
 <div id="novidade"></div>
 <div class="barra" id="busca" hidden><input type="search" id="procurado" autocomplete="off"><span id="achados" role="status"></span></div>
 <div class="galeria" id="galeria"></div>
 <div class="barra" id="mais"></div>
 <div id="conferencia"></div>
 </section>
-<section id="historico" aria-label="Histórico" hidden>
-<h1>Histórico</h1>
+<section id="historico" aria-label="«Histórico»" hidden>
+<h1>«Histórico»</h1>
 <div class="barra" id="filtros"></div>
 <div id="registros"></div>
 </section>
-<section id="estatisticas" aria-label="Estatísticas" hidden>
-<h1>Estatísticas</h1>
+<section id="estatisticas" aria-label="«Estatísticas»" hidden>
+<h1>«Estatísticas»</h1>
 <div class="barra" id="recorte"></div>
-<div class="partes" id="temas" role="group" aria-label="Partes das estatísticas"></div>
+<div class="partes" id="temas" role="group" aria-label="«Partes das estatísticas»"></div>
 <div id="quadros"></div>
 </section>
-<section id="pessoa" aria-label="Ficha da pessoa" hidden>
-<div class="titulo"><button id="sair">Voltar</button><h1 id="quem"></h1></div>
+<section id="pessoa" aria-label="«Ficha da pessoa»" hidden>
+<div class="titulo"><button id="sair">«Voltar»</button><h1 id="quem"></h1></div>
 <div class="par iguais"><div class="cartao grande" id="dados"></div><div class="cartao" id="visao"></div></div>
-<div class="partes" id="partes" role="group" aria-label="Partes da ficha"></div>
+<div class="partes" id="partes" role="group" aria-label="«Partes da ficha»"></div>
 <div id="quemeh"></div>
 <div class="par" id="tarefas"></div>
 <div class="par" id="edicao"></div>
 <div class="par" id="origens"></div>
 <div class="cartao" id="amostras"></div>
 </section>
-<section id="cameras" aria-label="Câmeras" hidden>
-<h1>Câmeras</h1>
+<section id="cameras" aria-label="«Câmeras»" hidden>
+<h1>«Câmeras»</h1>
 <div class="cartao geral" id="geral"></div>
 <div class="grade" id="cartoes"></div>
-<div class="barra"><button id="acrescentar">Acrescentar câmera</button></div>
+<div class="barra"><button id="acrescentar">«Acrescentar câmera»</button></div>
 </section>
-<section id="camera" aria-label="Dados da câmera" hidden>
-<div class="titulo"><button id="fechar">Voltar</button><h1 id="qual"></h1></div>
+<section id="camera" aria-label="«Dados da câmera»" hidden>
+<div class="titulo"><button id="fechar">«Voltar»</button><h1 id="qual"></h1></div>
 <div class="par"><div class="cartao" id="formulario"></div><div class="cartao" id="prova"></div></div>
 <div class="par" id="remocao"></div>
 </section>
-<section id="ajustes" aria-label="Ajustes" hidden><h1>Ajustes</h1><div id="opcoes"></div></section>
-<section id="regiao" aria-label="Região de exclusão" hidden>
-<div class="titulo"><button id="voltar">Voltar</button><h1>Região de exclusão</h1></div>
+<section id="ajustes" aria-label="«Ajustes»" hidden><h1>«Ajustes»</h1><div id="opcoes"></div></section>
+<section id="regiao" aria-label="«Região de exclusão»" hidden>
+<div class="titulo"><button id="voltar">«Voltar»</button><h1>«Região de exclusão»</h1></div>
 <div class="cartao">
 <div class="barra">
-<label for="ambiente">Ambiente</label><select id="ambiente"></select>
-<button id="atualizar">Atualizar imagem</button>
+<label for="ambiente">«Ambiente»</label><select id="ambiente"></select>
+<button id="atualizar">«Atualizar imagem»</button>
 </div>
 <div id="aviso" role="status" aria-live="polite"></div>
 <div class="barra">
-<button id="revalidar" class="principal" hidden>Revalidar região</button>
-<button id="salvar" class="principal" disabled>Salvar região</button>
-<button id="desfazer" disabled>Desfazer</button>
-<button id="restaurar" hidden>Voltar à região salva</button>
-<button id="limpar" disabled>Desmarcar tudo</button>
-<button id="apagar" class="perigo" disabled>Apagar região salva</button>
+<button id="revalidar" class="principal" hidden>«Revalidar região»</button>
+<button id="salvar" class="principal" disabled>«Salvar região»</button>
+<button id="desfazer" disabled>«Desfazer»</button>
+<button id="restaurar" hidden>«Voltar à região salva»</button>
+<button id="limpar" disabled>«Desmarcar tudo»</button>
+<button id="apagar" class="perigo" disabled>«Apagar região salva»</button>
 </div>
 </div>
 <div class="cartao">
 <div class="barra">
-<button id="marcar" aria-pressed="true">Marcar</button>
-<button id="mover" aria-pressed="false">Mover imagem</button>
-<button id="menos" aria-label="Diminuir a imagem">−</button>
-<button id="mais" aria-label="Aumentar a imagem">+</button>
+<button id="marcar" aria-pressed="true">«Marcar»</button>
+<button id="mover" aria-pressed="false">«Mover imagem»</button>
+<button id="menos" aria-label="«Diminuir a imagem»">−</button>
+<button id="mais" aria-label="«Aumentar a imagem»">+</button>
 </div>
-<div class="moldura"><canvas id="tela" width="1280" height="720" aria-label="Imagem da câmera com os quadradinhos"></canvas></div>
+<div class="moldura"><canvas id="tela" width="1280" height="720" aria-label="«Imagem da câmera com os quadradinhos»"></canvas></div>
 </div>
 <div class="cartao">
-<h2>Como funciona</h2>
-<p>Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.</p>
-<p>Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. No celular, use dois dedos para ampliar a imagem. Se marcar algo sem querer, aperte Desfazer. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.</p>
+<h2>«Como funciona»</h2>
+<p>«Marque a tela ou o quadro que aparece na câmera. Dentro da região, o App ignora só rostos pequenos, como os de uma foto. Quem passa na frente continua sendo reconhecido.»</p>
+<p>«Toque em um quadradinho para marcá-lo e toque novamente para desmarcá-lo, ou arraste. No celular, use dois dedos para ampliar a imagem. Se marcar algo sem querer, aperte Desfazer. Se a câmera for movida ou a luz mudar muito, a região pode deixar de ser válida. Nesse caso, se os quadradinhos continuarem sobre o lugar certo, aperte Revalidar região.»</p>
 </div>
 </section>
 </div>
@@ -235,8 +235,8 @@ async function chamar(caminho, corpo, segundos = corpo ? 60 : 15) {
     resposta = await fetch(caminho, {...opcoes, signal: limite(segundos)});
     if (resposta.status === 401) location.reload();  // a sessão terminou: a tela de entrada aparece
     dados = await resposta.json();
-  } catch { throw new Error('Sem resposta do App. Ele pode estar reiniciando'); }
-  if (!resposta.ok) throw new Error(dados.error || 'Ocorreu um erro');
+  } catch { throw new Error('«Sem resposta do App. Ele pode estar reiniciando»'); }
+  if (!resposta.ok) throw new Error(dados.error || '«Ocorreu um erro»');
   return dados;
 }
 function botoes() {
@@ -263,7 +263,7 @@ function desenhar() {
 }
 async function carregar() {
   const este = ++pedido, ambiente = $('ambiente').value;
-  foto = idFoto = null; marcados.clear(); passos = []; salvos = []; estado = {}; avisar('Carregando a imagem...'); desenhar();
+  foto = idFoto = null; marcados.clear(); passos = []; salvos = []; estado = {}; avisar('«Carregando a imagem...»'); desenhar();
   try {
     const dados = await chamar('api/image?room=' + encodeURIComponent(ambiente));
     const nova = new Image(); nova.src = 'data:image/jpeg;base64,' + dados.jpeg; await nova.decode();
@@ -360,7 +360,7 @@ $('revalidar').onclick = () => salvar(pares(salvos));
 $('apagar').onclick = () => salvar([]);
 
 // ---------------------------------------------------------------- abas ---
-const ABAS = {agora: 'Agora', pessoas: 'Pessoas', historico: 'Histórico', estatisticas: 'Estatísticas', cameras: 'Câmeras', ajustes: 'Ajustes'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
+const ABAS = {agora: '«Agora»', pessoas: '«Pessoas»', historico: '«Histórico»', estatisticas: '«Estatísticas»', cameras: '«Câmeras»', ajustes: '«Ajustes»'};  // aba nova: uma linha aqui e uma <section> com o mesmo id
 const ESPERA = 2000;  // ms entre atualizações, só com a página à vista
 const DENTRO = {regiao: 'cameras', camera: 'cameras', pessoa: 'pessoas'};  // tela aberta por uma aba
 let aba = '', situacaoGeral = null, desenhado = '', mudando = 0, leitura = 0;
@@ -414,13 +414,13 @@ function ligarDesligar(b, estado, ambiente, comando) {  // `estado`: atributo qu
 function montar(dados) {
   $('geral').replaceChildren(chave(null, 'geral', dados.general.label));
   $('cartoes').replaceChildren(...dados.rooms.map(r => {
-    const c = criar('div', '', 'cartao'), estado = criar('p'), regiao = criar('div', '', 'linha'), b = criar('button', 'Abrir');
+    const c = criar('div', '', 'cartao'), estado = criar('p'), regiao = criar('div', '', 'linha'), b = criar('button', '«Abrir»');
     estado.dataset.camera = r.slug;
-    const texto = criar('span', 'Região de exclusão'), nota = criar('small'); nota.dataset.regiao = r.slug; texto.append(nota);
-    b.setAttribute('aria-label', 'Abrir a região de exclusão: ' + r.name); b.onclick = () => abrir('regiao', r.slug);
+    const texto = criar('span', '«Região de exclusão»'), nota = criar('small'); nota.dataset.regiao = r.slug; texto.append(nota);
+    b.setAttribute('aria-label', '«Abrir a região de exclusão: »' + r.name); b.onclick = () => abrir('regiao', r.slug);
     regiao.append(texto, b);
-    const dados = criar('div', '', 'linha'), editar = criar('button', 'Editar');
-    editar.setAttribute('aria-label', 'Editar a câmera: ' + r.name); editar.onclick = () => abrir('camera', r.slug); dados.append(criar('span', 'Endereço e nome'), editar);
+    const dados = criar('div', '', 'linha'), editar = criar('button', '«Editar»');
+    editar.setAttribute('aria-label', '«Editar a câmera: »' + r.name); editar.onclick = () => abrir('camera', r.slug); dados.append(criar('span', '«Endereço e nome»'), editar);
     c.append(criar('h2', r.name), estado, ...r.switches.map(s => chave(r.slug, s.command, s.label, s.note)), regiao, dados);
     return c;
   }));
@@ -455,7 +455,7 @@ function lembrar(nome, valor) { try { localStorage.setItem(nome, valor); } catch
 function lembrado(nome) { try { return localStorage.getItem(nome); } catch { return null; } }
 function atalhos(v, r) {  // ícones sobre a imagem, iguais em toda tela com vídeo
   const icone = (nome, texto) => { const b = criar('button', '', 'icone atalho'); b.title = texto; b.setAttribute('aria-label', texto); b.append(desenho(nome)); return b; };
-  v.verZona = icone('zone', 'Mostrar a região de exclusão no vídeo');
+  v.verZona = icone('zone', '«Mostrar a região de exclusão no vídeo»');
   v.verZona.onclick = () => { lembrar('zona/' + v.slug, lembrado('zona/' + v.slug) === 'sim' ? 'nao' : 'sim'); mostrar(situacaoGeral); };
   return [...r.switches.filter(s => s.icon).map(s => { const b = icone(s.icon, s.label); ligarDesligar(b, 'aria-pressed', r.slug, s.command); return b; }), v.verZona];
 }
@@ -511,19 +511,19 @@ function zoomCheia(visor) {  // na tela cheia: dois dedos ampliam, um arrasta, d
 }
 function cartaoAmbiente(r) {
   const c = criar('div', '', 'cartao'), v = {slug: r.slug, pessoas: criar('div'), detalhes: criar('div', '', 'detalhes'),
-    visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), topo: criar('div', '', 'topo'),
+    visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', '«Carregando a imagem...»'), topo: criar('div', '', 'topo'),
     ver: criar('button', '', 'icone'), cheia: criar('button', '', 'icone'), numero: 0, valido: () => vistos[r.slug] === v && aba === 'agora', aberto: lembrado('imagem/' + r.slug) !== 'nao', rodando: false};
-  v.img.alt = 'Imagem ao vivo: ' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota); zoomCheia(v.visor);
+  v.img.alt = '«Imagem ao vivo: »' + r.name; v.img.hidden = true; v.visor.append(v.img, v.nota); zoomCheia(v.visor);
   v.ver.onclick = () => { v.aberto = !v.aberto; lembrar('imagem/' + r.slug, v.aberto ? 'sim' : 'nao'); arrumar(v); };
   v.cheia.onclick = () => v.visor.requestFullscreen?.().catch(() => { });
   v.cheia.hidden = !document.fullscreenEnabled;
-  v.cheia.title = 'Tela cheia'; v.cheia.setAttribute('aria-label', 'Tela cheia'); v.cheia.append(desenho('full'));
+  v.cheia.title = '«Tela cheia»'; v.cheia.setAttribute('aria-label', '«Tela cheia»'); v.cheia.append(desenho('full'));
   v.atalhos = atalhos(v, r);
   v.topo.append(criar('h2', r.name), ...v.atalhos, v.ver, v.cheia);
   c.append(v.topo, v.pessoas, v.detalhes, v.visor);
   if (r.move) {
     const girar = criar('div', '', 'girar'), miolo = criar('div', '', 'miolo'), passos = criar('div', '', 'passos'), opcoes = criar('div');
-    girar.setAttribute('role', 'group'); girar.setAttribute('aria-label', 'Girar a câmera'); miolo.append(desenho('camera'));
+    girar.setAttribute('role', 'group'); girar.setAttribute('aria-label', '«Girar a câmera»'); miolo.append(desenho('camera'));
     girar.append(miolo, ...r.move.buttons.map(m => {
       const b = criar('button', '', m.direction); b.append(desenho('arrow')); b.title = m.label; b.setAttribute('aria-label', m.label);
       b.onclick = async () => {
@@ -534,22 +534,22 @@ function cartaoAmbiente(r) {
       return b;
     }));
     v.passos = r.move.steps.map(p => {
-      const b = criar('button', p);
+      const b = criar('button', p.name); b.dataset.passo = p.value;
       b.onclick = async () => {
-        leitura++; marcarPasso(v, p);
-        try { const d = await chamar('api/step', {room: r.slug, step: p}); recado(d.warning, Boolean(d.warning)); mostrar(d); } catch (e) { recado(e.message, true); }
+        leitura++; marcarPasso(v, p.value);
+        try { const d = await chamar('api/step', {room: r.slug, step: p.value}); recado(d.warning, Boolean(d.warning)); mostrar(d); } catch (e) { recado(e.message, true); }
       };
       return b;
     });
-    opcoes.append(...v.passos); passos.append(criar('p', 'Passo do movimento'), opcoes);
+    opcoes.append(...v.passos); passos.append(criar('p', '«Passo do movimento»'), opcoes);
     v.controle = criar('div', '', 'controle'); v.controle.append(girar, passos); c.append(v.controle);
   }
   vistos[r.slug] = v;
   return c;
 }
-function marcarPasso(v, passo) { for (const b of v.passos) b.setAttribute('aria-pressed', b.textContent === passo); }
+function marcarPasso(v, passo) { for (const b of v.passos) b.setAttribute('aria-pressed', b.dataset.passo === passo); }
 function arrumar(v) {
-  const texto = v.aberto ? 'Ocultar imagem' : 'Mostrar imagem';
+  const texto = v.aberto ? '«Ocultar imagem»' : '«Mostrar imagem»';
   if (v.ver.title !== texto) { v.ver.title = texto; v.ver.setAttribute('aria-label', texto); v.ver.replaceChildren(desenho(v.aberto ? 'eye' : 'eye-off')); }
   v.ver.hidden = !v.video; v.visor.hidden = !v.video || !v.aberto;
   for (const e of [v.cheia, v.controle, ...(v.atalhos || [])]) if (e) e.hidden = v.visor.hidden || (e === v.cheia && !document.fullscreenEnabled) || (e === v.verZona && !v.temZona);
@@ -632,7 +632,7 @@ async function aoVivo(v) {  // uma imagem por vez: numa rede lenta vêm menos im
       v.img.src = novo; await v.img.decode(); if (velho) URL.revokeObjectURL(velho);
       v.img.hidden = false; v.nota.hidden = true;
     } catch (e) {
-      v.nota.textContent = e instanceof TypeError || !e.message ? 'Sem resposta do App' : e.message; v.nota.hidden = false;
+      v.nota.textContent = e instanceof TypeError || !e.message ? '«Sem resposta do App»' : e.message; v.nota.hidden = false;
       v.numero = 0; await new Promise(r => setTimeout(r, 2000));
     }
   }
@@ -662,8 +662,8 @@ function pessoasDoAmbiente(v, pessoas) {
     v.pessoas.replaceChildren(...pessoas.map(p => {
       const e = criar('div', '', 'pessoa' + (v.imagens ? ' imagens' : '')), t = criar('div'); e.style.setProperty('--cor', p.color);
       t.append(criar('b', p.name)); if (p.id) t.append(criar('small', p.id)); t.append(...p.notes.map(n => criar('small', n, 'nota')));
-      if (p.face || p.photo) { const i = criar('img', '', 'rosto-vivo'); i.alt = (p.face ? 'Rosto ao vivo: ' : 'Foto: ') + p.name; if (!p.face) i.src = p.photo; e.append(i); }
-      e.append(t); if (p.mesh) { const i = criar('img', '', 'malha-viva'); i.alt = 'Malha facial: ' + p.name; e.append(i); }
+      if (p.face || p.photo) { const i = criar('img', '', 'rosto-vivo'); i.alt = (p.face ? '«Rosto ao vivo: »' : '«Foto: »') + p.name; if (!p.face) i.src = p.photo; e.append(i); }
+      e.append(t); if (p.mesh) { const i = criar('img', '', 'malha-viva'); i.alt = '«Malha facial: »' + p.name; e.append(i); }
       return e;
     }));
   }
@@ -693,7 +693,7 @@ function renovar(id, dados, fazer) {  // só redesenha o que mudou: não apaga o
 }
 function rosto(id, versao, nome) {
   if (!versao) return criar('span', '', 'rosto');
-  const f = criar('img', '', 'rosto'); f.alt = 'Foto: ' + nome; f.src = 'api/photo?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(versao);
+  const f = criar('img', '', 'rosto'); f.alt = '«Foto: »' + nome; f.src = 'api/photo?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(versao);
   return f;
 }
 function botao(texto, classe, fazer) {
@@ -702,7 +702,7 @@ function botao(texto, classe, fazer) {
   return b;
 }
 async function pedir(corpo) {
-  recado('Aguarde...');
+  recado('«Aguarde...»');
   try {
     const r = await chamar('api/person', corpo);
     if (r.gone && aba === 'pessoa') abrir('pessoas'); else await atualizar();
@@ -730,18 +730,18 @@ function tabela(dados) {
 }
 async function informar(w) {  // abre a aba "Quem é?" de quem espera um nome
   if (w.open) return abrir('pessoa', w.open);
-  recado('Aguarde...');
+  recado('«Aguarde...»');
   try { abrir('pessoa', (await chamar('api/person', {action: 'identify', offer: w.offer})).open); } catch (e) { recado(e.message, true); }
 }
 function quemEh(d) {
-  const w = d.who, texto = criar('p'), c = cartao('Quem é esta pessoa?', texto), quem = criar('select'), r = criar('label', 'Pessoa', 'escolha'), efeito = criar('div', '', 'efeito');
+  const w = d.who, texto = criar('p'), c = cartao('«Quem é esta pessoa?»', texto), quem = criar('select'), r = criar('label', '«Pessoa»', 'escolha'), efeito = criar('div', '', 'efeito');
   const procura = criar('input'), total = criar('span', '', 'achados'), busca = barra(procura, total); procura.type = 'search'; procura.autocomplete = 'off';
   let espera = 0, mostrada = '';
   const preencher = n => {  // troca só a lista: não apaga o que está sendo digitado
     const igual = JSON.stringify([n.options, n.selected, n.total]); texto.textContent = n.text;
     if (igual === mostrada) return;
     const antes = quem.value; mostrada = igual; total.textContent = n.total;
-    quem.replaceChildren(...(n.selected ? [] : [new Option('Escolha a pessoa', '')]), ...n.options.map(p => new Option(p.name, p.id)));
+    quem.replaceChildren(...(n.selected ? [] : [new Option('«Escolha a pessoa»', '')]), ...n.options.map(p => new Option(p.name, p.id)));
     quem.value = escolhido = n.options.some(p => p.id === escolhido) ? escolhido : n.selected;
     if (quem.value !== antes) mudar();
   };
@@ -749,26 +749,26 @@ function quemEh(d) {
     const pedida = procura.value;
     try { const n = await chamar('api/join?' + new URLSearchParams({id: d.id, search: pedida})); if (procura.value === pedida) preencher(n); } catch (e) { recado(e.message, true); }
   }, 300); };
-  const [rotulo, nome] = campo('Nome', '');
+  const [rotulo, nome] = campo('«Nome»', '');
   let visto = '';
   const mudar = async calado => {  // `calado`: o cadastro mudou; só redesenha se a prévia ficou diferente
     const quer = escolhido = quem.value;
     if (calado && (!quer || quer === w.new.id)) return;
     if (!quer) return efeito.replaceChildren();
     if (quer === w.new.id) return efeito.replaceChildren(criar('p', w.new.text), barra(rotulo, botao(w.new.button, 'principal', () => pedir({action: 'name_visitor', id: d.id, name: nome.value}))));
-    if (!calado) efeito.replaceChildren(criar('p', 'Calculando o que muda no cadastro...'));
+    if (!calado) efeito.replaceChildren(criar('p', '«Calculando o que muda no cadastro...»'));
     try {
       const p = await chamar('api/join?id=' + encodeURIComponent(d.id) + '&person=' + encodeURIComponent(quer));
       if (quem.value !== quer || calado && visto === JSON.stringify(p)) return;
       visto = JSON.stringify(p);
       const linhas = criar('ul'); linhas.append(...p.lines.map(l => criar('li', l)));
-      efeito.replaceChildren(criar('p', p.advice, p.warn ? 'parecer alerta' : 'parecer'), criar('h3', 'Se juntar'), linhas, tabela(p.table), ...p.buttons.map(b => {
+      efeito.replaceChildren(criar('p', p.advice, p.warn ? 'parecer alerta' : 'parecer'), criar('h3', '«Se juntar»'), linhas, tabela(p.table), ...p.buttons.map(b => {
         const e = criar('div', '', 'item'); e.append(criar('p', b.text), botao(b.label, b.main ? 'principal' : '', () => pedir({action: 'was_person', id: d.id, person: quer, keep: b.keep}))); return e;
       }));
     } catch (e) { if (quem.value === quer) efeito.replaceChildren(criar('p', e.message, 'parecer alerta')); }
   };
   quem.onchange = () => mudar(); r.append(quem); c.append(busca, barra(r), efeito); refazer = () => mudar(true);
-  atualizarQuem = n => { busca.hidden = !n.search; procura.placeholder = n.search; procura.setAttribute('aria-label', n.search || 'Buscar'); if (!procura.value) preencher(n); };
+  atualizarQuem = n => { busca.hidden = !n.search; procura.placeholder = n.search; procura.setAttribute('aria-label', n.search || '«Buscar»'); if (!procura.value) preencher(n); };
   return c;
 }
 function mostrarEspera(w) {
@@ -786,7 +786,7 @@ $('procurado').oninput = () => { quantas = ''; clearTimeout(digitando); digitand
 function mostrarPessoas(d) {
   renovar('novidade', [d.offer, !d.offer && d.offer_status], ([o, texto]) => {
     if (!o) return texto ? criar('p', texto) : null;
-    const c = cartao('Pessoa nova'), g = criar('div', '', 'grande'), lado = criar('div');
+    const c = cartao('«Pessoa nova»'), g = criar('div', '', 'grande'), lado = criar('div');
     lado.append(criar('p', '', 'texto-oferta'), barra(botao(o.button, 'principal', () => informar({open: o.open, offer: o.key}))));
     g.append(rosto('nova', o.photo, 'pessoa nova'), lado); c.append(g); return c;
   });
@@ -796,15 +796,15 @@ function mostrarPessoas(d) {
     t.append(criar('b', p.name), criar('small', p.id), ...p.lines.map(l => criar('small', l)));
     b.append(rosto(p.id, p.photo, p.name), t); b.onclick = () => abrir('pessoa', p.id); return b;
   }) : criar('p', d.empty));
-  $('busca').hidden = !d.search; $('procurado').placeholder = d.search; $('procurado').setAttribute('aria-label', d.search || 'Buscar'); $('achados').textContent = d.total;
+  $('busca').hidden = !d.search; $('procurado').placeholder = d.search; $('procurado').setAttribute('aria-label', d.search || '«Buscar»'); $('achados').textContent = d.total;
   renovar('mais', d.more, m => m && botao(m.button, '', () => { quantas = m.limit; return buscar(); }));
   renovar('conferencia', [d.suspects, d.suspended, d.pairs], ([suspeitas, suspensas, parecidos]) => [
-    lista('Amostras suspeitas', suspeitas),
-    lista('Amostras suspensas', suspensas, i => botao('Restaurar', '', () => pedir({action: 'restore', choice: i.choice}))),
-    lista('Pares parecidos', parecidos, i => botao(i.button, '', () => pedir({action: i.action, choice: i.choice}))),
+    lista('«Amostras suspeitas»', suspeitas),
+    lista('«Amostras suspensas»', suspensas, i => botao('«Restaurar»', '', () => pedir({action: 'restore', choice: i.choice}))),
+    lista('«Pares parecidos»', parecidos, i => botao(i.button, '', () => pedir({action: i.action, choice: i.choice}))),
   ]);
 }
-const PARTES = {quem: 'Quem é?', guided: 'Juntar amostras', photo: 'Trocar foto', nome: 'Renomear', amostras: 'Amostras', apagar: 'Apagar'};
+const PARTES = {quem: '«Quem é?»', guided: '«Juntar amostras»', photo: '«Trocar foto»', nome: '«Renomear»', amostras: '«Amostras»', apagar: '«Apagar»'};
 let parte = '', escolhido = '', refazer = null, atualizarQuem = null;
 function mostrarParte(qual) {
   if (qual) parte = qual;
@@ -820,13 +820,13 @@ function limparFicha() {
 }
 function verCamera(slug) {
   if (!camera) {
-    camera = {visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', 'Carregando a imagem...'), numero: 0, valido: () => aba === 'pessoa'};
-    camera.img.alt = 'Imagem ao vivo'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); camera.topo = criar('div', '', 'topo');
-    camera.escolha = criar('select'); camera.escolha.setAttribute('aria-label', 'Câmera'); camera.icones = criar('div', '', 'icones');
+    camera = {visor: criar('div', '', 'visor'), img: criar('img'), nota: criar('p', '«Carregando a imagem...»'), numero: 0, valido: () => aba === 'pessoa'};
+    camera.img.alt = '«Imagem ao vivo»'; camera.img.hidden = true; camera.visor.append(camera.img, camera.nota); camera.topo = criar('div', '', 'topo');
+    camera.escolha = criar('select'); camera.escolha.setAttribute('aria-label', '«Câmera»'); camera.icones = criar('div', '', 'icones');
     camera.escolha.onchange = async () => { const e = camera.escolha; verCamera(e.value); delete e.dataset.quais; await pedir({action: 'room', room: e.value}); };
-    camera.topo.append(criar('h2', 'Câmera'), camera.escolha, camera.icones); $('visao').append(camera.topo, camera.visor);
+    camera.topo.append(criar('h2', '«Câmera»'), camera.escolha, camera.icones); $('visao').append(camera.topo, camera.visor);
   }
-  if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = 'Carregando a imagem...'; if (situacaoGeral) mostrar(situacaoGeral); }
+  if (camera.slug !== slug) { camera.slug = slug; camera.numero = 0; camera.img.hidden = true; camera.nota.hidden = false; camera.nota.textContent = '«Carregando a imagem...»'; if (situacaoGeral) mostrar(situacaoGeral); }
   aoVivo(camera);
 }
 function arrumarFicha(ambientes) {  // os ícones da câmera à mostra na ficha
@@ -849,20 +849,20 @@ function videoGuardado(d, v) {  // no player do próprio navegador
   const b = botao(v.label, '', () => {
     if (p) { fechar(); return; }
     e.querySelector('.erro')?.remove();
-    p = criar('video'); p.controls = p.autoplay = p.playsInline = true; p.src = onde; p.setAttribute('aria-label', 'Vídeo do Juntar amostras: ' + d.name);
+    p = criar('video'); p.controls = p.autoplay = p.playsInline = true; p.src = onde; p.setAttribute('aria-label', '«Vídeo do Juntar amostras: »' + d.name);
     p.onerror = () => {  // formato que este navegador não toca, ou vídeo já apagado
       if (!p?.hasAttribute('src')) return;
-      fechar(); const a = criar('a', 'Baixar o vídeo'), m = criar('p', 'O navegador não conseguiu abrir o vídeo. ', 'erro'); a.href = onde; a.download = v.name; m.append(a); e.append(m);
+      fechar(); const a = criar('a', '«Baixar o vídeo»'), m = criar('p', '«O navegador não conseguiu abrir o vídeo. »', 'erro'); a.href = onde; a.download = v.name; m.append(a); e.append(m);
     };
     e.append(p); b.textContent = v.close; b.setAttribute('aria-expanded', true);
   });
-  b.setAttribute('aria-expanded', false); x.textContent = 'Último vídeo'; x.append(criar('small', v.note)); l.append(x, b); e.append(l); return e;
+  b.setAttribute('aria-expanded', false); x.textContent = '«Último vídeo»'; x.append(criar('small', v.note)); l.append(x, b); e.append(l); return e;
 }
 function tarefa(d, t) {
   const c = cartao(t.title, criar('p', t.text)); c.dataset.parte = t.key;
   const tempo = criar('input', '', 'segundos'), r2 = criar('label', '', 'escolha');
   tempo.type = 'number'; tempo.min = t.min; tempo.max = t.max; tempo.value = t.seconds; tempo.disabled = t.running;
-  r2.append('Segundos', tempo);
+  r2.append('«Segundos»', tempo);
   let gravar = null;
   c.append(barra(r2));
   if (t.record) {
@@ -881,7 +881,7 @@ function valor(f) {  // com `tip`, um botão mostra a explicação: no celular n
   const e = criar('dd', f.value);
   if (f.tip) {
     const b = criar('button', '?', 'ajuda'), t = criar('small', f.tip); t.hidden = true; b.title = f.tip;
-    b.setAttribute('aria-label', 'Explicar: ' + f.label); b.setAttribute('aria-expanded', false);
+    b.setAttribute('aria-label', '«Explicar: »' + f.label); b.setAttribute('aria-expanded', false);
     b.onclick = () => { t.hidden = !t.hidden; b.setAttribute('aria-expanded', !t.hidden); };
     e.append(b, t);
   }
@@ -897,14 +897,14 @@ function mostrarFicha(d) {
   renovar('tarefas', d.tasks.map(t => [t.running, t.buttons, t.seconds, t.record, t.video]), () => d.tasks.map(t => tarefa(d, t)));
   for (const t of d.tasks) document.querySelector(`[data-andamento=${t.key}]`).textContent = [t.busy, t.left, t.status].filter(Boolean).join(' · ');
   renovar('edicao', [d.id, d.rename, d.delete], () => {
-    const [r1, nome] = campo('Nome', d.rename), [r2, certeza] = campo('Nome', '');
-    const apagar = criar('details'); apagar.append(criar('summary', 'Apagar cadastro'), criar('p', d.delete.text),
-      barra(...(d.delete.typed ? [r2] : []), botao('Apagar definitivamente', 'perigo', () => pedir({action: 'delete', id: d.id, name: certeza.value}))));
+    const [r1, nome] = campo('«Nome»', d.rename), [r2, certeza] = campo('«Nome»', '');
+    const apagar = criar('details'); apagar.append(criar('summary', '«Apagar cadastro»'), criar('p', d.delete.text),
+      barra(...(d.delete.typed ? [r2] : []), botao('«Apagar definitivamente»', 'perigo', () => pedir({action: 'delete', id: d.id, name: certeza.value}))));
     const de = (qual, c) => { c.dataset.parte = qual; return c; };
-    return [de('nome', cartao('Renomear', barra(r1, botao('Salvar nome', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))), de('apagar', cartao('Apagar', apagar))];
+    return [de('nome', cartao('«Renomear»', barra(r1, botao('«Salvar nome»', 'principal', () => pedir({action: 'rename', id: d.id, name: nome.value}))))), de('apagar', cartao('«Apagar»', apagar))];
   });
-  renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
-  renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
+  renovar('origens', [d.angles, d.rooms], () => [cartao('«Amostras por ângulo»', tabela(d.angles)), cartao('«Amostras por ambiente»', tabela(d.rooms))]);
+  renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', '«Todas as amostras»'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
   renovar('quemeh', d.who && [d.id], () => d.who ? quemEh(d) : null);
   if (d.who) atualizarQuem(d.who);
   if (d.who && $('quemeh').dataset.versao !== d.who.version) { $('quemeh').dataset.versao = d.who.version; refazer(); }
@@ -915,7 +915,7 @@ function mostrarFicha(d) {
 }
 const filtros = {room: '', kind: '', limit: 100};
 function mostrarHistorico(d) {
-  renovar('filtros', [d.rooms, d.kinds], () => [['room', 'Ambiente', d.rooms], ['kind', 'Mostrar', d.kinds]].map(([qual, nome, opcoes]) => {
+  renovar('filtros', [d.rooms, d.kinds], () => [['room', '«Ambiente»', d.rooms], ['kind', '«Mostrar»', d.kinds]].map(([qual, nome, opcoes]) => {
     const r = criar('label', nome, 'escolha'), s = criar('select'); s.append(...opcoes.map(o => new Option(o.name, o.value))); s.value = filtros[qual];
     s.onchange = () => { filtros[qual] = s.value; filtros.limit = 100; atualizar(); }; r.append(s); return r;
   }));
@@ -929,7 +929,7 @@ function mostrarHistorico(d) {
       }));
     }
     if (!d.days.length) c.append(criar('p', d.empty));
-    if (d.more) c.append(barra(botao('Mostrar mais', '', async () => { filtros.limit += 200; await atualizar(); })));
+    if (d.more) c.append(barra(botao('«Mostrar mais»', '', async () => { filtros.limit += 200; await atualizar(); })));
     return [criar('p', d.note), c];
   });
 }
@@ -959,7 +959,7 @@ function grafico(q) {
     b.onclick = b.onpointerenter = () => ler(n); return b;
   }));
   ler(q.selected); g.append(escala, colunas, eixo);
-  tabelada.append(criar('summary', 'Ver em tabela'), numerica({head: ['', ...series.map(s => s.name)], rows: q.names.map((nome, n) => [nome, ...series.map(s => s.texts[n])]), left: 1}));
+  tabelada.append(criar('summary', '«Ver em tabela»'), numerica({head: ['', ...series.map(s => s.name)], rows: q.names.map((nome, n) => [nome, ...series.map(s => s.texts[n])]), left: 1}));
   return [...partes, tabelada];
 }
 function numerica(q) {  // tabela com as colunas de números à direita e a cor de cada pessoa
@@ -982,7 +982,7 @@ const QUADROS = {
 };
 function mostrarEstatisticas(d) {
   renovar('recorte', [d.periods, d.rooms, d.period, recorte.room], () => {
-    const p = criar('div', '', 'periodo'), r = criar('label', 'Ambiente', 'escolha'), s = criar('select'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', 'Período');
+    const p = criar('div', '', 'periodo'), r = criar('label', '«Ambiente»', 'escolha'), s = criar('select'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', '«Período»');
     p.append(...opcoesDe('period', d.periods, d.period)); s.append(...d.rooms.map(o => new Option(o.name, o.value))); s.value = recorte.room;
     s.onchange = () => escolher('room', s.value); r.append(s); return [p, r];
   });
@@ -1003,7 +1003,7 @@ let editada = '', reinicio = '';
 function limparCamera() { $('qual').textContent = ''; for (const id of ['formulario', 'prova', 'remocao']) $(id).replaceChildren(); $('prova').hidden = true; }
 function limparAjustes() { $('opcoes').replaceChildren(); }
 async function enviar(caminho, corpo, espere) {  // devolve a resposta, ou nada se o App recusou
-  recado(espere || 'Aguarde...'); leitura++;
+  recado(espere || '«Aguarde...»'); leitura++;
   try {
     const r = await chamar(caminho, corpo); recado(r.message); delete $('recado').dataset.queda;
     if (r.restarting) reinicio = situacaoGeral.started;
@@ -1016,23 +1016,23 @@ function entrada(nome, valor, ajuda, limite) {
 }
 function mostrarCamera(d) {
   $('qual').textContent = d.title;
-  const [r1, nome] = entrada('Nome do ambiente', d.name, '', 40);
-  const [r3, principal] = entrada('Endereço principal', d.source, 'Vídeo de melhor qualidade, usado para reconhecer. Exemplo: rtsp://usuario:senha@endereco:554/caminho');
-  const [r4, leve] = entrada('Endereço do vídeo leve (opcional)', d.detect_source, 'Vídeo menor da mesma câmera, usado para procurar rostos e para a imagem ao vivo.');
-  const [r5, sensor] = entrada(d.motion_label, d.motion_entity, 'Exemplo: binary_sensor.movimento_no_ambiente_sala', 200);
+  const [r1, nome] = entrada('«Nome do ambiente»', d.name, '', 40);
+  const [r3, principal] = entrada('«Endereço principal»', d.source, '«Vídeo de melhor qualidade, usado para reconhecer. Exemplo: rtsp://usuario:senha@endereco:554/caminho»');
+  const [r4, leve] = entrada('«Endereço do vídeo leve (opcional)»', d.detect_source, '«Vídeo menor da mesma câmera, usado para procurar rostos e para a imagem ao vivo.»');
+  const [r5, sensor] = entrada(d.motion_label, d.motion_entity, '«Exemplo: binary_sensor.movimento_no_ambiente_sala»', 200);
   const corpo = () => ({key: d.key, name: nome.value, source: principal.value, detect_source: leve.value, motion_entity: sensor.value});
   const f = criar('div', '', 'formulario'); f.append(r1, r3, r4, ...(d.motion_label ? [r5] : []));
-  $('formulario').append(f, barra(botao('Testar', '', async () => {
+  $('formulario').append(f, barra(botao('«Testar»', '', async () => {
     $('prova').hidden = true;
-    const r = await enviar('api/camera/test', corpo(), 'Testando a câmera. Pode levar alguns segundos...');
+    const r = await enviar('api/camera/test', corpo(), '«Testando a câmera. Pode levar alguns segundos...»');
     if (!r) return;
-    const i = criar('img'); i.alt = 'Imagem do teste'; i.src = 'data:image/jpeg;base64,' + r.jpeg; $('prova').replaceChildren(criar('h2', 'Imagem do teste'), i); $('prova').hidden = false;
-  }), botao('Salvar câmera', 'principal', async () => { const r = await enviar('api/camera', corpo()); if (r) { abrir('cameras'); recado(r.message); } })),
-  criar('p', 'A senha salva nunca aparece. Para trocá-la, escreva a nova no lugar dos asteriscos. Salvar reinicia o App.'));
+    const i = criar('img'); i.alt = '«Imagem do teste»'; i.src = 'data:image/jpeg;base64,' + r.jpeg; $('prova').replaceChildren(criar('h2', '«Imagem do teste»'), i); $('prova').hidden = false;
+  }), botao('«Salvar câmera»', 'principal', async () => { const r = await enviar('api/camera', corpo()); if (r) { abrir('cameras'); recado(r.message); } })),
+  criar('p', '«A senha salva nunca aparece. Para trocá-la, escreva a nova no lugar dos asteriscos. Salvar reinicia o App.»'));
   if (d.can_delete) {
-    const x = criar('details'); x.append(criar('summary', 'Remover câmera'), criar('p', d.delete_text),
-      barra(botao('Remover definitivamente', 'perigo', async () => { const r = await enviar('api/camera/delete', {key: d.key}); if (r) { abrir('cameras'); recado(r.message); } })));
-    $('remocao').append(cartao('Remover', x));
+    const x = criar('details'); x.append(criar('summary', '«Remover câmera»'), criar('p', d.delete_text),
+      barra(botao('«Remover definitivamente»', 'perigo', async () => { const r = await enviar('api/camera/delete', {key: d.key}); if (r) { abrir('cameras'); recado(r.message); } })));
+    $('remocao').append(cartao('«Remover»', x));
   }
 }
 function mostrarAjustes(d) {
@@ -1048,21 +1048,22 @@ function mostrarAjustes(d) {
       c = criar('input'); c.type = 'number'; c.min = o.min; c.max = o.max; c.step = o.step; ler = () => c.valueAsNumber; por = x => { c.value = x; };
     }
     c.setAttribute('aria-label', o.label); por(o.value); campos[o.key] = ler;
-    const f = criar('button', o.factory_text, 'fabrica'); f.setAttribute('aria-label', o.label + ': usar o padrão. ' + o.factory_text); f.onclick = () => por(o.factory);
+    const f = criar('button', o.factory_text, 'fabrica'); f.setAttribute('aria-label', o.label + '«: usar o padrão. »' + o.factory_text); f.onclick = () => por(o.factory);
     v.append(c, f); e.append(t, v); return e;
   };
-  $('opcoes').append(criar('p', d.note), ...d.groups.map(g => cartao(g.title, ...g.items.map(opcao))), barra(botao('Salvar ajustes', 'principal', async () => {
-    await enviar('api/settings', {values: Object.fromEntries(Object.entries(campos).map(([k, ler]) => [k, ler()]))});
+  $('opcoes').append(criar('p', d.note), ...d.groups.map(g => cartao(g.title, ...g.items.map(opcao))), barra(botao('«Salvar ajustes»', 'principal', async () => {
+    const r = await enviar('api/settings', {values: Object.fromEntries(Object.entries(campos).map(([k, ler]) => [k, ler()]))});
+    if (r && r.reload) location.reload();
   })), ...(situacaoGeral.own_login ? [cartaoAcesso()] : []));
 }
 function cartaoAcesso() {  // só com o login do próprio App
-  const campos = [['current', 'Senha atual', 'current-password'], ['password', 'Senha nova', 'new-password'], ['again', 'Repita a senha nova', 'new-password']]
+  const campos = [['current', '«Senha atual»', 'current-password'], ['password', '«Senha nova»', 'new-password'], ['again', '«Repita a senha nova»', 'new-password']]
     .map(([k, nome, tipo]) => { const [r, i] = entrada(nome, '', '', 200); i.type = 'password'; i.autocomplete = tipo; return [k, r, i]; });
   const f = criar('div', '', 'formulario'), x = criar('details'); f.append(...campos.map(c => c[1]));
-  x.append(criar('summary', 'Trocar senha'), f, barra(botao('Salvar senha', 'principal', async () => {
+  x.append(criar('summary', '«Trocar senha»'), f, barra(botao('«Salvar senha»', 'principal', async () => {
     if (await enviar('api/password', Object.fromEntries(campos.map(([k, , i]) => [k, i.value])))) for (const c of campos) c[2].value = '';
   })));
-  return cartao('Acesso', x, barra(botao('Sair', '', async () => { if (await enviar('api/logout', {})) location.reload(); })));
+  return cartao('«Acesso»', x, barra(botao('«Sair»', '', async () => { if (await enviar('api/logout', {})) location.reload(); })));
 }
 async function lerPessoas() {
   if (aba === 'camera' && !$('formulario').children.length) { const qual = editada, d = await chamar('api/camera?room=' + encodeURIComponent(qual)); if (aba === 'camera' && qual === editada && !$('formulario').children.length) mostrarCamera(d); }
@@ -1097,7 +1098,7 @@ function mostrar(dados) {
   if ($('alertas').dataset.quais !== avisos) {
     $('alertas').dataset.quais = avisos;
     $('alertas').replaceChildren(...dados.alerts.map(aviso => {
-      const a = criar('div', '', 'alerta'), b = criar('button', 'Abrir região');
+      const a = criar('div', '', 'alerta'), b = criar('button', '«Abrir região»');
       b.onclick = () => abrir('regiao', aviso.room); a.append(criar('span', aviso.text), b);
       return a;
     }));
@@ -1117,7 +1118,7 @@ async function ler() {
     if (esta !== leitura || mudando) return;
     pagina ||= dados.page;  // o App foi atualizado: abre a página nova, menos onde se escreve ou marca algo
     if (dados.page !== pagina && ['agora', 'historico', 'estatisticas', 'cameras'].includes(aba) && !document.fullscreenElement) { location.reload(); return; }
-    if (reinicio && dados.started !== reinicio) { reinicio = ''; recado('O App reiniciou. As alterações estão em uso'); if (aba === 'ajustes') limparAjustes(); }
+    if (reinicio && dados.started !== reinicio) { reinicio = ''; recado('«O App reiniciou. As alterações estão em uso»'); if (aba === 'ajustes') limparAjustes(); }
     if ($('recado').dataset.queda || !situacaoGeral) { recado(''); delete $('recado').dataset.queda; }
     mostrar(dados);
     await lerPessoas();

@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+from .i18n import joined, stored, t
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-NEW_PERSON = 'Desconhecido (pessoa nova)'
-UNIDENTIFIED = 'Alguém não identificado'  # rosto visto, sem ninguém com nome no ambiente
+NEW_PERSON = t('Desconhecido (pessoa nova)')
+UNIDENTIFIED = t('Alguém não identificado')  # rosto visto, sem ninguém com nome no ambiente
 
 
-NAMELESS = ('Desconhecido', 'Visitante', 'Pessoa nova', UNIDENTIFIED)  # começo do texto de quem não tem nome
-EMPTY = ('', 'Ninguém')
-LOST = 'Câmera desconectada'
-NOT_SEEING = (LOST, 'Reconhecimento desligado', 'Erro na análise')  # o App não sabia se havia alguém
+NAMELESS = (t('Desconhecido'), t('Visitante'), t('Pessoa nova'), UNIDENTIFIED)  # começo do texto de quem não tem nome
+EMPTY = ('', t('Ninguém'))
+LOST = t('Câmera desconectada')
+NOT_SEEING = (LOST, t('Reconhecimento desligado'), t('Erro na análise'))  # o App não sabia se havia alguém
 NO_PERSON = (*EMPTY, *NOT_SEEING)
 
 
@@ -28,19 +29,31 @@ def who_is_in(title: str, names: Collection[str]) -> list[str]:
     return [who for who in found if who]
 
 
+def shown_name(name: str) -> str:
+    """Um nome guardado: só o de quem não tem cadastro é traduzido."""
+    return stored(name) if name.startswith(NAMELESS) else name
+
+
+def shown(title: str, names: Collection[str]) -> str:
+    """Um texto guardado de quem estava no ambiente, pronto para outro idioma: só o que não é nome de alguém é traduzido."""
+    who = [name if name in names else shown_name(name) for name in who_is_in(title, names)]
+    text = stored(title) if not who or title in (*EMPTY, *NOT_SEEING) else join_names(who)
+    return text if text == title else title
+
+
 def is_unknown(name: str) -> bool:
     return name.startswith('Desconhecido')
 
 
 def join_names(names: list[str]) -> str:
     if not names:
-        return 'Ninguém'
-    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' e ' + names[-1]
+        return t('Ninguém')
+    return names[0] if len(names) == 1 else joined(t(' e '), [joined(', ', names[:-1]), names[-1]])
 
 
 def situation(countdown: str) -> str:
     """A contagem por extenso: à vista agora ou em quanto tempo sai ('' se não há contagem)."""
-    return 'Na imagem agora' if countdown == 'agora' else f'Fora de vista, sai em {countdown}' if ':' in countdown else ''
+    return t('Na imagem agora') if countdown == 'agora' else t('Fora de vista, sai em {countdown}', countdown=countdown) if ':' in countdown else ''
 
 
 @dataclass
@@ -116,7 +129,7 @@ class Presence:
         if present:  # o rosto sem nome costuma ser dessa mesma pessoa num quadro ruim: não vale depois que ela sai
             self.unidentified_at = None
         unidentified = self.unidentified_at is not None
-        text = UNIDENTIFIED if unidentified else join_names(known + (['Desconhecido'] if unknown else []))
+        text = UNIDENTIFIED if unidentified else join_names(known + ([t('Desconhecido')] if unknown else []))
         last = max(self.seen.values(), default=self.unidentified_at)
         countdown = '—' if last is None else self._countdown(last, now)
         return PresenceState(known, unknown, text, countdown, unidentified, {n: self._countdown(t, now) for n, t in self.seen.items()})

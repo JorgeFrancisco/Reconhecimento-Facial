@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
+from ..i18n import t
 from ..log import error_text, log
 from ..render import TILE, square_crop, to_jpeg
 
@@ -153,7 +154,7 @@ def quality_factor(q: float) -> float:
 
 
 def photo_label(score: float) -> str:
-    return 'boa' if score >= GOOD_PHOTO_SCORE else 'aceitável' if score >= MIN_PHOTO_SCORE else 'ruim'
+    return t('boa') if score >= GOOD_PHOTO_SCORE else t('aceitável') if score >= MIN_PHOTO_SCORE else t('ruim')
 
 
 def face_crop_jpeg(frame: np.ndarray, face) -> bytes:

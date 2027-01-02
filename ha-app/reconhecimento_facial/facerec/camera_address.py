@@ -6,6 +6,7 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 
+from .i18n import t
 from .vision.camera import READ_TIMEOUT_MS
 
 MASK = '******'
@@ -38,13 +39,13 @@ def filled(typed: str, known: list[str]) -> str:
         if typed == masked(source):
             return source
     if not re.fullmatch(r'rtsps?://[^\s/]+(/\S*)?', typed, re.IGNORECASE):
-        raise ValueError('O endereço deve começar com rtsp:// e não pode ter espaços')
+        raise ValueError(t('O endereço deve começar com rtsp:// e não pode ter espaços'))
     try:
         place = _place(typed)
     except ValueError:
-        raise ValueError('Endereço da câmera inválido') from None
+        raise ValueError(t('Endereço da câmera inválido')) from None
     if not place[2]:
-        raise ValueError('Endereço da câmera inválido')
+        raise ValueError(t('Endereço da câmera inválido'))
     if f':{MASK}@' in typed:
         for source in known:
             found = USER.match(source)
@@ -52,7 +53,7 @@ def filled(typed: str, known: list[str]) -> str:
                 typed = typed.replace(f':{MASK}@', f':{found[2].partition(":")[2]}@', 1)
                 break
     if MASK in typed:
-        raise ValueError('Digite a senha da câmera: o endereço ou o usuário mudou')
+        raise ValueError(t('Digite a senha da câmera: o endereço ou o usuário mudou'))
     return typed
 
 
@@ -63,12 +64,12 @@ def take_picture(source: str) -> bytes:
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=TEST_TIME, check=False)
     except subprocess.TimeoutExpired:
-        raise ValueError('A câmera não mandou nenhuma imagem a tempo') from None
+        raise ValueError(t('A câmera não mandou nenhuma imagem a tempo')) from None
     if done.stdout:
         return done.stdout
     said = done.stderr.decode(errors='replace')  # traz o endereço com a senha: nunca é mostrado
     if '401' in said or '403' in said:
-        raise ValueError('A câmera recusou o usuário ou a senha')
+        raise ValueError(t('A câmera recusou o usuário ou a senha'))
     if '404' in said:
-        raise ValueError('A câmera respondeu, mas não tem vídeo nesse endereço')
-    raise ValueError('A câmera não respondeu nesse endereço')
+        raise ValueError(t('A câmera respondeu, mas não tem vídeo nesse endereço'))
+    raise ValueError(t('A câmera não respondeu nesse endereço'))

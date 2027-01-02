@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .i18n import joined, number, t
 from .config import reserved_name
 from .gallery import MIN_PHOTO_SCORE, Gallery, Identity, normalize, unknown_label
 from .log import note
@@ -61,7 +62,7 @@ MAX_PIECES = 12
 # 100% das passagens da mesma pessoa passam disto, contra no máximo 0,13% das de pessoas diferentes
 SIM_SAME_PIECE = 0.45
 NOTICE_HOLD = 60.0  # s que a mensagem de um cadastro recusado fica no status
-READY = 'Pronto para cadastrar'
+READY = t('Pronto para cadastrar')
 
 
 @dataclass
@@ -219,9 +220,10 @@ class Enrollment:
         if c.identity is None:
             good = c.good_samples(self.min_quality)
             if len(good) < MIN_SAMPLES_ENROLL:
-                return '', f'Ainda não há amostras suficientes: {len(good)} de {MIN_SAMPLES_ENROLL}. Aguarde alguns segundos com a pessoa diante da câmera'
+                return '', t('Ainda não há amostras suficientes: {n} de {least}. Aguarde alguns segundos com a pessoa diante da câmera', n=len(good),
+                             least=MIN_SAMPLES_ENROLL)
             if c.photo is None:
-                return '', 'Ainda não há foto do rosto. Aguarde alguns segundos com a pessoa diante da câmera'
+                return '', t('Ainda não há foto do rosto. Aguarde alguns segundos com a pessoa diante da câmera')
             identity = self.gallery.enroll(good, night=c.night)
             note(f'Pessoa nova guardada como visitante para informar quem é: {identity.id} ({len(good)} amostras, {self._store_photo(identity)})')
             c.identity, c.samples, c.qualities, c.night_samples = identity, [], [], 0  # já estão no visitante: não entram de novo
@@ -238,17 +240,17 @@ class Enrollment:
             self.gallery.save_photo(identity, c.photo, score, minimum=0.0)
         if self.gallery.has_photo(identity):
             label = photo_label(identity.photo_score)
-            return 'com foto boa' if label == 'boa' else f'com foto {label} (substituída automaticamente quando houver uma boa)'
+            return t('com foto boa') if label == 'boa' else t('com foto {label} (substituída automaticamente quando houver uma boa)', label=label)
         note(f'{self.gallery.display_name(identity)} sem foto: nenhum quadro bom (rosto de frente, nítido e com luz estável)')
-        return 'sem foto ainda (aparece quando a pessoa for vista de frente e com boa luz)'
+        return t('sem foto ainda (aparece quando a pessoa for vista de frente e com boa luz)')
 
     def _name_tracks(self, engines: list, name: str, now: float, extra_name: str | None = None) -> None:
         for engine in engines:
-            for t in engine.tracker.tracks:
-                if self.belongs_to_candidate(t) or (extra_name and t.name == extra_name):
-                    t.name, t.named_at = name, now
-                    t.clear_samples()
-                    t.passage.new_person = f'cadastrado(a) como {name}'
+            for track in engine.tracker.tracks:
+                if self.belongs_to_candidate(track) or (extra_name and track.name == extra_name):
+                    track.name, track.named_at = name, now
+                    track.clear_samples()
+                    track.passage.new_person = t('cadastrado(a) como {name}', name=name)
 
     # ------------------------------------------------- eventos do quadro ---
     def visitor_seen(self, identity: Identity, track: Track, emb: np.ndarray, now: float, presence: Presence,
@@ -346,34 +348,34 @@ class Enrollment:
 
     def collect(self, tracks: list[Track], now: float, presence: Presence, night: bool = False) -> None:
         """Só uma trilha com várias amostras desconhecidas abre (ou troca) a oferta."""
-        for t in tracks:
-            if t.name or not t.samples or t.seen != now:
+        for track in tracks:
+            if track.name or not track.samples or track.seen != now:
                 continue
-            long_enough = len(t.samples) >= SAMPLES_FOR_OFFER and now - t.created >= AGE_FOR_OFFER
-            if not long_enough and not self._join_pieces(t, now, presence):
+            long_enough = len(track.samples) >= SAMPLES_FOR_OFFER and now - track.created >= AGE_FOR_OFFER
+            if not long_enough and not self._join_pieces(track, now, presence):
                 continue
             c = self.candidate
-            if c is not None and c.track_id != t.id:
-                similar = float(_mean(c.samples) @ _mean(t.samples)) if c.samples else 0.0
+            if c is not None and c.track_id != track.id:
+                similar = float(_mean(c.samples) @ _mean(track.samples)) if c.samples else 0.0
                 if similar >= SIM_SAME_CANDIDATE:
-                    c.track_id = t.id  # a mesma pessoa nova voltou (outra trilha, talvez outro ambiente)
+                    c.track_id = track.id  # a mesma pessoa nova voltou (outra trilha, talvez outro ambiente)
                     if c.presence is not presence:
                         c.presence.forget(NEW_PERSON)
                 else:
                     note('Outra pessoa nova apareceu: o cadastro passa para ela')
                     self._finish(c)
             if self.candidate is None:
-                self.candidate = Candidate(track_id=t.id, seen=now, presence=presence)
+                self.candidate = Candidate(track_id=track.id, seen=now, presence=presence)
                 note('Pessoa nova vista: juntando imagens boas para oferecer o cadastro')
             c = self.candidate
-            done = len(c.from_tracks.get(t.id, []))
-            c.from_tracks[t.id] = list(t.samples)
-            c.add(t.samples[done:], t.sample_qualities[done:], night)
+            done = len(c.from_tracks.get(track.id, []))
+            c.from_tracks[track.id] = list(track.samples)
+            c.add(track.samples[done:], track.sample_qualities[done:], night)
             c.seen, c.presence = now, presence
             presence.mark(NEW_PERSON, now)
-            t.passage.new_person = t.passage.new_person or 'oferta de cadastro encerrada'
-            if t.photo_score > c.photo_score and t.photo:
-                c.photo, c.photo_score = t.photo, t.photo_score
+            track.passage.new_person = track.passage.new_person or t('oferta de cadastro encerrada')
+            if track.photo_score > c.photo_score and track.photo:
+                c.photo, c.photo_score = track.photo, track.photo_score
                 self.photos_version += 1
 
     def resembles(self) -> tuple[Identity, float] | None:
@@ -390,10 +392,9 @@ class Enrollment:
         """Como está a oferta de cadastro (para o histórico de passagens)."""
         c = self.candidate
         if c is None:
-            return 'oferta de cadastro encerrada'
-        what = 'oferta de cadastro aberta' if c.offered else 'juntando imagens para oferecer o cadastro'
-        return (f'{what} ({len(c.samples)} amostras, '
-                f'{c.with_quality(self.min_quality)} com qualidade)')
+            return t('oferta de cadastro encerrada')
+        what = t('oferta de cadastro aberta') if c.offered else t('juntando imagens para oferecer o cadastro')
+        return (t('{what} ({n} amostras, {with_quality} com qualidade)', what=what, n=len(c.samples), with_quality=c.with_quality(self.min_quality)))
 
     def tick(self, typed_name: str, now: float | None = None) -> None:
         """Abre a oferta e atualiza o status (amostras, foto, quando foi vista, com quem se parece).
@@ -416,15 +417,15 @@ class Enrollment:
             self.name_outbox.append(self.gallery.display_name(similar[0]))  # vai para o campo, se vazio
         if not c.offered:
             c.offered = True
-            label = 'aceitável' if c.has_photo() else f'ruim, nota {c.photo_score:.0f}'
+            label = t('aceitável') if c.has_photo() else t('ruim, nota {photo_score:.0f}', photo_score=c.photo_score)
             note(f'Pessoa nova com foto {label}: cadastro disponível até aparecer outra pessoa')
         n = len(c.samples)
-        missing = [] if good >= MIN_SAMPLES_ENROLL else [f'faltam {MIN_SAMPLES_ENROLL - good} amostras com qualidade']
+        missing = [] if good >= MIN_SAMPLES_ENROLL else [t('faltam {n} amostras com qualidade', n=MIN_SAMPLES_ENROLL - good)]
         existing = self.gallery.by_name(typed_name, exclude=c.identity) if typed_name else None
         photo_ok = c.has_photo() or (existing is not None and self.gallery.has_photo(existing))
         if not photo_ok:
-            missing.append('foto ruim: confira quem é antes de cadastrar')
-        detail = f' ({", ".join(missing)})' if missing else ''
+            missing.append(t('foto ruim: confira quem é antes de cadastrar'))
+        detail = ' (' + joined(', ', missing) + ')' if missing else ''
         self.active = True
         if self.notice and now < self.notice_until:
             self.status = self.notice  # a recusa do último "Cadastrar pessoa" fica visível
@@ -434,17 +435,18 @@ class Enrollment:
         hint = ''
         if similar:
             name = self.gallery.display_name(similar[0])
-            hint = f'. Parece {name} ({similar[1]:.2f}): se for, informe "{name}" para completar o cadastro'
+            hint = '. ' + t('Parece {name} ({sim}): se for, informe "{name}" para completar o cadastro', name=name, sim=number(similar[1]))
             if not photo_ok:  # com foto ruim é fácil confundir: o aviso vem antes de tudo
-                self.status = f'ATENÇÃO, parece {name} ({similar[1]:.2f})! Pessoa nova vista às {seen}: '                               f'{n} amostras, {good} com qualidade{detail}. Se for, informe "{name}"'
+                self.status = t('ATENÇÃO, parece {name} ({sim})! Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}. Se for, informe "{name}"',
+                                name=name, sim=number(similar[1]), seen=seen, n=n, good=good, detail=detail)
                 return
-        self.status = f'Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}{hint}'
+        self.status = t('Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}{hint}', seen=seen, n=n, good=good, detail=detail, hint=hint)
 
     def _all_suspended(self, name: str) -> bool:
         """Nenhuma amostra entrou: são de outra pessoa. A foto e o nome de quem está na imagem não mudam."""
         blocked = self.gallery.blocked
-        self.close(f'Não cadastrado: as {len(blocked)} amostras parecem {blocked[0].resembles}, não {name}. Ficaram '
-                   f'suspensas, fora do reconhecimento. Se forem de {name}, restaure em Amostra suspensa para restaurar')
+        self.close(t('Não cadastrado: as {n} amostras parecem {resembles}, não {name}. Ficaram suspensas, fora do reconhecimento. Se forem de {name}, restaure em '
+                     'Amostra suspensa para restaurar', n=len(blocked), resembles=blocked[0].resembles, name=name))
         self.photos_version += 1
         return True
 
@@ -455,14 +457,14 @@ class Enrollment:
         `engines` são os motores de todas as câmeras (as trilhas da pessoa ganham o nome).
         """
         c = self.candidate
-        hint = 'Peça para a pessoa olhar para a câmera, mais perto, de frente e com luz'
+        hint = t('Peça para a pessoa olhar para a câmera, mais perto, de frente e com luz')
         if not name:
-            self.status = self.notice = 'Digite um nome antes de cadastrar'
+            self.status = self.notice = t('Digite um nome antes de cadastrar')
             self.notice_until = now + NOTICE_HOLD
         elif reserved_name(name):
-            return self.refuse(f'"{name}" é usado para quem não tem cadastro. Digite o nome da pessoa', name, now)
+            return self.refuse(t('"{name}" é usado para quem não tem cadastro. Digite o nome da pessoa', name=name), name, now)
         elif c is None:
-            self.status = 'Nenhuma pessoa nova para cadastrar'
+            self.status = t('Nenhuma pessoa nova para cadastrar')
         elif c.identity is not None:
             # visitante já guardado: só ganha o nome (e as amostras novas)
             old_label = unknown_label(c.identity.id)
@@ -476,7 +478,7 @@ class Enrollment:
             self._name_tracks(engines, display, now, extra_name=old_label)
             photo_status = self._store_photo(identity)
             note(f'Visitante {c.identity.id} agora é {name} ({identity.id}, {photo_status})')
-            self.close(f'{name} cadastrado(a), {photo_status}')
+            self.close(t('{name} cadastrado(a), {photo_status}', name=name, photo_status=photo_status))
             self.photos_version += 1
             return True
         else:
@@ -485,13 +487,13 @@ class Enrollment:
             if known is not None and not self.gallery.weak(known) and not c.has_photo():
                 # parecer alguém com cadastro bom e não dar o nome é rosto duvidoso dessa pessoa;
                 # sem foto aceitável para conferir, não vira amostra dela
-                return self.refuse(f'Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é '
-                                    f'ruim para conferir se é a mesma pessoa. {hint}', name, now)
+                return self.refuse(t('Não cadastrado: {name} já tem cadastro completo e a foto da pessoa nova é ruim para conferir se é a mesma pessoa. {hint}',
+                                     name=name, hint=hint), name, now)
             if len(good) < MIN_SAMPLES_ENROLL:
                 with_quality = c.with_quality(self.min_quality)
-                why = (f'só {with_quality} de {len(c.samples)} amostras com qualidade' if with_quality < MIN_SAMPLES_ENROLL
-                       else f'só {len(good)} amostras com qualidade parecidas entre si')
-                return self.refuse(f'Não cadastrado: {why} (mínimo {MIN_SAMPLES_ENROLL}). {hint}', name, now)
+                why = (t('só {with_quality} de {n} amostras com qualidade', with_quality=with_quality, n=len(c.samples)) if with_quality < MIN_SAMPLES_ENROLL
+                       else t('só {n} amostras com qualidade parecidas entre si', n=len(good)))
+                return self.refuse(t('Não cadastrado: {why} (mínimo {least}). {hint}', why=why, least=MIN_SAMPLES_ENROLL, hint=hint), name, now)
             existing = self.gallery.by_name(name)
             identity = self.gallery.enroll(good, name, c.night)  # nome que já existe: amostras vão para esse ID
             display = self.gallery.display_name(identity)
@@ -505,10 +507,10 @@ class Enrollment:
                 total = identity.samples_text()
                 entered = len(self.gallery.entries[-1][2]) if self.gallery.blocked else len(good)
                 note(f'Cadastro de {name} completado: +{entered} amostras ({identity.id}, {total})')
-                self.close(f'Cadastro de {name} completado com mais {entered} amostras ({total})')
+                self.close(t('Cadastro de {name} completado com mais {entered} amostras ({total})', name=name, entered=entered, total=total))
             else:
                 note(f'{name} cadastrado(a) com {len(good)} amostras ({identity.id}, {photo_status})')
-                self.close(f'{name} cadastrado(a) com {len(good)} amostras, {photo_status}')
+                self.close(t('{name} cadastrado(a) com {n} amostras, {photo_status}', name=name, n=len(good), photo_status=photo_status))
             self.photos_version += 1
             return True
         return False

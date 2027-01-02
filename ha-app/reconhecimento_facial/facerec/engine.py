@@ -22,6 +22,7 @@ from .detail_watch import DETAIL_IDLE, DetailWatch
 from .enrollment import MIN_SAMPLES_ENROLL, Enrollment
 from .exclusion import Exclusion
 from .ignored import IgnoredFaces
+from .i18n import t
 from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
@@ -775,12 +776,11 @@ class Engine:
             if not angles or track.ignored or old:
                 continue
             pitch, yaw = angles[-1]
-            text = (f'{angle_label(yaw)} (lateral {signed(5 * round(yaw / 5))}°, '
-                    f'vertical {signed(5 * round(pitch / 5))}°)')
+            text = t('{label} (lateral {yaw}°, vertical {pitch}°)', label=angle_label(yaw), yaw=signed(5 * round(yaw / 5)), pitch=signed(5 * round(pitch / 5)))
             if track.name and now - track.named_at < NAME_INHERITANCE:
-                named[track.name] = f'{short_name(track.name)}, {text}'
+                named[track.name] = short_name(track.name) + ', ' + text
             else:
-                unnamed.append(f'Desconhecido, {text}')
+                unnamed.append(t('Desconhecido') + ', ' + text)
         return sorted([*named.values(), *unnamed])
 
     @staticmethod
@@ -881,7 +881,7 @@ class Engine:
             return self._inherited_face(frame, face, track, inherited, m, now, exposure_stable, faces_in_frame), *result
         if uncertain:
             self.stats['uncertain'] += 1
-            return FaceView(face, 'Incerto', f'{m.name} ou {m.runner_up}?', m.sim, False, track.id,
+            return FaceView(face, t('Incerto'), t('{first} ou {second}?', first=m.name, second=m.runner_up), m.sim, False, track.id,
                             outcome=UNCERTAIN), *result
         return self._unknown_face(frame, face, emb, track, m, now, exposure_stable, reliable), *result
 
@@ -950,7 +950,7 @@ class Engine:
                 and m.name == name and m.sim >= self.settings.threshold - 2 * LOOKALIKE_SLACK):
             # um só rosto na imagem e parecido com a própria pessoa: pode melhorar a foto dela
             self._try_photo(identity, frame, face, name)
-        return FaceView(face, name.split(' (')[0], 'acompanhado', m.sim, True, track.id,
+        return FaceView(face, name.split(' (')[0], t('acompanhado'), m.sim, True, track.id,
                         identity.id if identity else None)
 
     def _unknown_face(self, frame, face, emb, track: Track, m: Match, now: float, exposure_stable: bool,
@@ -959,12 +959,12 @@ class Engine:
         similar = m.name.split(' (')[0] if m.name and m.sim >= self.settings.threshold - LOOKALIKE_SLACK else ''
         if similar and not (reliable and m.identity is not None and self.gallery.weak(m.identity)):
             # parecido com alguém conhecido, mas sem certeza: não vira pessoa nova
-            return FaceView(face, 'Desconhecido', f'parecido com {similar}', m.sim, False, track.id,
+            return FaceView(face, t('Desconhecido'), t('parecido com {name}', name=similar), m.sim, False, track.id,
                             outcome=LOOKALIKE)
         if not reliable:
-            return FaceView(face, 'Desconhecido', BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE)
+            return FaceView(face, t('Desconhecido'), BAD_FACE, max(m.sim, 0.0), False, track.id, outcome=BAD_FACE)
         if track.not_live and track.not_live != NO_LIVENESS:  # sem o modelo, a oferta segue: quem cadastra confere
-            return FaceView(face, 'Desconhecido', track.not_live.split(' ')[0].replace('_', ' '), max(m.sim, 0.0),
+            return FaceView(face, t('Desconhecido'), t('perto demais') if track.not_live.startswith('perto') else t('foto ou tela'), max(m.sim, 0.0),
                             False, track.id, outcome=TOO_CLOSE if track.not_live.startswith('perto') else NOT_LIVE)
         # desconhecido, ou parecido com um cadastro fraco (poucas amostras): junta amostras
         # para a pessoa nova; com o nome dessa pessoa digitado, o cadastro dela é completado
@@ -974,8 +974,8 @@ class Engine:
         if score > track.photo_score:
             track.photo, track.photo_score = face_crop_jpeg(frame, face), score
         n = len(track.samples)
-        detail = f'parecido com {similar}, {n} amostras' if similar else f'{n} amostras'
-        return FaceView(face, 'Pessoa nova' if n >= 8 else 'Desconhecido', detail, max(m.sim, 0.0), False, track.id,
+        detail = t('parecido com {name}, {n} amostras', name=similar, n=n) if similar else t('{n} amostras', n=n)
+        return FaceView(face, t('Pessoa nova') if n >= 8 else t('Desconhecido'), detail, max(m.sim, 0.0), False, track.id,
                         outcome=GOOD_UNKNOWN, new_person=n >= 8)
 
     def _known_face(self, frame, face, emb, track: Track, m: Match, now: float,

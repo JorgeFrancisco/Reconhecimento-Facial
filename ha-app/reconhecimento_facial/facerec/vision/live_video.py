@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Iterator
 
+from ..i18n import t
 from .camera import READ_TIMEOUT_MS
 
 MAX_VIEWERS = 6  # páginas vendo ao mesmo tempo, somando as câmeras
@@ -42,7 +43,7 @@ def codec_of(header: bytes) -> str | None:
     if at >= 0:
         return f'avc1.{header[at + 5:at + 8].hex().upper()}' if len(header) >= at + 8 else None
     if b'hvcC' in header:
-        raise NoVideo('a câmera não manda H.264')
+        raise NoVideo(t('a câmera não manda H.264'))
     return None
 
 
@@ -76,7 +77,7 @@ class LiveVideo:
 
     def __enter__(self) -> LiveVideo:
         if not _viewers.acquire(blocking=False):
-            raise NoVideo('páginas demais vendo as câmeras')
+            raise NoVideo(t('páginas demais vendo as câmeras'))
         try:
             self._proc = subprocess.Popen(copy_command(self.source), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                           stderr=subprocess.DEVNULL, bufsize=0)
@@ -85,7 +86,7 @@ class LiveVideo:
                 self._first += data
                 self.codec = codec_of(self._first) or ''
                 if not data or len(self._first) > MAX_HEADER:
-                    raise NoVideo('a câmera não mandou vídeo')
+                    raise NoVideo(t('a câmera não mandou vídeo'))
             self._first, self._sps, self._new_sps = without_wait(self._first)
             self.codec = codec_of(self._first) or self.codec
         except BaseException:

@@ -143,6 +143,7 @@ class Settings:
     video_card_check: bool = False  # conferir as respostas da placa com as do processador
     video_card_spare: bool = False  # manter prontos na memória os modelos do processador, para assumir na hora
     history_days: float = 30  # dias que o histórico do App guarda
+    language: str = 'auto'  # idioma da página do App: 'auto' (o do HA; no avulso, o do navegador), 'pt' ou 'en'
     video_folder: str = 'app'  # pasta do vídeo do Juntar amostras: 'app', 'media' ou 'share' (no avulso, sempre a do App)
     shared: str = ''  # identificador das entidades comuns do HA ('': o da primeira câmera)
     export_gallery: bool = False

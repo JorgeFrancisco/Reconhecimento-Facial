@@ -10,6 +10,7 @@ import base64
 import re
 from typing import TYPE_CHECKING, Any
 
+from facerec.i18n import t
 from facerec.camera_address import filled, masked, take_picture
 from facerec.config import CameraConfig, Settings, clean_name, migrate_option_keys
 from facerec.log import log, note
@@ -23,8 +24,8 @@ if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
 
 ONLY_IN_HA = ('names', 'export_gallery', 'delete_ids')  # manutenção: continuam nas opções do App no HA
-NOT_SAVED = 'Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita'
-RESTARTING = 'Alterações salvas. O App está reiniciando para aplicá-las'
+NOT_SAVED = t('Não foi possível gravar. Verifique o espaço em disco. Nenhuma alteração foi feita')
+RESTARTING = t('Alterações salvas. O App está reiniciando para aplicá-las')
 ENTITY = re.compile(r'[a-z_]+\.[a-z0-9_]+')
 
 
@@ -80,27 +81,27 @@ class ConfigPage:
                 continue
             groups.setdefault(o.group, []).append({
                 'key': o.key, 'label': o.label, 'text': o.text, 'kind': o.kind, 'value': getattr(self.settings, o.key),
-                'factory': o.factory, 'factory_text': f'Padrão: {o.factory_text}', 'min': o.low, 'max': o.high, 'step': o.step,
+                'factory': o.factory, 'factory_text': t('Padrão: {value}', value=o.factory_text), 'min': o.low, 'max': o.high, 'step': o.step,
                 'choices': [{'value': key, 'name': name} for key, name in o.choices]})
         return {'groups': [{'title': title, 'items': items} for title, items in groups.items()],
-                'note': 'Alguns ajustes reiniciam o App: o reconhecimento para por alguns segundos.'}
+                'note': t('Alguns ajustes reiniciam o App: o reconhecimento para por alguns segundos.')}
 
     def tune(self, request) -> dict:
         values = request.get('values') if isinstance(request, dict) else None
         if not isinstance(values, dict) or any(key not in BY_KEY for key in values):
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         try:
             changes = {key: valid for key, value in values.items() if (valid := BY_KEY[key].valid(value)) != getattr(self.settings, key)}
         except ValueError as e:
-            raise Refused(str(e)) from None
+            raise Refused(e.args[0]) from None
         if not changes:
-            return {'message': 'Nenhuma alteração', 'restarting': False}
+            return {'message': t('Nenhuma alteração'), 'restarting': False}
         self._keep(changes)
         note('Ajustes alterados na página: ' + ', '.join(f'{BY_KEY[key].label} = {value}' for key, value in changes.items()))
         # o segundo modelo guarda uma cópia do limiar e da margem
         if all(BY_KEY[key].live for key in changes) and not (self.app.hub.second is not None and {'threshold', 'margin'} & changes.keys()):
             self._apply(changes)
-            return {'message': 'Alterações salvas', 'restarting': False}
+            return {'message': t('Alterações salvas'), 'restarting': False, 'reload': 'language' in changes}
         return self._restart()
 
     def _apply(self, changes: dict[str, Any]) -> None:
@@ -119,28 +120,29 @@ class ConfigPage:
     def camera(self, key: str) -> dict:
         """O que o formulário mostra. Sem identificador: uma câmera nova."""
         found = self._find(key) if key else CameraConfig('', '')
-        return {'key': key, 'title': f'Câmera {found.of_room}' if key else 'Acrescentar câmera', 'name': found.room,
+        return {'key': key, 'title': t('Câmera do ambiente {room}', room=found.room) if key else t('Acrescentar câmera'), 'name': found.room,
                 'source': masked(found.source), 'detect_source': masked(found.detect_source), 'motion_entity': found.motion_entity,
                 'can_delete': bool(key) and len(self.settings.cameras) > 1,
-                'motion_label': '' if mode.STANDALONE else 'Sensor de movimento no Home Assistant (opcional)',
-                'delete_text': f'O App deixa de ver esta câmera. A região de exclusão dela {"é apagada" if mode.STANDALONE else "e as entidades do Home Assistant são apagadas"}. As pessoas e o histórico permanecem.'}
+                'motion_label': '' if mode.STANDALONE else t('Sensor de movimento no Home Assistant (opcional)'),
+                'delete_text': t('O App deixa de ver esta câmera. A região de exclusão dela é apagada. As pessoas e o histórico permanecem.') if mode.STANDALONE else t(
+                    'O App deixa de ver esta câmera. A região de exclusão dela e as entidades do Home Assistant são apagadas. As pessoas e o histórico permanecem.')}
 
     def _find(self, key: str) -> CameraConfig:
         found = next((c for c in self.settings.cameras if c.slug == key), None)
         if found is None:
-            raise Refused('Câmera não encontrada')
+            raise Refused(t('Câmera não encontrada'))
         return found
 
     def _addresses(self, request) -> tuple[str, str]:
         if not isinstance(request, dict):
-            raise Refused('Pedido inválido')
+            raise Refused(t('Pedido inválido'))
         known = [address for c in self.settings.cameras for address in (c.source, c.detect_source) if address]
         try:
             source, light = (filled(str(request.get(name) or '')[:500], known) for name in ('source', 'detect_source'))
         except ValueError as e:
-            raise Refused(str(e)) from None
+            raise Refused(e.args[0]) from None
         if not source:
-            raise Refused('Digite o endereço da câmera')
+            raise Refused(t('Digite o endereço da câmera'))
         return source, light
 
     def test(self, request) -> dict:
@@ -149,24 +151,24 @@ class ConfigPage:
         try:
             picture = take_picture(source)
         except ValueError as e:
-            raise Refused(f'Endereço principal: {e}') from None
+            raise Refused(t('Endereço principal: {reason}', reason=e.args[0])) from None
         try:
             if light:
                 take_picture(light)
         except ValueError as e:
-            raise Refused(f'Endereço do vídeo leve: {e}') from None
-        return {'message': 'A câmera respondeu', 'jpeg': base64.b64encode(picture).decode()}
+            raise Refused(t('Endereço do vídeo leve: {reason}', reason=e.args[0])) from None
+        return {'message': t('A câmera respondeu'), 'jpeg': base64.b64encode(picture).decode()}
 
     def _described(self, request, old: CameraConfig | None) -> CameraConfig:
         """A câmera como veio do formulário, conferida."""
         source, light = self._addresses(request)
         name, motion = clean_name(str(request.get('name') or ''))[:40], str(request.get('motion_entity') or '').strip()
         if not name:
-            raise Refused('Digite o nome do ambiente')
+            raise Refused(t('Digite o nome do ambiente'))
         if motion and not ENTITY.fullmatch(motion):
-            raise Refused('Sensor de movimento inválido. Exemplo: binary_sensor.movimento_no_ambiente_sala')
+            raise Refused(t('Sensor de movimento inválido. Exemplo: binary_sensor.movimento_no_ambiente_sala'))
         if any(c.room.casefold() == name.casefold() for c in self.settings.cameras if c is not old):
-            raise Refused('Já existe uma câmera com esse nome')
+            raise Refused(t('Já existe uma câmera com esse nome'))
         key = old.slug if old else CameraConfig(name, source).slug
         return CameraConfig(name, source, motion, light, key)
 
@@ -176,9 +178,9 @@ class ConfigPage:
         new = self._described(request, old)
         cameras = [new if c is old else c for c in self.settings.cameras] + ([] if old else [new])
         if len(accepted_cameras(cameras, self.settings.shared)) < len(cameras):
-            raise Refused('Este nome não pode ser usado: ele não tem letras ou números, ou é parecido demais com o de outra câmera')
+            raise Refused(t('Este nome não pode ser usado: ele não tem letras ou números, ou é parecido demais com o de outra câmera'))
         if new == old:
-            return {'message': 'Nenhuma alteração', 'restarting': False}
+            return {'message': t('Nenhuma alteração'), 'restarting': False}
         self._keep({'cameras': [camera_options(c) for c in cameras]})
         note(f'Câmera {new.of_room} {"alterada" if old else "acrescentada"} na página do App')
         return self._restart()
@@ -186,7 +188,7 @@ class ConfigPage:
     def delete_camera(self, request) -> dict:
         old = self._find(str(request.get('key')) if isinstance(request, dict) else '')
         if len(self.settings.cameras) == 1:
-            raise Refused('O App precisa de pelo menos uma câmera')
+            raise Refused(t('O App precisa de pelo menos uma câmera'))
         self._keep({'cameras': [camera_options(c) for c in self.settings.cameras if c is not old]})
         self.app.panel.forget_camera(old.slug)
         self.app.pub.forget_room(old.slug)

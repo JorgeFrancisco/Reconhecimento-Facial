@@ -58,7 +58,7 @@ class Motor:
     def start(self) -> None:
         """Procura o pan/tilt em segundo plano. Sem usuário no endereço (ex.: go2rtc) não há com quem falar."""
         if self.host and self.user:
-            threading.Thread(target=self._search, name=f'girar-{self.room}', daemon=True).start()
+            threading.Thread(target=self._search, name='girar câmera', daemon=True).start()
 
     def _search(self) -> None:
         warned = False
