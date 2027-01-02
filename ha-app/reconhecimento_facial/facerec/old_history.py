@@ -26,7 +26,7 @@ RENAMED = re.compile(r'(FACE-\w+) renomeado: (.+) -> (.+)')
 
 def people_in(title: str, names: list[str]) -> list[dict]:
     """Quem tem nome ou ID num texto como "Ana e Visitante FACE-0001"."""
-    found = [] if title in NO_PERSON else who_is_in(title, names)
+    found = [] if title in NO_PERSON else who_is_in(title, set(names))
     return [{'name': who, 'person_id': visitor[1] if (visitor := VISITOR.match(who)) else None}
             for who in dict.fromkeys(found) if VISITOR.match(who) or not who.startswith(NAMELESS)]
 

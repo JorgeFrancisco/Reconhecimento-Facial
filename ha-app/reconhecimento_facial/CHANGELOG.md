@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.6
+
+- **Estatísticas e Histórico rápidos com muitas pessoas:** com 20 mil pessoas e 10 mil passagens por dia, o resumo de hoje levava 56 s e agora leva
+  0,2 s. O Histórico levava 0,6 s e agora abre na hora. Os números mostrados são os mesmos.
+- **Resumo de 30 dias:** quando alguém é cadastrado ou renomeado, só os dias em que essa pessoa apareceu são calculados de novo.
+- **Quadros de pessoas nas Estatísticas:** mostram as 50 primeiras e informam o total. Os de reconhecimento e de amostras passam a vir em ordem, da
+  pessoa com mais passagens, ou com mais amostras novas, à com menos.
+- **Limpeza dos registros vencidos:** é feita aos poucos. Antes, diminuir Dias guardados podia parar o reconhecimento por alguns segundos.
+- O banco do histórico ganha um índice na primeira partida, e a 1.12.5 e as anteriores não abrem mais esse banco.
+
 ## 1.12.5
 
 - **Atributos repetidos retirados dos sensores do Home Assistant.** Se uma automação sua usa algum, troque antes de atualizar:

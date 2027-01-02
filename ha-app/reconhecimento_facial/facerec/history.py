@@ -25,6 +25,7 @@ PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
 DAYS = 30  # dias guardados (padrão)
 MIN_DAYS, MAX_DAYS = 1, 365
 CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
+CLEAN_SLICE = 600.0  # s de registros apagados de cada vez, para a limpeza não segurar o reconhecimento
 MAX_ROWS = 2000  # linhas de uma consulta
 MAX_RECORDS = 50_000  # o mesmo, para as tabelas de registros (ver records.py)
 KEEP_COPY = 7 * 86400.0  # s que fica a cópia do banco de antes de uma conversão
@@ -202,7 +203,8 @@ class History:
         def sync(db: sqlite3.Connection) -> None:
             for ident in {row[0] for row in db.execute('SELECT id FROM people')} - set(people):
                 db.execute('DELETE FROM people WHERE id = ?', (ident,))
-            db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', people.items())
+            db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name',
+                           people.items() - (self._synced or {}).items())
         if self._write('as pessoas', sync):
             self._synced = people
 
@@ -276,7 +278,7 @@ class History:
     def changed(self, kind: str, room: str, title: str, at: float, people: Iterable[Person] = ()) -> None:
         """Um estado (quem está, luz): só entra quando muda, também em relação ao de antes de o App reiniciar."""
         if (kind, room) not in self._last:
-            before = self._run('ler', 'SELECT title FROM events WHERE kind = ? AND room = ? ORDER BY id DESC LIMIT 1', (kind, room))
+            before = self._run('ler', 'SELECT title FROM events WHERE kind = ? AND room = ? ORDER BY at DESC, id DESC LIMIT 1', (kind, room))
             self._last[kind, room] = before[0][0] if before else ''
         if title != self._last[kind, room]:
             self._last[kind, room] = title
@@ -295,11 +297,14 @@ class History:
     def _read(self, room: str, kind: str, start: float, end: float, limit: int) -> list[Event]:
         """Estados e passagens, do mais antigo ao mais novo; `limit`: no máximo os mais novos de cada (-1: todos)."""
         found: list[Event] = []
+        values: tuple
         values_of: tuple
-        where, values = "(? = '' OR room = ?) AND at >= ? AND at < ?", (room, room, start, end)
+        where, values = 'at >= ? AND at < ?', (start, end)
+        if room:
+            where, values = f'room = ? AND {where}', (room, *values)
         if kind != PASSAGE:
-            picked = f"SELECT id FROM events WHERE {where} AND (? = '' OR kind = ?) ORDER BY at DESC, id DESC LIMIT ?"
-            values_of = (*values, kind, kind, limit)
+            picked = f'SELECT id FROM events WHERE {"kind = ? AND " if kind else ""}{where} ORDER BY at DESC, id DESC LIMIT ?'
+            values_of = (*filter(None, [kind]), *values, limit)
             people = self._people('event_people', 'event_id', picked, values_of)
             found += [Event(at, where_, what, title, people=people.get(ident, [])) for ident, at, where_, what, title in
                       self._run('ler', f'SELECT id, at, room, kind, title FROM events WHERE id IN ({picked}) ORDER BY at, id', values_of)]
@@ -324,10 +329,16 @@ class History:
 
     def states_before(self, at: float) -> list[Event]:
         """Como cada ambiente estava nessa hora: o último registro de cada tipo."""
-        picked = 'SELECT max(id) FROM events WHERE at < ? GROUP BY kind, room'
-        people = self._people('event_people', 'event_id', picked, (at,))
-        return [Event(when, room, kind, title, people=people.get(ident, [])) for ident, when, room, kind, title in
-                self._run('ler', f'SELECT id, at, room, kind, title FROM events WHERE id IN ({picked})', (at,))]
+        picked = 'SELECT id FROM events WHERE kind = ? AND room = ? AND at < ? ORDER BY at DESC, id DESC LIMIT 1'
+        found = []
+        for kind in (PRESENCE, LIGHT):
+            room = ''
+            # de um ambiente ao seguinte pelo índice, sem ler os registros
+            while room := next(iter(self._run('ler', 'SELECT min(room) FROM events WHERE kind = ? AND room > ?', (kind, room))), (None,))[0]:
+                people = self._people('event_people', 'event_id', picked, (kind, room, at))
+                found += [Event(when, room, kind, title, people=people.get(ident, [])) for ident, when, title in
+                          self._run('ler', f'SELECT id, at, title FROM events WHERE id IN ({picked})', (kind, room, at))]
+        return found
 
     def count(self, numbers: dict[tuple[str, str], float], now: float) -> None:
         """Soma na hora atual: (ambiente, ou '' para o App; contador) -> valor."""
@@ -377,13 +388,22 @@ class History:
         return rows[0][0] if rows else None
 
     def clean(self, now: float | None = None) -> None:
-        """Apaga o que passou do prazo, no máximo uma vez por hora."""
-        if now is None:
-            if time.monotonic() < self._clean_at:
-                return
-            self._clean_at, now = time.monotonic() + CLEAN_INTERVAL, time.time()
+        """Apaga o que passou do prazo: uma fatia por vez e, sem mais nada vencido, só depois de uma hora. Com `now`, apaga tudo."""
+        if now is not None:
+            while self._clean_slice(now):
+                pass
+        elif time.monotonic() >= self._clean_at and not self._clean_slice(time.time()):
+            self._clean_at = time.monotonic() + CLEAN_INTERVAL
+
+    def _clean_slice(self, now: float) -> bool:
+        """Apaga os registros vencidos mais antigos de cada tabela. Falso: não há mais nenhum, ou não foi possível apagar."""
+        expired, more = now - self.days * 86400, False
         for table in records.EXPIRES:
-            self._run('limpar', f'DELETE FROM {table} WHERE at < ?', (now - self.days * 86400,))
+            oldest = next(iter(self._run('ler', f'SELECT min(at) FROM {table}', ())), (None,))[0]
+            if oldest is not None and oldest < expired:
+                more |= self._write('a limpeza do histórico', lambda db, sql=f'DELETE FROM {table} WHERE at < ?', until=min(expired, oldest + CLEAN_SLICE):  # type: ignore[misc]
+                                    db.execute(sql, (until,)))
+        return more
 
     def keep(self, days: float) -> None:
         self.days = min(max(days, MIN_DAYS), MAX_DAYS)

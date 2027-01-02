@@ -19,6 +19,7 @@ LIGHTS = (NORMAL, LOW, INFRARED)
 WEEKDAYS = ('Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom')
 SERIES = 8  # cores prontas na página: a 1 é do App (ou "Com nome"); as câmeras usam da 2 em diante, sempre a mesma
 NOW = 60.0  # s: visto há menos que isto é "agora"
+LISTED = 50  # pessoas em cada quadro: as primeiras da ordem dele
 NOTHING = 'Ainda não há dados neste período'
 PART_NAMES = {LOOP: 'Coordenação', OTHERS: 'Outros'}
 
@@ -78,6 +79,13 @@ def table(title: str, head: list[str], rows: list[list], note: str = '', left: i
     return {'type': 'table', 'title': title, 'head': head, 'rows': rows, 'note': note, 'left': left, 'empty': NOTHING}
 
 
+def first(block: dict, total: int) -> dict:
+    """Um quadro de pessoas com só as primeiras: avisa quantas ficaram de fora."""
+    if total > LISTED:
+        block['note'] = f'{block["note"]} Mostra {LISTED} de {whole(total)} pessoas.'.strip()
+    return block
+
+
 def bars(title: str, items: list[tuple[str, float, str]], note: str = '', top: float = 0.0) -> dict:
     top = top or max((value for _name, value, _text in items), default=0) or 1
     return {'type': 'bars', 'title': title, 'note': note, 'empty': NOTHING,
@@ -134,10 +142,16 @@ class _View:
                     found[what[len(prefix):]] += value
         return found
 
-    def passages(self, room: str | None = None, known: bool | None = None, name: str | None = None) -> int:
-        """Passagens, com os filtros que forem dados: um ambiente, com ou sem nome, uma pessoa."""
-        return sum(n for day in self.days for (_hour, where, who, _light), n in day.passages.items()
-                   if where in self.rooms and room in (None, where) and known in (None, bool(who)) and name in (None, who))
+    def passages(self, room: str | None = None, known: bool | None = None) -> int:
+        """Passagens, com os filtros que forem dados: um ambiente, com ou sem nome."""
+        return sum(n for day in self.days for (_hour, where, named, _light), n in day.passages.items()
+                   if where in self.rooms and room in (None, where) and known in (None, named))
+
+    def by_person(self, amounts: Counter, text: Callable[[float], str]) -> list[tuple[float, list]]:
+        """De (ambiente, nome) -> valor: o total e a linha de cada pessoa do cadastro, da maior à menor."""
+        rows = [(sum(values), person, values) for person in self.people if any(values := [amounts[slug, person.name] for slug in self.rooms])]
+        rows.sort(key=lambda row: -row[0])
+        return [(total, self._per_room({'text': person.name, 'color': person.color}, values, text)) for total, person, values in rows]
 
     def added(self, field: str) -> Counter:
         """Um dos contadores do dia por ambiente, somado no período."""
@@ -186,17 +200,11 @@ class _View:
         found, read, rejected = self.total(st.FOUND), self.total(st.READ), sum(self.starting(st.REJECTED, self.rooms).values())
 
         def count(is_known: bool):
-            return lambda day, hour: sum(n for (h, room, who, _light), n in day.passages.items()
-                                         if room in self.rooms and bool(who) == is_known and hour in (None, h))
-        rows = []
-        for person in self.people:
-            values = [self.passages(slug, name=person.name) for slug in self.rooms]
-            if any(values):
-                rows.append((sum(values), self._per_room({'text': person.name, 'color': person.color}, values, whole)))
-        rows.sort(key=lambda row: -row[0])
+            return lambda day, hour: sum(n for (h, room, named, _light), n in day.passages.items()
+                                         if room in self.rooms and named == is_known and hour in (None, h))
+        rows = self.by_person(self.added('people'), whole)
         nameless = [self.passages(slug, known=False) for slug in self.rooms]
-        if any(nameless):
-            rows.append((0, self._per_room({'text': 'Sem nome', 'color': ''}, nameless, whole)))
+        nameless_row = [self._per_room({'text': 'Sem nome', 'color': ''}, nameless, whole)] if any(nameless) else []
         seen = sorted((p for p in self.people if p.last_seen), key=lambda p: -(p.last_seen or 0))
         return [
             {'type': 'numbers', 'items': [
@@ -207,27 +215,23 @@ class _View:
                 {'name': 'Rostos rejeitados', 'value': whole(rejected), 'note': f'{share(rejected, read)} dos analisados'},
                 {'name': 'Objetos ignorados', 'value': whole(self.total(st.OBJECTS)), 'note': 'Confundidos com rosto'}]},
             self.columns('Passagens por hora' if self.today else 'Passagens por dia', [('Com nome', 1, count(True)), ('Sem nome', 2, count(False))], whole),
-            {**table('Pessoas em cada ambiente', self._names('Pessoa'), [row for _n, row in rows],
-                     'Número de passagens. As sem nome podem ser da mesma pessoa.'), 'half': True},
-            {**table('Visto por último', ['Pessoa', 'Ambiente', 'Quando'],
-                     [[{'text': p.name, 'color': p.color}, p.last_room or '-', moment(p.last_seen or 0, self.now)] for p in seen], left=2), 'half': True},
+            {**first(table('Pessoas em cada ambiente', self._names('Pessoa'), [row for _n, row in rows[:LISTED]] + nameless_row,
+                           'Número de passagens. As sem nome podem ser da mesma pessoa.'), len(rows)), 'half': True},
+            {**first(table('Visto por último', ['Pessoa', 'Ambiente', 'Quando'],
+                           [[{'text': p.name, 'color': p.color}, p.last_room or '-', moment(p.last_seen or 0, self.now)] for p in seen[:LISTED]], left=2),
+                     len(seen)), 'half': True},
         ]
 
     # ----------------------------------------------------- Ambientes ---
     def by_room(self) -> list[dict]:
         lights, stays = self.added('lights'), self.added('stays')
         names, facts = [self.page.rooms[slug] for slug in self.rooms], [self._facts(slug, stays) for slug in self.rooms]
-        stay_rows = []
-        for person in self.people:
-            times = [stays[slug, person.name] for slug in self.rooms]
-            if any(times):
-                stay_rows.append((sum(times), self._per_room({'text': person.name, 'color': person.color}, times, lasting)))
-        stay_rows.sort(key=lambda row: -row[0])
+        stay_rows = self.by_person(stays, lasting)
         return [
             table('Comparação dos ambientes' if len(names) > 1 else 'Dados do ambiente', ['', *names],
                   [[name, *(room[name] for room in facts)] for name in (facts[0] if facts else {})], 'Tempo com alguém inclui quem não foi identificado.'),
             *self._busy_charts(),
-            {**table('Tempo de cada pessoa', self._names('Pessoa'), [row for _n, row in stay_rows]), 'half': True},
+            {**first(table('Tempo de cada pessoa', self._names('Pessoa'), [row for _n, row in stay_rows[:LISTED]]), len(stay_rows)), 'half': True},
             {**table('Luminosidade', ['', *names], [[light, *(lasting(lights[slug, light]) for slug in self.rooms)] for light in LIGHTS
                                                    if any(lights[slug, light] for slug in self.rooms)]), 'half': True},
         ]
@@ -272,30 +276,34 @@ class _View:
         reasons: Counter[str] = Counter()
         for (_room, reason), n in self.added('reasons').items():
             reasons[reason] += n
-        people = []
-        for person in self.people:
-            known = self.passages(name=person.name)
-            every = known + sum(n for (_room, guess), n in guesses.items() if guess == person.name)
-            if every:
-                people.append((person.name, 100 * known / every, f'{share(known, every)} de {whole(every)}'))
+        known, every = Counter[str](), Counter[str]()
+        for (_room, name), n in self.added('people').items():
+            known[name] += n
+            every[name] += n
+        for (_room, name), n in guesses.items():
+            every[name] += n
+        people = sorted((p.name for p in self.people if every[p.name]), key=lambda name: -every[name])
         lights = []
         for light in LIGHTS:
             found: Counter = Counter()
             for day in self.days:
-                for (_hour, room, who, seen), n in day.passages.items():
+                for (_hour, room, named, seen), n in day.passages.items():
                     if room in self.rooms and seen == light:
-                        found[bool(who)] += n
+                        found[named] += n
             if found:
                 lights.append([light, whole(sum(found.values())), share(found[True], sum(found.values()))])
-        samples = [[{'text': p.name, 'color': p.color}, whole(len(p.samples)), whole(sum(self._is_new(s) for s in p.samples))] for p in self.people]
+        samples = sorted(((sum(map(self._is_new, p.samples)), len(p.samples), p) for p in self.people), key=lambda row: (-row[0], -row[1]))
         unnamed, refused = sum(reasons.values()), sum(rejected.values())
         return [
-            bars('Passagens reconhecidas de cada pessoa', people, 'É uma estimativa: cada passagem sem nome é contada para a pessoa mais parecida.', 100),
+            first(bars('Passagens reconhecidas de cada pessoa',
+                       [(name, 100 * known[name] / every[name], f'{share(known[name], every[name])} de {whole(every[name])}') for name in people[:LISTED]],
+                       'É uma estimativa: cada passagem sem nome é contada para a pessoa mais parecida.', 100), len(people)),
             {**bars('Por que a passagem ficou sem nome', [(name, n, f'{whole(n)} ({share(n, unnamed)})') for name, n in reasons.most_common()]), 'half': True},
             {**bars('Por que o rosto foi rejeitado', [(name, n, f'{whole(n)} ({share(n, refused)})') for name, n in rejected.most_common()],
                     'Cada imagem analisada conta uma vez.'), 'half': True},
             {**table('Luminosidade nas passagens', ['Luminosidade', 'Passagens', 'Com nome'], lights), 'half': True},
-            {**table('Amostras', ['Pessoa', 'Total', 'Novas no período'], samples), 'half': True},
+            {**first(table('Amostras', ['Pessoa', 'Total', 'Novas no período'],
+                           [[{'text': p.name, 'color': p.color}, whole(total), whole(new)] for new, total, p in samples[:LISTED]]), len(samples)), 'half': True},
         ]
 
     def _is_new(self, sample) -> bool:

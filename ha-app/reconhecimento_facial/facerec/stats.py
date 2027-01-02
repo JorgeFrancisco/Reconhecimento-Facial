@@ -5,6 +5,7 @@ Só lê o banco do histórico. Um dia que já acabou não muda mais, então o re
 
 from __future__ import annotations
 
+import sys
 import time
 from collections import Counter
 from collections.abc import Collection, Iterator
@@ -57,7 +58,8 @@ class Day:
     """Tudo em Counter; os de tempo e os contadores têm valores com vírgula."""
 
     start: float
-    passages: Counter = field(default_factory=Counter)  # (hora, ambiente, nome ou '', luz)
+    passages: Counter = field(default_factory=Counter)  # (hora, ambiente, com nome?, luz)
+    people: Counter = field(default_factory=Counter)  # (ambiente, nome) -> passagens
     reasons: Counter = field(default_factory=Counter)  # (ambiente, motivo) das sem nome
     guesses: Counter = field(default_factory=Counter)  # (ambiente, pessoa mais parecida) das sem nome
     last: dict[str, float] = field(default_factory=dict)  # ambiente -> última passagem
@@ -66,34 +68,45 @@ class Day:
     lights: Any = field(default_factory=Counter)  # (ambiente, luz) -> s
     lost: Any = field(default_factory=Counter)  # ambiente -> s sem imagem
     counts: Any = field(default_factory=Counter)  # (hora, ambiente, contador)
+    seen: set[str] = field(default_factory=set)  # IDs de quem aparece no dia, e os nomes de quem não está no cadastro
 
 
 class Statistics:
     def __init__(self, history: History) -> None:
         self.history = history
-        self._done: dict[tuple, Day] = {}
+        self._done: dict[float, Day] = {}  # os dias que já acabaram, com os nomes de `_known`
+        self._known: dict[str, str] = {}
 
     def days(self, amount: int, people: dict[str, str], lights: Collection[str], now: float | None = None) -> list[Day]:
         """Os últimos `amount` dias, do mais antigo até hoje. `people`: ID -> nome no cadastro."""
         now = time.time() if now is None else now
-        known = tuple(sorted(people.items()))
-        found, kept = [], {}
+        changed: set[str] = set()
+        if people != self._known:  # só os dias em que aparece quem entrou, saiu ou mudou de nome são lidos de novo
+            for ident, name in people.items() ^ self._known.items():
+                changed |= {ident, name}
+        found, kept = [], {start: day for start, day in self._done.items() if start >= day_start(now, 60) and day.seen.isdisjoint(changed)}
+        names = set(people.values())
         for back in reversed(range(amount)):
             start, end = day_start(now, back), day_start(now, back - 1)
-            key = (start, known)
-            day = self._done.get(key) or self._read(start, min(end, now), people, lights)
+            day = kept.get(start) or self._read(start, min(end, now), people, names, lights)
             if now - end > SETTLED:
-                kept[key] = day
+                kept[start] = day
             found.append(day)
-        self._done = {**{k: d for k, d in self._done.items() if k[1] == known and k[0] >= day_start(now, 60)}, **kept}
+        self._done, self._known = kept, dict(people)
         return found
 
-    def _read(self, start: float, end: float, people: dict[str, str], lights: Collection[str]) -> Day:
+    def _read(self, start: float, end: float, people: dict[str, str], names: set[str], lights: Collection[str]) -> Day:
         day = Day(start)
         states = {(event.kind, event.room): (start, event) for event in self.history.states_before(start)}
-        for event in self.history.between(start, end):
+        events = self.history.between(start, end)
+        for person in (person for event in (*(event for _since, event in states.values()), *events) for person in event.people):
+            if person.id:
+                day.seen.add(sys.intern(person.id))
+            if person.id not in people:
+                day.seen.add(sys.intern(person.name))
+        for event in events:
             if event.kind == PASSAGE:
-                self._passage(day, event, people, lights)
+                self._passage(day, event, people, names, lights)
                 continue
             if before := states.get((event.kind, event.room)):
                 self._state(day, before[1], before[0], event.at, people)
@@ -105,14 +118,16 @@ class Statistics:
         return day
 
     @staticmethod
-    def _passage(day: Day, event: Event, people: dict[str, str], lights: Collection[str]) -> None:
+    def _passage(day: Day, event: Event, people: dict[str, str], names: set[str], lights: Collection[str]) -> None:
         who = next(filter(None, (name_of(p, people) for p in event.people if p.recognized)), '')
-        day.passages[time.localtime(event.at).tm_hour, event.room, who, event.light if event.light in lights else ''] += 1
+        day.passages[time.localtime(event.at).tm_hour, event.room, bool(who), event.light if event.light in lights else ''] += 1
         day.last[event.room] = max(event.at, day.last.get(event.room, 0.0))
-        if not who:
+        if who:
+            day.people[event.room, who] += 1
+        else:
             day.reasons[event.room, REASONS.get(event.cause or '', OTHER_REASON)] += 1
             closest = next((p for p in event.people if p.similarity is not None), None)
-            if closest is not None and (guess := name_of(closest, people)) in people.values():
+            if closest is not None and (guess := name_of(closest, people)) in names:
                 day.guesses[event.room, guess] += 1
 
     @staticmethod

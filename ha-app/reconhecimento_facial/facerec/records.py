@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable
 
-VERSION = 4  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7; 3: 1.8 e 1.9)
+VERSION = 5  # da estrutura, guardada em PRAGMA user_version (1: até o App 1.6.0; 2: 1.7; 3: 1.8 e 1.9; 4: até a 1.12.5)
 
 MINUTES, CPU, DELAYS = 'minutes', 'cpu', 'delays'
 PASSAGES, PASSAGE_PEOPLE, READINGS = 'passages', 'passage_people', 'readings'
@@ -80,6 +80,7 @@ def create(db: sqlite3.Connection) -> None:
         db.execute(f'CREATE TABLE IF NOT EXISTS {table} ({columns}){" WITHOUT ROWID" if table in KEYED else ""}')
     for table in DATED:
         db.execute(f'CREATE INDEX IF NOT EXISTS {table}_at ON {table} (at)')
+    db.execute(f'CREATE INDEX IF NOT EXISTS {EVENTS}_state ON {EVENTS} (kind, room, at)')  # o último estado de um ambiente
     for table in (EVENT_PEOPLE, PASSAGE_PEOPLE, SECOND):  # para apagar uma pessoa sem ler a tabela inteira
         db.execute(f'CREATE INDEX IF NOT EXISTS {table}_person ON {table} (person_id) WHERE person_id IS NOT NULL')
 

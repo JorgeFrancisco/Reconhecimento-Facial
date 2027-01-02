@@ -219,6 +219,17 @@ class OldDatabaseTest(BaseTest):
         self.assertIn((SINCE, '', 'antes'), again.records(records.MESSAGES)['rows'])
         self.assertEqual(again._db.execute('PRAGMA user_version').fetchone(), (records.VERSION,))
 
+    def test_the_database_of_1_12_gains_the_index_of_the_states(self):
+        history = self.open()
+        before = [(e.at, e.title) for e in history.find()]
+        history._db.execute('DROP INDEX events_state')
+        history._db.execute('PRAGMA user_version = 4')
+        history.close()
+        again = self.open()
+        self.assertEqual([(e.at, e.title) for e in again.find()], before)
+        plan = again._db.execute("EXPLAIN QUERY PLAN SELECT id FROM events WHERE kind = 'light' AND room = 'sala' AND at < 9 ORDER BY at DESC, id DESC LIMIT 1").fetchall()
+        self.assertIn('events_state', str(plan))
+
     def test_a_newer_database_is_left_alone(self):
         self.open().close()
         db = sqlite3.connect(self.path)

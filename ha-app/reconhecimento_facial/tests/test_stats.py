@@ -81,8 +81,37 @@ class StatsTest(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(len(self.statistics.days(3, {'FACE-1': 'Ana'}, [], NOW)), 3)
             self.assertEqual(read.call_count, 4)  # dois dias prontos e hoje, e depois só hoje
-            self.statistics.days(3, {'FACE-1': 'Bia'}, [], NOW)  # os nomes do cadastro mudaram: lê de novo
-            self.assertEqual(read.call_count, 7)
+            self.statistics.days(3, {'FACE-1': 'Bia'}, [], NOW)  # quem mudou de nome não aparece nos dias prontos
+            self.assertEqual(read.call_count, 5)
+
+    def test_a_change_in_the_people_reads_again_only_the_days_they_are_in(self):
+        yesterday, before = NOW - 86400, NOW - 2 * 86400
+        self.passage(before, 'Ana', ANA)
+        self.passage(yesterday, 'Visitante FACE-3', ('Visitante FACE-3', 'FACE-3', 0.9, 1))
+        self.passage(yesterday, 'Desconhecido', ('Caio', None, 0.3, 0))  # saiu do cadastro
+        fresh = lambda people: st.Statistics(self.history).days(3, people, [NORMAL], NOW)  # noqa: E731
+        people = {'FACE-1': 'Ana'}
+        self.statistics.days(3, people, [NORMAL], NOW)
+        with mock.patch.object(self.statistics, '_read', wraps=self.statistics._read) as read:
+            for reads, changed in ((2, {**people, 'FACE-3': 'Davi'}), (4, {'FACE-1': 'Bia', 'FACE-3': 'Davi'}), (6, {'FACE-1': 'Bia', 'FACE-3': 'Davi', 'FACE-4': 'Caio'}),
+                                   (8, {'FACE-3': 'Davi', 'FACE-4': 'Caio'})):
+                self.assertEqual(self.statistics.days(3, changed, [NORMAL], NOW), fresh(changed))
+                self.assertEqual(read.call_count, reads)  # o dia da pessoa e hoje
+
+    def test_only_the_first_people_are_listed_and_the_rest_is_counted(self):
+        total = stats_page.LISTED + 5
+        self.people[:] = [Person(f'P{n}', '#111111', NOW - n, 'Sala', [np.zeros(3)] * n, f'FACE-{n}') for n in range(1, total + 1)]
+        for n in (3, 4):
+            self.passage(NOW - 60, f'P{n}', (f'P{n}', f'FACE-{n}', 0.9, 1))
+        self.passage(NOW - 50, 'P4', ('P4', 'FACE-4', 0.9, 1))
+        self.passage(NOW - 40, 'Desconhecido')
+        blocks, _ = self.show('summary')
+        self.assertEqual([row[0]['text'] for row in blocks['Pessoas em cada ambiente']['rows']], ['P4', 'P3', 'Sem nome'])
+        self.assertNotIn('Mostra', blocks['Pessoas em cada ambiente']['note'])
+        seen = blocks['Visto por último']
+        self.assertEqual((len(seen['rows']), seen['rows'][0][0]['text'], seen['note']), (50, 'P1', 'Mostra 50 de 55 pessoas.'))
+        samples = self.show('recognition')[0]['Amostras']
+        self.assertEqual((len(samples['rows']), samples['rows'][0][0]['text'], samples['note']), (50, 'P55', 'Mostra 50 de 55 pessoas.'))
 
     def test_a_nameless_passage_has_a_reason_and_goes_to_the_closest_person(self):
         self.passage(NOW - 60, 'Desconhecido', ('Ana', 'FACE-1', 0.1, 0), ('Ana e Silva', 'FACE-2', 0.3, 0), cause='rosto_ruim')
@@ -91,7 +120,7 @@ class StatsTest(unittest.TestCase):
         today, = self.statistics.days(1, PEOPLE, [NORMAL], NOW)
         self.assertEqual({r for _room, r in today.reasons}, {'Rosto pequeno, borrado ou de lado', st.OTHER_REASON, 'Semelhança baixa'})
         self.assertEqual(dict(today.guesses), {('sala', 'Ana e Silva'): 1})
-        self.assertEqual(dict(today.passages), {(12, 'sala', '', NORMAL): 3})
+        self.assertEqual(dict(today.passages), {(12, 'sala', False, NORMAL): 3})
 
     def test_who_was_renamed_is_one_person_and_a_visitor_gets_the_name(self):
         self.passage(NOW - 60, 'Ana', ANA)
@@ -99,7 +128,7 @@ class StatsTest(unittest.TestCase):
         self.passage(NOW - 40, 'Caio', ('Caio', None, 0.9, 1))  # saiu do cadastro
         self.state(NOW - HOUR, 'Ana', ANA)
         today, = self.statistics.days(1, {'FACE-1': 'Bia', 'FACE-3': 'Davi'}, [NORMAL], NOW)
-        self.assertEqual({who for _h, _r, who, _l in today.passages}, {'Bia', 'Davi', 'Caio'})
+        self.assertEqual({who for _room, who in today.people}, {'Bia', 'Davi', 'Caio'})
         self.assertEqual(dict(today.stays), {('sala', 'Bia'): HOUR})
 
     def test_every_part_opens_without_any_data(self):
@@ -298,18 +327,19 @@ class StatsInTheAppTest(AppTest):
         with self.assertRaises(Refused):
             handler._stats({})
 
-
-if __name__ == '__main__':
-    unittest.main()
-
     def test_the_start_and_the_savings_are_kept(self):
         app = self.app
         app.history = History(self.dir / 'history.db')
         self.addCleanup(app.history.close)
         app.record_start(123.44)
+        before = len(app.history.records(SAVES)['rows'])
         app.gallery.mark_dirty()
         app.gallery.save(force=True)
-        (_at, _room, version, opened, people, samples), = app.history.records(STARTS)['rows']
-        self.assertEqual((version, opened, people, samples), (app_version(), 123.4, 0, 0))
+        _at, _room, version, opened, people, samples = app.history.records(STARTS)['rows'][0]  # a mais nova; a outra é a do próprio App
+        self.assertEqual((version, opened, people, samples), (app_version(), 123.4, 1, 2))
         self.assertRegex(version, r'^\d+\.\d+\.\d+$')
-        self.assertEqual(len(app.history.records(SAVES)['rows']), 1)
+        self.assertEqual(len(app.history.records(SAVES)['rows']), before + 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

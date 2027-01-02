@@ -19,8 +19,13 @@ NO_PERSON = (*EMPTY, *NOT_SEEING)
 
 def who_is_in(title: str, names: Collection[str]) -> list[str]:
     """Cada um de um texto como "Ana, Bia e Desconhecido"; um nome do cadastro pode ter " e " no meio."""
-    known = ''.join(re.escape(name) + '|' for name in sorted(names, key=len, reverse=True))
-    return re.findall(rf'({known}.+?)(?:, | e |$)', title)
+    parts, found, at = re.split('(, | e )', title), [], 0  # os textos ficam nas posições pares, com os separadores entre eles
+    while at < len(parts):
+        # o maior trecho que é um nome do cadastro; se nenhum for, só este pedaço
+        end = next((end for end in range(len(parts), at, -2) if ''.join(parts[at:end]) in names), at + 1)
+        found.append(''.join(parts[at:end]))
+        at = end + 1
+    return [who for who in found if who]
 
 
 def is_unknown(name: str) -> bool:

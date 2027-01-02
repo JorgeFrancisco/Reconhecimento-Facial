@@ -14,6 +14,7 @@ from facerec import history
 from facerec.config import CameraConfig
 from facerec.history import LIGHT, PASSAGE, PRESENCE, Event, History, Person, passage_lines
 from facerec.log import keep_records
+from facerec.presence import who_is_in
 from facerec.records import PASSAGES
 from facerec.render import hex_color, name_color
 from tests.helpers import FakeFace, passage
@@ -58,6 +59,42 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual([e.title for e in self.history.find(limit=3)], ['4', '3', '2'])
         self.assertEqual(self.history.find(kind=PASSAGE)[0].lines, ['X', 'Semelhança: Ana 0,40', 'Duração: 4 s · Maior rosto: 40 px'])
         self.assertEqual([e.title for e in self.history.between(NOW + 1, NOW + 4)], ['1', '2', '3'])
+
+    def test_the_cleaning_goes_in_slices_and_then_waits(self):
+        old = NOW - 40 * 86400
+        with mock.patch.object(history.time, 'time', lambda: NOW), mock.patch.object(history.time, 'monotonic', lambda: clock):
+            for at in (old, old + 1, old + 5000, NOW - 60):
+                self.history.add(Event(at, 'sala', LIGHT, str(at)))
+            left, clock = [], 100.0
+            for _ in range(4):
+                self.history.clean()
+                left.append(len(self.history.find()))
+            self.assertEqual(left, [2, 1, 1, 1])  # os dois primeiros, o de mais de dez minutos depois, e nada mais
+            self.history.add(Event(old, 'sala', LIGHT, 'x'))
+            self.history.clean()
+            self.assertEqual(len(self.history.find()), 2)  # só na próxima hora
+            clock += history.CLEAN_INTERVAL
+            self.history.clean()
+            self.assertEqual(len(self.history.find()), 1)
+
+    def test_a_cleaning_that_fails_does_not_repeat_forever(self):
+        self.history.add(Event(NOW - 40 * 86400, 'sala', LIGHT, 'x'))
+        with mock.patch.object(self.history, '_write', return_value=False):
+            self.history.clean(NOW)
+        self.assertEqual(len(self.history.find()), 1)
+
+    def test_the_last_state_of_each_room_before_a_moment(self):
+        for at, room, kind, title in ((1, 'sala', PRESENCE, 'Ana'), (2, 'quarto', PRESENCE, 'Bia'), (3, 'sala', LIGHT, 'Normal'), (4, 'sala', PRESENCE, 'Caio'), (9, 'quarto', PRESENCE, 'Davi')):
+            self.history.add(Event(NOW + at, room, kind, title, people=[Person(title)] if kind == PRESENCE else []))
+        found = {(e.room, e.kind): (e.title, [p.name for p in e.people]) for e in self.history.states_before(NOW + 9)}
+        self.assertEqual(found, {('sala', PRESENCE): ('Caio', ['Caio']), ('quarto', PRESENCE): ('Bia', ['Bia']), ('sala', LIGHT): ('Normal', [])})
+        self.assertEqual(self.history.states_before(NOW), [])
+
+    def test_who_is_in_a_text_with_the_names_of_the_people(self):
+        names = {'Ana', 'Ana e Silva', 'Silva, o Neto'}
+        for title, expected in (('Ana e Silva e Ana', ['Ana e Silva', 'Ana']), ('Ana, Bia e Desconhecido', ['Ana', 'Bia', 'Desconhecido']),
+                                ('Ana e Silva, o Neto', ['Ana e Silva', 'o Neto']), ('Bia e Silva, o Neto', ['Bia', 'Silva, o Neto']), ('', []), ('Zeca', ['Zeca'])):
+            self.assertEqual(who_is_in(title, names), expected)
 
     def test_what_expired_is_deleted(self):
         for days in (40, 10, 0):
