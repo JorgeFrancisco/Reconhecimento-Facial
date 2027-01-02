@@ -3,6 +3,13 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.16.3
+
+- **Staying confirmed now requires facing the camera:** before, only confirming required it, so a tilted head kept the confirmation. Now the time only renews with an
+  image that would also confirm: face straight (with some tolerance sideways and up or down), close enough, and with an approved liveness check.
+- **Shorter times:** the confirmation ends after 10 s without such an image (it was 30 s), and 5 s after the person goes out of view (it was 10 s).
+- **The card says why it is ending:** for example, "ends in 00:06: face turned or tilted".
+
 ## 1.16.2
 
 - **Fewer false photo or screen suspicions:** a single bad liveness check no longer ends the confirmation. The App then checks every image, and ends it after three

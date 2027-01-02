@@ -384,11 +384,26 @@ class ConfirmTest(unittest.TestCase):
         self.play(4, self.ana)
         away = FakeFace(100, 100, 120, frontal=False)
         for _ in range(4):  # vira de lado e volta a olhar para a câmera antes de a prova vencer
-            self.assertEqual(self.play(20, self.ana, face=away) + self.play(4, self.ana), [])
+            self.assertEqual(self.play(confirm.PROOF_VALIDITY - 3, self.ana, face=away) + self.play(4, self.ana), [])
             self.assertEqual(self.names(), ['Ana'])
         self.play(confirm.PROOF_VALIDITY + 1, self.ana, face=away)
         self.assertEqual(self.names(), [])
         self.assertEqual(len(self.play(6, self.ana)), 1)
+
+    def test_head_down_or_turned_does_not_keep_the_confirmation(self):
+        for pose in ((-40.0, 0.0), (0.0, 30.0)):
+            with self.subTest(pose=pose):
+                self.engine.confirmer.reset()
+                self.quality.pose = (0.0, 0.0)
+                self.play(4, self.ana)
+                self.quality.pose = pose
+                self.play(confirm.PROOF_VALIDITY - 4, self.ana)
+                self.assertEqual(self.names(), ['Ana'])
+                [visit] = self.engine.confirmer._confirmed.values()
+                self.assertEqual(visit.ending(self.now)[1], 'rosto virado ou abaixado')
+                self.play(5, self.ana)
+                self.assertEqual(self.names(), [])
+                self.assertEqual(self.unconfirmed(), {'Ana': 'rosto virado ou abaixado'})
 
     def test_someone_else_in_the_place_does_not_keep_the_confirmation(self):
         self.play(4, self.ana)

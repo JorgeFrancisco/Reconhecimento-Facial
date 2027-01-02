@@ -58,10 +58,10 @@ and the **Who is in** sensor shows their name as usual.
 The sensor **Confirmed person in Kitchen** is stricter: it requires a face to the front in several consecutive frames, a similarity of 0.60 or more and a
 liveness check, which rejected photos and one video on a phone in our tests. In a test with 513 public videos, however, it let 83% of the attempts
 through. The `confidence` attribute has the lowest similarity of those frames, from 0 to 100. It is not a percentage of certainty. Nobody is confirmed
-in infrared. The confirmation ends 10 s after the person was last recognized, soon after a photo or screen takes their place (three bad
-liveness checks; a single one only makes the App check every following image), or after 30 s without another approved liveness check (turned away, far from the camera or in infrared). The person is confirmed
+in infrared. The confirmation ends 5 s after the person was last recognized, soon after a photo or screen takes their place (three bad
+liveness checks; a single one only makes the App check every following image), or after 10 s without another image good enough to confirm (face turned or tilted, far from the camera or in infrared). The person is confirmed
 again when facing the camera. In the Now tab, the person's card shows "Identity confirmed". When the confirmation is not
-being renewed, it shows how long it lasts and why, such as "Identity confirmed, ends in 00:08: out of view" or "no new liveness check". Whoever is not confirmed
+being renewed, it shows how long it lasts and why, such as "Identity confirmed, ends in 00:04: out of view" or "face turned or tilted". Whoever is not confirmed
 appears with the reason, such as "Identity not confirmed: far from the camera". The switch **Confirm people in Kitchen** turns this off only in that room, at once.
 
 **Do not use recognition alone to open a lock or a gate, or to disarm an alarm.** If it is part of such an automation, also require something a photo does

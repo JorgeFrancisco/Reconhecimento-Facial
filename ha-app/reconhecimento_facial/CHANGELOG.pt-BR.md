@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## 1.16.3
+
+- **Continuar confirmada agora exige estar de frente:** antes, só confirmar exigia, e a cabeça abaixada mantinha a confirmação. Agora o prazo só se renova com um
+  quadro que também serviria para confirmar: rosto reto (com tolerância para os lados, para cima e para baixo), a uma distância adequada e com prova de vida aprovada.
+- **Tempos menores:** a confirmação termina após 10 s sem um quadro assim (eram 30 s) e 5 s depois de a pessoa sair de vista (eram 10 s).
+- **O cartão diz por que está terminando:** por exemplo, "termina em 00:06: rosto virado ou abaixado".
+
 ## 1.16.2
 
 - **Menos suspeitas falsas de foto ou tela:** uma única prova de vida ruim já não termina a confirmação. O App passa a conferir todas as imagens e a termina após

@@ -188,9 +188,9 @@ class ConfirmedTest(base.AppTest):
     def test_the_countdown_says_why_and_shows_only_when_not_renewed(self):
         self.confirm(self.ana, 0.9)
         visit = self.confirmer._confirmed[self.ana.id]
-        for seen, proved, text in ((0.5, 2.2, 'Identidade confirmada'), (3.5, 3.5, 'Identidade confirmada, termina em 00:07: fora de vista'),
-                                   (0.5, 12.5, 'Identidade confirmada, termina em 00:18: sem nova prova de vida'),  # à vista, mas de lado ou longe
-                                   (5.5, 28.5, 'Identidade confirmada, termina em 00:02: sem nova prova de vida')):  # o que vier primeiro
+        for seen, proved, text in ((0.5, 2.2, 'Identidade confirmada'), (3.5, 3.5, 'Identidade confirmada, termina em 00:02: fora de vista'),
+                                   (0.5, 4.5, 'Identidade confirmada, termina em 00:06: sem nova prova de vida'),  # à vista, mas de lado ou longe
+                                   (1.8, 8.5, 'Identidade confirmada, termina em 00:02: sem nova prova de vida')):  # o que vier primeiro
             now = time.time()
             visit.seen, visit.proved = now - seen, now - proved
             self.assertEqual(self.proofs(), {'Ana': text})

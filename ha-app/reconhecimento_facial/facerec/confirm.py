@@ -7,8 +7,8 @@ rosto de verdade. Cada confirmação sai uma vez por visita.
 
 A pessoa continua confirmada enquanto for reconhecida no ambiente, e por até REARM s depois. Uma prova de vida
 ruim (foto, tela ou inconclusiva) não derruba sozinha: abre uma suspeita, toda imagem passa a ser conferida, e SUSPECT_BAD ruins
-derrubam, a menos que antes venham SUSPECT_GOOD aprovadas seguidas. Ser reconhecida não basta para sempre: sem uma prova de vida aprovada há
-PROOF_VALIDITY s (de lado, longe, no infravermelho ou com uma imagem nessas condições), a confirmação também cai.
+derrubam, a menos que antes venham SUSPECT_GOOD aprovadas seguidas. Ser reconhecida não basta: só renova a confirmação
+um quadro que serviria para confirmar (de frente, perto, com semelhança e prova de vida). Sem um deles por PROOF_VALIDITY s, ela também cai.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. No App do HA, opção `confirm_people`.
 A prova de vida barrou uma foto no celular e um vídeo no celular (27/12/2026), mas papel e pouca luz não foram testados.
@@ -24,7 +24,7 @@ import numpy as np
 from .i18n import t
 from .config import Settings
 from .gallery import Gallery, Identity, Match
-from .liveness import ATTACK, DOUBTFUL, REAL, TOO_CLOSE, Liveness
+from .liveness import DOUBTFUL, REAL, TOO_CLOSE, Liveness
 from .log import error_text, log, note
 from .refusal_log import RefusalLog
 from .vision.quality import QualityModels, face_side
@@ -32,8 +32,8 @@ from .vision.quality import QualityModels, face_side
 FRAMES = 5  # quadros aprovados seguidos
 MIN_TIME = 1.0  # s entre o primeiro e o último deles
 MAX_GAP = 1.0  # s sem quadro aprovado até a sequência recomeçar
-REARM = 10.0  # s fora de vista até a confirmação cair (e a mesma pessoa poder ser confirmada de novo)
-PROOF_VALIDITY = 30.0  # s que a confirmação dura sem outra prova de vida aprovada
+REARM = 5.0  # s fora de vista até a confirmação cair (e a mesma pessoa poder ser confirmada de novo)
+PROOF_VALIDITY = 10.0  # s que a confirmação dura sem outro quadro que serviria para confirmar (de frente e com prova de vida)
 # Uma nota ruim isolada acontece com gente de verdade (0% entre dois quadros de 99%, em 02/01/2027): ela só abre uma suspeita, e
 # aí toda imagem é conferida, não uma a cada 2 s. Simulado com as notas de 96 sequências reais e 49 de telas: a confirmação de gente
 # de verdade cai menos (12% -> 8% em 30 s) e a tela continua caindo em menos de 1 s na metade dos vídeos
@@ -48,11 +48,11 @@ ATTACK_REASON, DOUBT_REASON = 'prova_de_vida', 'prova_inconclusiva'
 WHY = {
     ATTACK_REASON: t('possível foto ou tela'), DOUBT_REASON: t('prova de vida inconclusiva'), 'sem_prova_de_vida': t('prova de vida indisponível'),
     'infravermelho': t('infravermelho'), 'perto_demais': t('perto demais'), 'rosto_pequeno': t('longe da câmera'), 'rosto_ruim': t('rosto de lado ou pouco nítido'),
-    'ângulo': t('rosto virado'), 'qualidade': t('imagem com pouca qualidade'), 'semelhança': t('semelhança baixa'),
+    'ângulo': t('rosto virado ou abaixado'), 'qualidade': t('imagem com pouca qualidade'), 'semelhança': t('semelhança baixa'),
     'prova_vencida': t('sem prova de vida recente'),
 }
 OUT_OF_VIEW = 1.5  # s sem ser reconhecida até a página contar o tempo (o mesmo do "Fora de vista")
-RENEWING = 5.0  # s sem outra prova aprovada até a página contar: à vista e de frente, ela vem a cada 2 s, e a contagem só piscaria
+RENEWING = 3.0  # s sem outra prova aprovada até a página contar: à vista e de frente, ela vem a cada 2 s, e a contagem só piscaria
 MAX_WAITING = 20  # confirmações esperando a saída ler
 
 
@@ -90,6 +90,7 @@ class _Visit:
     bad: int = 0  # provas ruins desde o começo da suspeita (0: nenhuma suspeita)
     attacks: int = 0  # quantas delas foram foto ou tela
     good: int = 0  # aprovadas seguidas durante a suspeita
+    blocked: str = ''  # por que o último quadro não renovou
 
     def approved(self, now: float) -> None:
         """Renova a confirmação; durante uma suspeita, só depois de SUSPECT_GOOD seguidas."""
@@ -112,7 +113,7 @@ class _Visit:
 
     def ending(self, now: float) -> tuple[float, str] | None:
         """Segundos até a confirmação terminar e por quê, o que vier primeiro (None: está sendo renovada)."""
-        gone, proof = now - self.seen, (self.proved + PROOF_VALIDITY - now, t('sem nova prova de vida'))
+        gone, proof = now - self.seen, (self.proved + PROOF_VALIDITY - now, WHY.get(self.blocked) or t('sem nova prova de vida'))
         if gone < OUT_OF_VIEW:  # à vista, o tempo de quem saiu não corre
             return None if now - self.proved < RENEWING else proof
         return min((REARM - gone, t('fora de vista')), proof)
@@ -208,7 +209,7 @@ class Confirmer:
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
         identity = match.identity
         if identity is not None and identity.id in self._confirmed:
-            self._still_real(frame, face, emb, match, track_id, now, reliable and synced and not infrared)
+            self._still_real(frame, face, emb, match, track_id, now, reliable=reliable, synced=synced, infrared=infrared)
             return
         sequence = self._sequences.get(track_id)
         if sequence is not None and (frame is sequence.image or np.array_equal(emb, sequence.emb)):
@@ -257,30 +258,31 @@ class Confirmer:
                 note(f'[{self.room}] {visit.confirmation.name} não está mais confirmado(a): '
                      f'{PROOF_VALIDITY:.0f} s sem outra prova de vida')
 
-    def _still_real(self, frame, face, emb: np.ndarray, match: Match, track_id: int, now: float, usable: bool) -> None:
-        """Já confirmada: a prova aprovada renova; a ruim abre uma suspeita, que derruba se outras a repetirem."""
-        if not usable or face_side(face) < FACE_SIDE:
-            return  # a prova de vida não vale neste quadro
-        try:
-            proof = self.liveness.check(frame, face, infrared=False)  # `usable` já exclui o infravermelho
-        except Exception as e:  # noqa: BLE001 - a confirmação segue até a última prova vencer
-            if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
-                log(text)
-            return
+    def _still_real(self, frame, face, emb: np.ndarray, match: Match, track_id: int, now: float, **state: bool) -> None:
+        """Já confirmada: o quadro que serviria para confirmar renova; a prova de vida ruim abre uma suspeita, que
+        derruba se outras a repetirem; qualquer outro quadro (rosto virado, longe...) não renova, e o tempo corre."""
         identity = match.identity
-        if identity is None or proof.result not in (REAL, ATTACK, DOUBTFUL):
+        if identity is None:
             return
         visit = self._confirmed[identity.id]
         if np.array_equal(emb, visit.emb):
             return
-        visit.emb, visit.track_id = emb, track_id
-        if proof.result == REAL:
+        try:
+            reason, live = self._refusal(frame, face, match, **state)
+        except Exception as e:  # noqa: BLE001 - a confirmação segue até a última prova vencer
+            if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
+                log(text)
+            return
+        visit.emb, visit.track_id, visit.blocked = emb, track_id, reason
+        if not reason:
             visit.approved(now)
             return
-        reason = DOUBT_REASON if proof.result == DOUBTFUL else ATTACK_REASON
         self.refused[reason] += 1
-        self._refusals.write(frame, face, reason, match.sim, now, proof.score)
-        if not visit.suspect(proof.result == ATTACK, now):
+        proof = reason in (ATTACK_REASON, DOUBT_REASON)
+        self._refusals.write(frame, face, reason, match.sim, now, live if proof else None)
+        if not proof:
+            return
+        if not visit.suspect(reason == ATTACK_REASON, now):
             return
         photo = 2 * visit.attacks > visit.bad
         del self._confirmed[identity.id]

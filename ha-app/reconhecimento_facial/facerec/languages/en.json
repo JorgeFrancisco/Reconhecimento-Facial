@@ -877,7 +877,7 @@
 "rosto no recorte": "face in the crop",
 "rosto pequeno, borrado ou de lado": "small, blurred or turned face",
 "rosto perto demais da câmera": "face too close to the camera",
-"rosto virado": "head turned",
+"rosto virado ou abaixado": "face turned or tilted",
 "rosto_de_verdade": "liveness",
 "ruim": "poor",
 "ruim, nota {photo_score:.0f}": "poor, score {photo_score:.0f}",
