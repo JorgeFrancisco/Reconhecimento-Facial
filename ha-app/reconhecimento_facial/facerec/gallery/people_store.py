@@ -36,17 +36,16 @@ from .sample import Sample, numbers, pack, unpack
 from .sample_file import NAME as SAMPLES_DB
 from .sample_file import Pair, SampleFile, Stored, info_values, to_blob
 from .store import (
-    OLD_COPY_KEEP, SCHEMA_VERSION, EmbeddingModel, GalleryStore, NewerGalleryError, OtherModelError, expired, forget_in,
+    SCHEMA_VERSION, EmbeddingModel, GalleryStore, NewerGalleryError, OtherModelError, broken_files, expired, forget_in,
 )
 from .suspects import fingerprint
-from .suspended import Held, SuspendedSample, drop_suspended, file_text, read_file
+from .suspended import Held, SuspendedSample, file_text, read_file
 from .suspended import NAME as SUSPENDED
 
 DATABASE, FOLDER, PHOTO = 'app.db', 'people', 'photo.jpg'
 SAMPLES, SAMPLE, SECOND = 'samples', 'sample.json', 'second.json'  # da 1.9.0 à 1.11.0: people/<ID>/samples/<código>/
 SINGLE_SECOND = 'gallery_second.json'  # as do segundo modelo de todos, no formato de troca
-KEPT = '.anterior'  # os do formato antigo, guardados para poder voltar
-OLD_ENDINGS = (KEPT, '.formato3', '.migrada')  # os dois últimos, de versões mais antigas
+LEFTOVERS = ('*.anterior', '*.formato3', '*.migrada', 'history.db.antes')  # até a 1.12.6, o que foi convertido ficava guardado com estes nomes
 SAMPLE_VERSION = 5  # do sample.json
 CODE = re.compile(r'[0-9a-f]{10}')
 DRAWERS = {'prototypes': 'normal', 'night_prototypes': 'baixa'}
@@ -497,7 +496,7 @@ class PeopleStore:
                 if not CODE.fullmatch(folder.name) or not (folder / SAMPLE).exists():
                     continue
                 if (found := self._read_folder(folder)) is None:
-                    log(f'{person_id}: a amostra {folder.name} está ilegível e não foi para o banco. O arquivo dela fica guardado')
+                    log(f'{person_id}: a amostra {folder.name} está ilegível e não foi para o banco')
                     continue
                 stored.append(Stored(0, person_id, folder.name, *found, (folder / SECOND).exists()))
                 with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
@@ -560,48 +559,25 @@ class PeopleStore:
                 raise OSError(f'{identity_id}: a foto gravada não confere')
 
     def _finish_conversion(self) -> None:
-        """O que foi convertido toma o lugar, e os arquivos de antes ficam guardados. Pode continuar de onde parou."""
+        """O que foi convertido e conferido toma o lugar, e os arquivos de antes são apagados. Pode continuar de onde parou."""
         if self._built.exists():
             for stale in (self.samples.copy, *(p.with_name(p.name + '-journal') for p in (self.samples.path, self.samples.copy))):
                 stale.unlink(missing_ok=True)  # são do banco que sai
             os.replace(self._built, self.samples.path)
         if self._new.exists():
             if self.folder.exists():
-                self._put_away(self.folder)
+                for path in self.folder.glob('*/*.broken-*'):  # o estragado de uma pessoa não sai com a pasta dela
+                    os.replace(path, self.path.with_name(f'{path.parent.name}.{path.name}'))
+                shutil.rmtree(self.folder)
             os.replace(self._new, self.folder)
         self.folder.mkdir(parents=True, exist_ok=True)
-        source = next((p for p in (self.path, self.single.backup) if p.exists()), None)
-        if source is not None:
-            self._put_away(source, self.path.name)
-        for old in (self.single.legacy_path, self.photos.directory, self._single_suspended):
-            if old is not None and old.exists():
-                self._put_away(old)
-        self._put_sample_folders_away()
-        for copy in (self.single.backup, self._single_suspended.with_name(SUSPENDED + '.bak'), self._single_second):
-            copy.unlink(missing_ok=True)
-
-    def _put_sample_folders_away(self) -> None:
-        """Os arquivos de amostra da 1.9.0 à 1.11.0 vão para people.anterior; a foto continua onde está."""
-        kept, moved = self.folder.with_name(FOLDER + KEPT), False
-        for person_id in self._person_folders():
-            source, target = self.folder / person_id / SAMPLES, kept / person_id / SAMPLES
-            if source.is_dir():
-                if target.exists():
-                    shutil.rmtree(target)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(source, target)
-                moved = True
-        if moved:
-            os.utime(kept)
-            log(f'As amostras passaram para o banco. Os arquivos de antes ficam em {kept.name} por {OLD_COPY_KEEP // 86400} dias')
-
-    def _put_away(self, old: Path, name: str = '') -> None:
-        kept = old.with_name((name or old.name) + KEPT)
-        if kept.exists():
-            shutil.rmtree(kept) if kept.is_dir() else kept.unlink()
-        os.replace(old, kept)
-        os.utime(kept)  # o prazo conta da conversão
-        log(f'O cadastro no formato anterior ficou em {kept.name} por {OLD_COPY_KEEP // 86400} dias')
+        for old in (self.photos.directory, *(self.folder / person_id / SAMPLES for person_id in self._person_folders())):
+            if old.is_dir():
+                shutil.rmtree(old)
+        for source in (self.path, self.single.backup, self.single.legacy_path, self._single_suspended, self._single_suspended.with_name(SUSPENDED + '.bak'),
+                       self._single_second):
+            if source is not None:
+                source.unlink(missing_ok=True)
 
     # ------------------------------------------------------------- troca ---
     def read(self) -> list[dict]:
@@ -639,28 +615,20 @@ class PeopleStore:
         """As fotos com o nome do formato de troca: photos/<ID>.jpg."""
         return {f'photos/{i}.jpg': self.photos.path(i) for i in self._person_folders() if self.photos.exists(i)}
 
-    def remove_old_copy(self) -> None:
-        """Apaga os arquivos do formato anterior vencidos, com o banco em uso."""
+    def remove_leftovers(self) -> None:
+        """Com o banco em uso, apaga o que versões anteriores guardaram depois de converter, e os arquivos estragados vencidos."""
         if not self.ready:
             return
-        for path in [*(p for end in OLD_ENDINGS for p in self.path.parent.glob(f'*{end}')), *self._broken_files()]:
-            if expired(path):
-                shutil.rmtree(path) if path.is_dir() else path.unlink()
-                log(f'Arquivo do formato anterior apagado ({path.name})')
-
-    def _broken_files(self) -> list[Path]:
-        """Bancos de amostras estragados, guardados: o que dava para ler deles já foi aproveitado."""
-        return list(self.path.parent.glob(f'{SAMPLES_DB}.corrompido-*'))
+        data = self.path.parent
+        for path in [*(p for name in LEFTOVERS for p in data.glob(name)), *filter(expired, broken_files(data))]:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+            log(f'Arquivo sem uso apagado ({path.name})')
 
     def forget(self, identity_id: str) -> None:
-        """O ID foi apagado: as amostras dele também saem dos arquivos antigos guardados."""
-        for path in [self.path, *(p for end in OLD_ENDINGS for p in self.path.parent.glob(f'gal*.json{end}'))]:
-            forget_in(path, identity_id)
-        forget_in(self._single_suspended.with_name(SUSPENDED + KEPT), identity_id, drop_suspended)
-        for directory in (self.photos.directory.with_name(self.photos.directory.name + KEPT), self.photos.directory):
-            PhotoStore(directory).delete(identity_id)
-        shutil.rmtree(self.folder.with_name(FOLDER + KEPT) / identity_id, ignore_errors=True)
-        for path in self._broken_files():  # não dá para tirar só uma pessoa deles
+        """O ID foi apagado: as amostras dele também saem do que ainda não foi convertido e dos arquivos estragados."""
+        forget_in(self.path, identity_id)
+        PhotoStore(self.photos.directory).delete(identity_id)
+        for path in broken_files(self.path.parent):  # não dá para tirar só uma pessoa deles
             path.unlink(missing_ok=True)
 
 

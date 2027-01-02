@@ -22,7 +22,7 @@ map:
   - media:rw  # vídeo do Juntar amostras, se for ligado (vem desligado); a pasta é escolhida na aba Ajustes
 backup_exclude:
   - suspects.db*  # conferência das suspeitas: é refeita
-  - modelos/*  # modelos baixados: numa restauração, o App os baixa de novo
+  - models/*  # modelos baixados: numa restauração, o App os baixa de novo
   - videos/*  # vídeo do Juntar amostras: é apagado em 1 hora e não vai para o backup
 options:
   cameras: []  # a primeira é acrescentada na página do App

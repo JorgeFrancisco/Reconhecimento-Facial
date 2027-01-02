@@ -24,7 +24,7 @@ from facerec.gallery import suspended as suspended_module
 from facerec.gallery import sample_file
 from facerec.gallery.sample import info_of, pack
 from facerec.gallery.sample_file import SampleFile, to_blob
-from facerec.gallery.store import OLD_COPY_KEEP
+from facerec.gallery.store import BROKEN_KEEP
 from facerec.gallery.suspects import Strong, fingerprint
 from facerec.gallery.suspended import FROM_ENTRY
 from facerec.history import History
@@ -156,7 +156,7 @@ class PeopleTest(unittest.TestCase):
         """Derruba o App em cada troca de arquivo, pasta apagada e gravação no banco de `work`, uma por vez, e abre de novo."""
         start, n = self.dir.with_name('antes'), 0
         shutil.copytree(self.dir, start)
-        real = {'replace': os.replace, 'rmtree': shutil.rmtree, 'change': Database.change}
+        real = {'replace': os.replace, 'rmtree': shutil.rmtree, 'change': Database.change, 'unlink': Path.unlink}
         while True:
             left = [n]
 
@@ -171,7 +171,7 @@ class PeopleTest(unittest.TestCase):
             shutil.copytree(start, self.dir)
             try:
                 with mock.patch.object(os, 'replace', step('replace')), mock.patch.object(shutil, 'rmtree', step('rmtree')), \
-                        mock.patch.object(Database, 'change', step('change')):
+                        mock.patch.object(Database, 'change', step('change')), mock.patch.object(Path, 'unlink', step('unlink')):
                     work()
                 finished = True
             except KeyboardInterrupt:
@@ -194,14 +194,11 @@ class ConversionTest(PeopleTest):
         self.to_old(gallery)
 
     def test_everything_goes_to_the_database_and_the_folders(self):
-        original = self.path.read_bytes()
         gallery = self.open()
         self.assertEqual(self.state(gallery), self.expected)
         self.check_in_step(gallery)
         self.assertEqual({name.rsplit('/', 1)[1] for name in self.files('people')}, {'photo.jpg'})
-        self.assertEqual({p.name for p in self.dir.iterdir()},
-                         {'app.db', 'samples.db', 'people', 'gallery.json.anterior', 'photos.anterior', 'suspended.json.anterior'})
-        self.assertEqual((self.dir / 'gallery.json.anterior').read_bytes(), original)
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {'app.db', 'samples.db', 'people'})  # nada do formato anterior fica para trás
         self.assertEqual(self.state(self.open()), self.expected)
         self.assertEqual(sum('amostras no banco do App' in line for line in self.logged), 1)  # só converte uma vez
 
@@ -211,17 +208,15 @@ class ConversionTest(PeopleTest):
         self.assertEqual(self.state(gallery), self.expected)
         self.check_in_step(gallery)
         self.assertFalse([name for name in self.files('people') if 'person.json' in name])
-        self.assertEqual(len(list((self.dir / 'people.anterior').glob('*/person.json'))), 3)
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {'app.db', 'samples.db', 'people'})
 
     def test_from_the_version_1_11(self):
         self.to_files(self.open())
-        files = {p.relative_to(self.folder).as_posix(): p.read_bytes() for p in self.folder.rglob('*.json')}
         gallery = self.open()
         self.assertEqual(self.state(gallery), self.expected)
         self.check_in_step(gallery)
         self.assertEqual({name.rsplit('/', 1)[1] for name in self.files('people')}, {'photo.jpg'})
-        kept = self.dir / 'people.anterior'
-        self.assertEqual({p.relative_to(kept).as_posix(): p.read_bytes() for p in kept.rglob('*.json')}, files)
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {'app.db', 'samples.db', 'people'})
         self.assertEqual(gallery.store.database.rows('PRAGMA user_version'), [(database_module.VERSION,)])  # a 1.11.0 não abre mais este
         self.assertEqual(self.state(self.open()), self.expected)
 
@@ -247,13 +242,13 @@ class ConversionTest(PeopleTest):
         self.assertEqual(self.state(again)['pairs'], self.expected['pairs'])
         self.check_in_step(again)
 
-    def test_a_broken_file_of_the_version_1_11_stays_aside(self):
+    def test_a_broken_file_of_the_version_1_11_is_left_out(self):
         self.to_files(self.open())
         broken = sorted((self.folder / self.ids[0]).rglob('sample.json'))[0]
         broken.write_text('{', encoding='utf-8')
         gallery = self.open()
         self.assertNotIn(broken.parent.name, self.codes(gallery)[self.ids[0]])
-        self.assertEqual((self.dir / 'people.anterior' / self.ids[0] / 'samples' / broken.parent.name / 'sample.json').read_text(encoding='utf-8'), '{')
+        self.assertTrue(any(broken.parent.name in line for line in self.logged))
         self.check_in_step(gallery)
 
     def test_the_version_1_11_without_the_database_of_the_app(self):
@@ -310,18 +305,44 @@ class ConversionTest(PeopleTest):
         self.assertFalse(self.folder.exists() or (self.dir / 'samples.db').exists())
         self.assertEqual(self.state(self.open()), self.expected)
 
-    def test_the_old_ones_leave_after_their_time(self):
+    def test_what_older_versions_kept_leaves_at_once(self):
         store = self.open().store
-        kept = [self.dir / f'{name}.anterior' for name in ('gallery.json', 'photos', 'suspended.json')]
-        kept.append(self.dir / 'galeria.json.migrada')
-        kept[-1].write_text('{}')
-        store.remove_old_copy()
+        for name in ('people.anterior', 'photos.anterior'):
+            (self.dir / name / self.ids[0]).mkdir(parents=True)
+            (self.dir / name / self.ids[0] / 'person.json').write_text('{}')
+        for name in ('gallery.json.anterior', 'settings.json.anterior', 'gallery.json.formato3', 'galeria.json.migrada', 'history.db.antes'):
+            (self.dir / name).write_text('{}')
+        (self.dir / 'history.db').write_bytes(b'x')
+        store.remove_leftovers()
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {'app.db', 'samples.db', 'people', 'history.db'})
+        self.assertEqual(self.state(self.open()), self.expected)
+
+    def test_nothing_leaves_before_the_database_is_in_use(self):
+        with mock.patch.object(SampleFile, 'put', side_effect=OSError(28, 'cheio')):
+            store = self.open().store
+        (self.dir / 'gallery.json.anterior').write_text('{}')
+        store.remove_leftovers()
+        self.assertTrue((self.dir / 'gallery.json.anterior').exists())
+
+    def test_broken_files_stay_for_their_time(self):
+        store = self.open().store
+        kept = [self.dir / name for name in ('app.db.broken-20270101-000000', 'samples.db.corrompido-20270101-000000', 'gallery.json.corrompida-20270101-000000',
+                                             'suspended.json.ilegivel')]
+        for path in kept:
+            path.write_text('{}')
+        store.remove_leftovers()
         self.assertTrue(all(p.exists() for p in kept))
         for path in kept:
-            past = path.stat().st_mtime - OLD_COPY_KEEP - 60
+            past = path.stat().st_mtime - BROKEN_KEEP - 60
             os.utime(path, (past, past))
-        store.remove_old_copy()
+        store.remove_leftovers()
         self.assertFalse(any(p.exists() for p in kept))
+
+    def test_a_broken_file_of_one_person_does_not_leave_with_the_folder(self):
+        self.to_old(self.open(), one_file=False)
+        (self.folder / self.ids[0] / 'person.json').write_text('{', encoding='utf-8')
+        self.assertEqual(self.state(self.open()), self.expected)  # veio da cópia ao lado
+        self.assertEqual([p.read_text(encoding='utf-8') for p in self.dir.glob(f'{self.ids[0]}.person.json.broken-*')], ['{'])
 
 
 class SavingTest(PeopleTest):
@@ -614,7 +635,7 @@ class DamageTest(PeopleTest):
                 self.assertIn(new, self.codes(again)[self.cleo.id])
                 self.assertIsNotNone(again.get(dani.id))
                 self.check_in_step(again)
-        self.assertEqual(len(list(self.dir.glob('samples.db.corrompido-*'))), 2)
+        self.assertEqual(len(list(self.dir.glob('samples.db.broken-*'))), 2)
         self.assertIn('aproveitadas', ''.join(self.logged))
 
     def test_samples_lost_for_good_come_from_the_copy(self):
@@ -736,7 +757,7 @@ class DeletionTest(PeopleTest):
         numbers = json.dumps(ana.to_dict()['prototypes'][0]['v'][:3])[1:-1]
         blob = to_blob(ana.prototypes[0])
         self.assertTrue(all(blob in (self.dir / name).read_bytes() for name in ('samples.db', 'samples.db.bak')))
-        (self.dir / 'samples.db.corrompido-20270101-000000').write_bytes(blob)
+        (self.dir / 'samples.db.broken-20270101-000000').write_bytes(blob)
         gallery.delete([ana.id])
         for name in self.files():
             content = name.encode() + (self.dir / name).read_bytes()

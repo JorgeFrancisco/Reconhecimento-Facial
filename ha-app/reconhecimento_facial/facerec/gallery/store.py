@@ -8,11 +8,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import os
+import shutil
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from .clean import clean_item, sample_size
 
 SCHEMA_VERSION = 4  # 4: cada amostra é um registro com os números e de onde ela veio (ver sample.py)
 PLAIN_SAMPLES = 3  # cada amostra era só a lista de números
-OLD_COPY_KEEP = 30 * 86400  # s que o cadastro no formato anterior fica guardado
+BROKEN_KEEP = 30 * 86400  # s que um arquivo estragado fica guardado
+BROKEN = ('*.broken-*', '*.corrompid[ao]-*', '*.antiga-*', '*.desconhecida-*', '*.ilegivel')  # os quatro últimos, até a 1.12.6
 
 
 @dataclass(frozen=True)
@@ -144,32 +146,31 @@ def parse_content(content, accept_v1: bool = False, model: EmbeddingModel | None
     raise Unreadable('desconhecida')
 
 
-def aside_name(path: Path, reason: str) -> Path:
+def aside_name(path: Path) -> Path:
     """Nome livre para guardar um arquivo com problema, sem tomar o lugar de outro do mesmo segundo."""
-    base = path.with_name(f'{path.name}.{reason}-{time.strftime("%Y%m%d-%H%M%S")}')
+    base = path.with_name(f'{path.name}.broken-{time.strftime("%Y%m%d-%H%M%S")}')
     return next(p for n in itertools.count(1) if not (p := base if n == 1 else base.with_name(f'{base.name}-{n}')).exists())
 
 
-def _drop_person(content: dict, identity_id: str) -> None:
-    content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
-
-
 def expired(path: Path) -> bool:
-    """Uma galeria antiga, guardada para poder voltar, que passou do prazo."""
-    return path.exists() and time.time() - path.stat().st_mtime > OLD_COPY_KEEP
+    """Um arquivo estragado, guardado, que passou do prazo."""
+    return time.time() - path.stat().st_mtime > BROKEN_KEEP
 
 
-def forget_in(path: Path, identity_id: str, drop: Callable[[dict, str], None] = _drop_person) -> None:
-    """Tira uma pessoa de um arquivo antigo guardado. O prazo dele continua o mesmo."""
+def broken_files(folder: Path) -> list[Path]:
+    """Arquivos estragados, guardados: o que dava para ler deles já foi aproveitado."""
+    return sorted({p for name in BROKEN for p in folder.glob(name) if p.is_file()})
+
+
+def forget_in(path: Path, identity_id: str) -> None:
+    """Tira uma pessoa do arquivo único, se ele ainda não foi convertido."""
     if not path.exists():
         return
-    kept_since = path.stat()
     tmp = path.with_name(path.name + '.tmp')
     try:
         content = json.loads(path.read_text(encoding='utf-8'))
-        drop(content, identity_id)
+        content['items'] = [d for d in content['items'] if d.get('id') != identity_id]
         tmp.write_text(json.dumps(content), encoding='utf-8')
-        os.utime(tmp, ns=(kept_since.st_atime_ns, kept_since.st_mtime_ns))
         os.replace(tmp, path)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         path.unlink(missing_ok=True)  # na dúvida, não fica cópia de quem foi apagado
@@ -198,6 +199,7 @@ class GalleryStore:
                 self._set_aside(path, e.reason, name)
                 continue
             if found.problems:
+                self._keep_original(path)
                 log(f'A {name} tinha partes inválidas, deixadas de fora ({"; ".join(found.problems)}). O arquivo original fica guardado')
             if path == self.backup:
                 log(f'Galeria recuperada da cópia de segurança ({len(found.items)} IDs)')
@@ -210,6 +212,13 @@ class GalleryStore:
                 log(f'Galeria nova a partir de {path.name} ({len(found.items)} IDs)')
                 return found.items
         return []
+
+    @staticmethod
+    def _keep_original(path: Path) -> None:
+        """Uma cópia só, mesmo que a conversão precise ser tentada de novo."""
+        if not any(path.parent.glob(f'{path.name}.broken-*')):
+            with contextlib.suppress(OSError):  # disco cheio: a conversão também não termina, e o arquivo continua no lugar
+                shutil.copyfile(path, aside_name(path))
 
     def _recover(self, lost: set[str]) -> list[dict]:
         """Pessoas que ficaram sem amostra nenhuma, como estavam na cópia de segurança."""
@@ -226,6 +235,7 @@ class GalleryStore:
 
     @staticmethod
     def _set_aside(path: Path, reason: str, name: str) -> None:
-        aside = aside_name(path, reason)
+        aside = aside_name(path)
         os.replace(path, aside)
+        os.utime(aside)  # o prazo para apagar conta de agora
         log(f'A {name} está ilegível ({reason}): foi guardada como {aside.name}, sem apagar nada')

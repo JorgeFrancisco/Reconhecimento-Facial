@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.7
+
+- **Sobras de formatos antigos apagadas:** os arquivos que as versões anteriores guardavam depois de passar o cadastro, os ajustes e o histórico para
+  os bancos são apagados na primeira partida. Um deles ainda tinha os endereços das câmeras, com as senhas. Nada disso era usado pelo App.
+- **Conversões futuras:** o arquivo antigo é apagado assim que o banco é conferido. Para voltar a uma versão anterior, restaure um backup do App.
+- **Nomes em inglês:** a pasta dos modelos passa de `modelos` para `models`, sem baixar nada de novo, e um arquivo estragado passa a ser guardado com
+  `.broken-` no nome, por 30 dias.
+
 ## 1.12.6
 
 - **Estatísticas e Histórico rápidos com muitas pessoas:** com 20 mil pessoas e 10 mil passagens por dia, o resumo de hoje levava 56 s e agora leva

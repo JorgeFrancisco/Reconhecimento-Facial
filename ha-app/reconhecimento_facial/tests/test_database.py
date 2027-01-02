@@ -86,7 +86,7 @@ class DatabaseTest(unittest.TestCase):
             self.path.write_bytes(content)
             again = self.open()
             self.assertEqual((self.count(again, 'people'), again.get('recovered')), (2, True))
-        self.assertEqual(len([p for p in self.path.parent.iterdir() if 'corrompido' in p.name]), 2)
+        self.assertEqual(len([p for p in self.path.parent.iterdir() if '.broken-' in p.name]), 2)
         self.assertIn('recuperado da cópia', self.logged[-1])
 
     def test_without_the_copy_it_starts_empty_and_says_so(self):

@@ -38,7 +38,7 @@ class FilesTest(TempDataTest):
     def test_everything_goes_to_the_database_once(self):
         self.write()
         self.check()
-        self.assertEqual({p.name for p in self.dir.iterdir()} - {'app.db'}, {f'{name}.anterior' for name in FILES if name != 'access.json'})
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {'app.db'})
         storage._open.clear()
         (self.dir / 'prefs.json').write_text('{"record_guided": false}', encoding='utf-8')  # já convertido: não volta atrás
         self.check()
@@ -51,9 +51,18 @@ class FilesTest(TempDataTest):
         self.assertEqual({p.name: p.read_bytes() for p in self.dir.iterdir() if p.name != 'app.db'}, before)
         self.check()
 
-    def test_a_stop_before_the_files_are_put_away(self):
+    def test_the_models_folder_gets_the_new_name(self):
+        old, new = self.dir / 'modelos', self.dir / 'models'
+        with mock.patch.multiple(storage, LEGACY_MODELS=old, MODELS=new):
+            self.assertEqual((storage.models_folder(), new.exists()), (new, False))
+            old.mkdir()
+            (old / 'a.onnx').write_bytes(b'a')
+            for _ in range(2):
+                self.assertEqual((storage.models_folder(), (new / 'a.onnx').read_bytes(), old.exists()), (new, b'a', False))
+
+    def test_a_stop_before_the_files_are_removed(self):
         self.write()
-        with mock.patch.object(storage.os, 'replace', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(storage, '_remove_files', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             storage.database()
         self.check()
         self.assertFalse((self.dir / 'settings.json').exists())

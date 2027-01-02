@@ -1,7 +1,6 @@
 """Registros no banco em vez do log: as tabelas, a volta para o log se o banco falhar e a cópia do log antigo."""
 
 import json
-import os
 import sqlite3
 import tempfile
 import time
@@ -190,16 +189,6 @@ class OldDatabaseTest(BaseTest):
         self.assertEqual(history._db.execute("SELECT count(*) FROM sqlite_master WHERE name LIKE 'old%'").fetchone(), (0,))
         history.close()
         self.assertEqual(len(self.open().find()), 6)  # só converte uma vez
-
-    def test_the_copy_of_the_old_one_is_kept_for_some_days(self):
-        self.open().close()
-        copy = self.path.with_name('history.db.antes')
-        self.assertTrue(copy.exists())
-        self.open().close()
-        self.assertTrue(copy.exists())
-        os.utime(copy, (1, 1))
-        self.open()
-        self.assertFalse(copy.exists())
 
     def test_a_conversion_that_fails_changes_nothing(self):
         with mock.patch('facerec.old_history.records.identify', side_effect=KeyError('x')):

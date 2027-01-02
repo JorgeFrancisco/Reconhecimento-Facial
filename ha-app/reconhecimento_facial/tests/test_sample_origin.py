@@ -59,12 +59,11 @@ class Base(unittest.TestCase):
 
 
 class ConversionTest(Base):
-    def test_old_gallery_keeps_every_number_and_the_old_file(self):
+    def test_old_gallery_keeps_every_number(self):
         items = self.write_old()
-        original = self.path.read_bytes()
         gallery = self.open()
         self.assertEqual(self.numbers(), self.short([d['prototypes'] + d['night_prototypes'] for d in items]))
-        self.assertEqual((self.dir / 'gallery.json.anterior').read_bytes(), original)
+        self.assertFalse(list(self.dir.glob('gallery.json*')))
         self.assertTrue(all(info_of(e) is None for i in gallery.identities for e in i.all_prototypes))
         self.assertEqual(rooms_text(gallery.identities[0].all_prototypes), {UNKNOWN_ROOM: 8})
 

@@ -144,7 +144,7 @@ class Database:
         """Chamado depois de recomeçar pela cópia, ou vazio: `asides` são os arquivos estragados, guardados."""
 
     def _set_aside(self) -> Path:
-        base = self.path.with_name(f'{self.path.name}.corrompido-{time.strftime("%Y%m%d-%H%M%S")}')
+        base = self.path.with_name(f'{self.path.name}.broken-{time.strftime("%Y%m%d-%H%M%S")}')
         aside, n = base, 1
         while aside.exists():
             n += 1

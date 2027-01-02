@@ -222,7 +222,7 @@ class WatchTest(SuspectsTest):
         self.assertEqual(watch.count, 2)
         (self.dir / 'suspects.json').write_text('{"alertas": [', encoding='utf-8')
         self.assertEqual(SuspectWatch(self.gallery).alerts, {})
-        self.assertTrue((self.dir / 'suspects.json.ilegivel').exists())
+        self.assertFalse((self.dir / 'suspects.json').exists())
 
 
 

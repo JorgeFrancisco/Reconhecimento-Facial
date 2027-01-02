@@ -64,7 +64,7 @@ class IntegrityTest(unittest.TestCase):
         self.path.write_text(json.dumps(content), encoding='utf-8')
         return self.path.read_bytes()
 
-    def aside(self, reason='anterior'):
+    def aside(self, reason='.broken-'):
         return [p for p in self.dir.iterdir() if reason in p.name]
 
 
@@ -135,7 +135,7 @@ class DamagedGalleryTest(IntegrityTest):
         self.filled()
         self.damage(lambda items: [d.update(prototypes=[[1.0]], night_prototypes=[]) for d in items])
         self.assertEqual(len(self.open().identities), 2)
-        self.assertEqual(len(self.aside('corrompida')), 1)
+        self.assertEqual(len(self.aside()), 1)
 
 
 class ModelTest(IntegrityTest):

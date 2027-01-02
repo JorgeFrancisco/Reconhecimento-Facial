@@ -340,14 +340,13 @@ de cada pessoa, na aba **Pessoas**, mostra quantas vieram de cada ambiente, quan
 cada amostra; as mais antigas aparecem sem origem registrada. O ângulo e a qualidade decidem que amostra
 sai quando um conjunto enche.
 
-Na primeira abertura, a galeria é convertida para o formato novo, com as mesmas amostras, e a antiga fica 30 dias em
-`/data/gallery.json.formato3` (quem for apagado sai dela também). As versões até a 1.3.32 não abrem o formato novo: para
+Na primeira abertura, a galeria é convertida para o formato novo, com as mesmas amostras. As versões até a 1.3.32 não abrem o formato novo: para
 voltar, restaure um backup do App feito antes da atualização. O que foi aprendido depois dele se perde.
 
-Desde a 1.8.0, cada pessoa tem uma pasta própria. Na primeira partida, o cadastro é passado para as pastas e conferido, com as mesmas
-amostras e fotos, e os arquivos anteriores ficam 30 dias em `/data/gallery.json.anterior` e `/data/photos.anterior` (quem for apagado
-sai deles também). Desde a 1.9.0, os dados da pessoa ficam no banco do App e, desde a 1.12.0, as amostras ficam no `samples.db`. As pastas de
-amostra da 1.9.0 à 1.11.0 são convertidas na primeira partida, conferidas uma a uma, e ficam 30 dias em `/data/people.anterior`. A cópia exportada e a cópia diária continuam com todas as pessoas num
+Desde a 1.9.0, os dados da pessoa ficam no banco do App (`app.db`) e, desde a 1.12.0, as amostras ficam no `samples.db`; em arquivo, fica só a
+foto (`people/<ID>/photo.jpg`). Na primeira partida, o que está no formato de uma versão anterior é passado para os bancos, lido de volta, conferido
+e só então apagado. Um arquivo estragado não é apagado na hora: fica 30 dias em `/data`, com `.broken-` e a data no nome, ou até alguém ser apagado do
+cadastro. A cópia exportada e a cópia diária continuam com todas as pessoas num
 `gallery.json` só. As versões anteriores não abrem o formato novo: para voltar, restaure um backup do App feito antes da atualização.
 
 ## Gerenciar os cadastrados
@@ -433,9 +432,7 @@ como outra pessoa e não herda o nome de quem estava ali.
 Ao atualizar, as opções e a galeria são convertidas automaticamente, mantendo os valores configurados:
 
 - **Da 0.6 para 0.7 ou mais nova:** as opções passaram a ter nomes em inglês (`limiar` virou
-  `threshold`, por exemplo) e a galeria e as fotos mudaram de formato. A galeria antiga fica
-  guardada em `/data/galeria.json.migrada` e é apagada automaticamente uma hora depois, quando a nova
-  já está em uso.
+  `threshold`, por exemplo) e a galeria e as fotos mudaram de formato.
 - **Da 0.7 para 0.8 ou mais nova:** as opções `source` e `room` (uma câmera só) viraram a
   lista **Câmeras**.
 
@@ -514,8 +511,8 @@ Os registros são ligados à pessoa pelo ID: ao renomear alguém, as estatístic
 registros antigos ficam só com o nome da época. O total de reconhecimentos e o último visto também ficam
 nessa tabela. O cadastro e as amostras ficam em outros dois bancos, e as fotos, em arquivos.
 
-Quando uma versão nova muda as tabelas, o App converte o banco na partida, tudo ou nada, e guarda o de antes por 7 dias em
-`history.db.antes`.
+Quando uma versão nova muda as tabelas, o App converte o banco na partida, tudo ou nada: se não der certo, o de
+antes continua como estava.
 
 ### Desligar o reconhecimento
 

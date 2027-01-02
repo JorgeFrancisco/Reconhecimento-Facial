@@ -26,7 +26,7 @@ from typing import Any
 
 from . import mode, storage, terms
 
-os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.MODELS))  # antes de importar o uniface
+os.environ.setdefault('UNIFACE_CACHE_DIR', str(storage.models_folder()))  # antes de importar o uniface
 
 from facerec import stats  # noqa: E402
 from facerec.confirm import Confirmation  # noqa: E402
@@ -122,7 +122,7 @@ def open_gallery(settings: Settings) -> Gallery:
     except GalleryRefused as e:
         log(f'App parado: {e}. Nada foi alterado na galeria')
         raise SystemExit(1) from None
-    gallery.store.remove_old_copy()
+    gallery.store.remove_leftovers()
     gallery.apply_fixed_names()
     if settings.delete_ids:
         gallery.delete(settings.delete_ids)

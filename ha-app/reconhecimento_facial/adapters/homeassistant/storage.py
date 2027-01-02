@@ -14,7 +14,7 @@ from facerec.database import Database
 from facerec.device import TRIAL
 from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
-from facerec.gallery.people_store import KEPT, file_items, folder_item
+from facerec.gallery.people_store import file_items, folder_item
 from facerec.gallery.sample import unpack
 from facerec.log import error_text, log
 
@@ -34,7 +34,8 @@ APP_DIR = Path(__file__).resolve().parents[2]
 # avulso: começa sempre vazio, sem as pessoas de quem montou a imagem
 INITIAL_GALLERIES = () if mode.STANDALONE else (APP_DIR / 'initial_gallery.json', APP_DIR / 'galeria_inicial.json')
 SHARE = DATA / 'share' if mode.STANDALONE else Path('/share/reconhecimento_facial')  # cópia temporária para trocar de instalação
-MODELS = DATA / 'modelos'  # modelos baixados ficam salvos entre reinícios
+MODELS = DATA / 'models'  # modelos baixados ficam salvos entre reinícios
+LEGACY_MODELS = DATA / 'modelos'  # nome usado até a 1.12.6
 # galeria antiga (ex.: tirada de um backup) cujas amostras voltam para os IDs que já existem
 RESTORE = SHARE / 'juntar_amostras.json'
 
@@ -52,7 +53,7 @@ def database() -> Database:
         found = Database(APP_DB)
         if not found.get(CONVERTED):
             _bring_files(found)
-        _put_files_away()
+        _remove_files()
         _open[APP_DB] = found
     return _open[APP_DB]
 
@@ -190,17 +191,19 @@ def _bring_files(db: Database) -> None:
         log('Câmeras e ajustes passados dos arquivos para o banco do App')
 
 
-def _put_files_away() -> None:
-    """Os arquivos já passados ficam guardados um tempo, para poder voltar à versão anterior; a senha da página, não."""
+def _remove_files() -> None:
+    """Os arquivos que já passaram para o banco."""
     for name in OLD_FILES:
-        path = APP_DB.with_name(name)
-        if path.exists() and name == 'access.json':
-            path.unlink()
-        elif path.exists():
-            os.replace(path, path.with_name(name + KEPT))
-            os.utime(path.with_name(name + KEPT))
-        path.with_name(name + '.bak').unlink(missing_ok=True)
+        for path in (APP_DB.with_name(name), APP_DB.with_name(name + '.bak')):
+            path.unlink(missing_ok=True)
     APP_DB.with_name('testando_placa').unlink(missing_ok=True)
+
+
+def models_folder() -> Path:
+    """Onde ficam os modelos. A pasta com o nome antigo é renomeada, para não baixar tudo de novo."""
+    if LEGACY_MODELS.is_dir() and not MODELS.exists():
+        os.replace(LEGACY_MODELS, MODELS)
+    return MODELS
 
 
 def migrate_photo_folder() -> None:

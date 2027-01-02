@@ -32,7 +32,7 @@ class StoreTest(unittest.TestCase):
         self.write('gallery.json.bak')
         self.path.write_text('{"version": 3, "items": [', encoding='utf-8')  # gravação pela metade
         self.assertEqual(GalleryStore(self.path).load(), [ITEM])
-        self.assertTrue(any('corrompida' in f for f in self.files()), self.files())
+        self.assertTrue(any('.broken-' in f for f in self.files()), self.files())
 
     def test_missing_main_file_uses_backup(self):
         self.write('gallery.json.bak')
@@ -41,7 +41,7 @@ class StoreTest(unittest.TestCase):
     def test_corrupt_without_backup_is_never_deleted(self):
         self.path.write_text('lixo', encoding='utf-8')
         self.assertEqual(GalleryStore(self.path).load(), [])
-        aside = [f for f in self.files() if 'corrompida' in f]
+        aside = [f for f in self.files() if '.broken-' in f]
         self.assertEqual(len(aside), 1)
         self.assertEqual((self.dir / aside[0]).read_text(encoding='utf-8'), 'lixo')
 
@@ -70,7 +70,7 @@ class StoreTest(unittest.TestCase):
     def test_old_list_format_is_set_aside(self):
         self.path.write_text(json.dumps([{'id': 'FACE-1', 'embedding': [1.0]}]), encoding='utf-8')
         self.assertEqual(GalleryStore(self.path).load(), [])
-        self.assertTrue(any('antiga' in f for f in self.files()))
+        self.assertTrue(any('.broken-' in f for f in self.files()))
 
     def test_initial_gallery_accepts_old_list_format(self):
         initial = self.dir / 'initial_gallery.json'

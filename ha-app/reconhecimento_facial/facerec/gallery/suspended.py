@@ -16,6 +16,7 @@ import numpy as np
 
 from ..log import error_text, log
 from .sample import SampleInfo, format_of, info_of, with_info
+from .store import aside_name
 
 NAME = 'suspended.json'
 FROM_GALLERY, FROM_ENTRY = 'galeria', 'entrada'  # estava valendo; ou foi barrada antes de entrar
@@ -131,10 +132,11 @@ def read_file(path: Path) -> Held:
         try:
             return _parse(json.loads(source.read_text(encoding='utf-8')))[0]
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
-            aside = source.with_name(source.name + '.ilegivel')
+            aside = aside_name(source)
             log(f'{source.name} ilegível ({type(e).__name__}): guardado como {aside.name}, sem apagar nada')
             try:
                 os.replace(source, aside)
+                os.utime(aside)
             except OSError:
                 pass
     return Held()
@@ -148,10 +150,3 @@ def file_text(held: Held) -> str:
                 'batch': 1, 'since': s.since, 'resembles': s.resembles, 'resembles_id': s.resembles_id, 'evidence': s.evidence, 'measures': s.measures,
                 'sample': [float(v) for v in s.vector], **({'info': {k: v for k, v in info.to_dict().items() if k != 'format'}} if info is not None else {})}
     return json.dumps({'version': 1, 'suspended': [row(s) for s in held.samples], 'released': held.released, 'different': held.different})
-
-
-def drop_suspended(content: dict, identity_id: str) -> None:
-    """Tira uma pessoa do conteúdo de um arquivo de suspensas."""
-    content['suspended'] = [d for d in content['suspended'] if d['identity_id'] != identity_id]
-    content['released'].pop(identity_id, None)
-    content['different'] = [pair for pair in content.get('different', []) if identity_id not in pair]

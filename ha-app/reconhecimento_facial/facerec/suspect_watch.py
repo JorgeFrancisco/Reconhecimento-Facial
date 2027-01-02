@@ -444,7 +444,7 @@ class SuspectWatch:
             self.alerts, self.history = raw['alertas'], raw['historico']
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             log(f'Registro de amostras suspeitas ilegível ({type(e).__name__}): será reiniciado. A galeria não é afetada')
-            old.replace(old.with_name(old.name + '.ilegivel'))
+            old.unlink()  # os alertas são refeitos pela conferência
             return
         if self._save():
             old.unlink()  # os alertas são refeitos pela conferência: não há o que guardar

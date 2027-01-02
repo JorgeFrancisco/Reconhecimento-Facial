@@ -67,7 +67,7 @@ class GalleryFileTest(TempDataTest):
         store.backup.write_bytes(text)
         store.path.write_bytes(b'\xff\xfe' + text)
         self.assertEqual([d['id'] for d in store.load()], ['FACE-AAAA0001'])
-        self.assertTrue(any('corrompida' in p.name for p in self.dir.iterdir()))  # guardada, não apagada
+        self.assertTrue(any('.broken-' in p.name for p in self.dir.iterdir()))  # guardada, não apagada
 
     def test_bad_restore_file_does_not_stop_the_app(self):
         gallery = open_gallery(self.dir)

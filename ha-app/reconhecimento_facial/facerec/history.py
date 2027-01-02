@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sqlite3
 import threading
 import time
@@ -19,6 +18,7 @@ from pathlib import Path
 
 from . import old_history, old_log, records
 from .gallery.people_store import ACTIVITY
+from .gallery.store import aside_name
 from .log import error_text, log
 
 PRESENCE, PASSAGE, LIGHT = 'presence', 'passage', 'light'
@@ -28,7 +28,6 @@ CLEAN_INTERVAL = 3600.0  # s entre limpezas do que venceu
 CLEAN_SLICE = 600.0  # s de registros apagados de cada vez, para a limpeza não segurar o reconhecimento
 MAX_ROWS = 2000  # linhas de uma consulta
 MAX_RECORDS = 50_000  # o mesmo, para as tabelas de registros (ver records.py)
-KEEP_COPY = 7 * 86400.0  # s que fica a cópia do banco de antes de uma conversão
 
 
 @dataclass
@@ -96,7 +95,6 @@ class History:
                 raise sqlite3.OperationalError(f'o banco é de uma versão mais nova do App (estrutura {version})')
             if version < records.VERSION:
                 self._prepare(db)
-            self._drop_old_copy()
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('SELECT count(*) FROM events').fetchone()
         except Exception:
@@ -108,9 +106,6 @@ class History:
         """Banco novo, ou de uma versão antiga: cria as tabelas ou converte, tudo ou nada."""
         version, = db.execute('PRAGMA user_version').fetchone()
         old = not version and db.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is not None
-        if old:
-            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-            shutil.copyfile(self.path, self._copy)
         db.execute('BEGIN IMMEDIATE')
         try:
             if old:
@@ -128,19 +123,11 @@ class History:
             db.execute('ROLLBACK')
             raise
         if old:
-            log(f'Histórico convertido para a estrutura nova. O banco de antes fica em {self._copy.name} por {KEEP_COPY / 86400:.0f} dias')
-
-    @property
-    def _copy(self) -> Path:
-        return self.path.with_name(self.path.name + '.antes')
-
-    def _drop_old_copy(self) -> None:
-        if self._copy.exists() and time.time() - self._copy.stat().st_mtime > KEEP_COPY:
-            self._copy.unlink(missing_ok=True)
+            log('Histórico convertido para a estrutura nova')
 
     def _restart(self) -> None:
         try:
-            os.replace(self.path, self.path.with_name(self.path.name + '.ilegivel'))
+            os.replace(self.path, aside_name(self.path))
             for extra in ('-wal', '-shm'):
                 self.path.with_name(self.path.name + extra).unlink(missing_ok=True)
             self._db = self._open()
