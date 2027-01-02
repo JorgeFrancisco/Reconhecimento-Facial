@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 
 from facerec import liveness
-from facerec.liveness import ATTACK, INFRARED, MIN_LIVE, NO_MODEL, REAL, TOO_CLOSE, Liveness, Proof
+from facerec.liveness import ATTACK, ATTACK_BELOW, DOUBTFUL, INFRARED, MIN_LIVE, NO_MODEL, REAL, TOO_CLOSE, Liveness, Proof
 from tests.helpers import FakeFace, FakeLiveness
 
 FRAME = np.zeros((480, 640, 3), np.uint8)
@@ -25,7 +25,8 @@ class CheckTest(unittest.TestCase):
         self.liveness = FakeLiveness()
 
     def test_answer_by_score(self):
-        for score, result in ((1.0, REAL), (MIN_LIVE, REAL), (MIN_LIVE - 0.01, ATTACK), (0.0, ATTACK), (None, NO_MODEL)):
+        for score, result in ((1.0, REAL), (MIN_LIVE, REAL), (MIN_LIVE - 0.01, DOUBTFUL), (ATTACK_BELOW, DOUBTFUL),
+                              (ATTACK_BELOW - 0.01, ATTACK), (0.0, ATTACK), (None, NO_MODEL)):
             self.liveness.alive = score
             self.assertEqual(self.liveness.check(FRAME, FACE, infrared=False), Proof(result, score))
 

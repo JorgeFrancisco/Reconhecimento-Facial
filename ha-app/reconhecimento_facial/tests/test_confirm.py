@@ -242,6 +242,62 @@ class ConfirmTest(unittest.TestCase):
             self.play(3, self.ana)
         self.assertEqual(self.names(), ['Ana'])
 
+    def unconfirmed(self) -> dict[str, str]:
+        return {self.gallery.get(i).name: str(why) for i, why in self.engine.confirmer.unconfirmed(self.now).items()}
+
+    def judge(self, *scores) -> list[str]:
+        """Um quadro novo para cada nota, com a Ana já confirmada: quem continua confirmado depois deles."""
+        for self.liveness.alive in scores:
+            self.now += STEP
+            self.engine.confirmer.check(image(), FakeFace(100, 100, 120), sample_of(self.ana), 99, self.now, reliable=True, synced=True, infrared=False)
+        return self.names()
+
+    def test_doubtful_proof_does_not_confirm(self):
+        self.liveness.alive = 0.7
+        self.refused('prova_inconclusiva')
+        self.assertEqual(self.unconfirmed(), {'Ana': 'prova de vida inconclusiva'})
+
+    def test_one_doubtful_proof_keeps_the_confirmation_and_two_in_a_row_end_it(self):
+        self.play(4, self.ana)
+        self.assertEqual(self.judge(0.7, 0.95, 0.7, 0.95, 0.7), ['Ana'])
+        self.assertEqual(self.judge(0.7), [])
+        self.assertEqual(self.unconfirmed(), {'Ana': 'prova de vida inconclusiva'})
+
+    def test_photo_ends_the_confirmation_at_once(self):
+        self.play(4, self.ana)
+        self.assertEqual(self.judge(0.4), [])
+        self.assertEqual(self.unconfirmed(), {'Ana': 'possível foto ou tela'})
+        self.assertEqual(self.judge(0.7), [])
+        self.assertEqual(self.unconfirmed(), {'Ana': 'possível foto ou tela'})  # a suspeita não some com o quadro seguinte
+
+    def test_same_doubtful_image_counts_once_and_does_not_renew(self):
+        self.play(4, self.ana)
+        self.liveness.alive, emb, proved = 0.7, sample_of(self.ana), self.now
+        for _ in range(round((confirm.PROOF_VALIDITY + 1) / STEP)):
+            self.now += STEP
+            self.engine.confirmer.check(image(), FakeFace(100, 100, 120), emb, 99, self.now, reliable=True, synced=True, infrared=False)
+            self.engine.confirmer.saw(self.gallery.by_name('Ana'), self.now)
+            if self.now - proved < confirm.PROOF_VALIDITY - 1:
+                self.assertEqual(self.names(), ['Ana'])
+        self.assertEqual(self.names(), [])
+
+    def test_why_someone_is_not_confirmed(self):
+        for face, why in ((FakeFace(100, 100, 50), 'longe da câmera'), (FakeFace(100, 100, 120, frontal=False), 'rosto de lado ou pouco nítido')):
+            self.play(2, self.ana, face=face)
+            self.assertEqual(self.unconfirmed(), {'Ana': why})
+        self.play(4, self.ana)
+        self.assertEqual((self.names(), self.unconfirmed()), (['Ana'], {}))
+        self.play(confirm.REARM + 1, self.stranger)  # parecido com ninguém: não acusa a Ana
+        self.assertEqual(self.unconfirmed(), {})
+
+    def test_why_goes_away_when_it_is_turned_off_or_the_person_is_deleted(self):
+        for action in (lambda: self.engine.confirmer.turn(False), lambda: self.engine.confirmer.forget(self.gallery.by_name('Ana').id)):
+            self.engine.confirmer.turn(True)
+            self.play(2, self.ana, face=FakeFace(100, 100, 50))
+            self.assertTrue(self.unconfirmed())
+            action()
+            self.assertEqual(self.engine.confirmer.unconfirmed(self.now), {})
+
     def assert_falls_without_proof(self, play):
         self.assertEqual(len(self.play(4, self.ana)), 1)
         self.liveness.alive = 0.0  # a partir daqui é uma imagem dela

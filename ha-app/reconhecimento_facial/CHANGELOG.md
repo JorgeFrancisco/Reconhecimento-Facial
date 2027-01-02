@@ -3,6 +3,14 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.16.0
+
+- **Inconclusive liveness check:** a score that does not decide no longer ends the confirmation by itself. Two in a row do. A photo or screen still ends it
+  at once, and an inconclusive check never confirms anyone.
+- **Why someone is not confirmed:** in the Now tab, for example "Not confirmed: Ana (far from the camera)" or "(possible photo or screen)". Only with **Confirm
+  people** on in that room.
+- **Learning does not change:** a face with an inconclusive check is still not learned, in any camera.
+
 ## 1.15.5
 
 - **Confirmed person:** the confirmation could last forever without another liveness check. If an image of the person, turned away, blurred, small or in

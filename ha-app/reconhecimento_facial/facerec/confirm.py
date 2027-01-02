@@ -6,7 +6,8 @@ trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhan
 rosto de verdade. Cada confirmação sai uma vez por visita.
 
 A pessoa continua confirmada enquanto for reconhecida no ambiente, e por até REARM s depois. Uma foto ou tela
-no lugar dela derruba a confirmação. Ser reconhecida não basta para sempre: sem uma prova de vida aprovada há
+no lugar dela derruba a confirmação na hora. Uma nota que não decide (inconclusiva) não renova nada, e MAX_DOUBTS
+seguidas também derrubam: um quadro ruim não tira a confirmação de quem está ali. Ser reconhecida não basta para sempre: sem uma prova de vida aprovada há
 PROOF_VALIDITY s (de lado, longe, no infravermelho ou com uma imagem nessas condições), a confirmação também cai.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. No App do HA, opção `confirm_people`.
@@ -23,7 +24,7 @@ import numpy as np
 from .i18n import t
 from .config import Settings
 from .gallery import Gallery, Identity, Match
-from .liveness import ATTACK, REAL, TOO_CLOSE, Liveness
+from .liveness import ATTACK, DOUBTFUL, REAL, TOO_CLOSE, Liveness
 from .log import error_text, log, note
 from .refusal_log import RefusalLog
 from .vision.quality import QualityModels, face_side
@@ -33,8 +34,16 @@ MIN_TIME = 1.0  # s entre o primeiro e o último deles
 MAX_GAP = 1.0  # s sem quadro aprovado até a sequência recomeçar
 REARM = 10.0  # s fora de vista até a confirmação cair (e a mesma pessoa poder ser confirmada de novo)
 PROOF_VALIDITY = 30.0  # s que a confirmação dura sem outra prova de vida aprovada
+MAX_DOUBTS = 2  # provas inconclusivas seguidas que derrubam a confirmação
 FACE_SIDE = 60  # px: menor que isso, ângulo, idade e prova de vida não são confiáveis
 MAX_YAW, MAX_PITCH = 20.0, 25.0  # graus em relação à câmera
+ATTACK_REASON, DOUBT_REASON = 'prova_de_vida', 'prova_inconclusiva'
+# por que a pessoa reconhecida não está confirmada, para a página do App (os outros motivos não dizem nada a quem lê)
+WHY = {
+    ATTACK_REASON: t('possível foto ou tela'), DOUBT_REASON: t('prova de vida inconclusiva'), 'sem_prova_de_vida': t('prova de vida indisponível'),
+    'infravermelho': t('infravermelho'), 'perto_demais': t('perto demais'), 'rosto_pequeno': t('longe da câmera'), 'rosto_ruim': t('rosto de lado ou pouco nítido'),
+    'ângulo': t('rosto virado'), 'qualidade': t('imagem com pouca qualidade'), 'semelhança': t('semelhança baixa'),
+}
 MAX_WAITING = 20  # confirmações esperando a saída ler
 
 
@@ -66,7 +75,8 @@ class _Visit:
     confirmation: Confirmation
     seen: float  # última vez reconhecida (ou acompanhada)
     proved: float  # última prova de vida aprovada
-    emb: np.ndarray  # o rosto dessa prova: a mesma imagem de novo não é outra prova
+    emb: np.ndarray  # o rosto da última prova: a mesma imagem de novo não é outra prova
+    doubts: int = 0  # provas inconclusivas desde a última aprovada
 
     def in_view(self, now: float) -> bool:
         return now - self.seen < REARM
@@ -86,6 +96,7 @@ class Confirmer:
         self._refusals = RefusalLog(quality, liveness, room, slug)
         self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
         self._confirmed: dict[str, _Visit] = {}  # ID já confirmado nesta visita
+        self._why: dict[str, tuple[str, float]] = {}  # ID -> (por que não está confirmado, hora)
         self.last: Confirmation | None = None  # a mais recente, mesmo depois de a pessoa sair
         self._waiting: list[Confirmation] = []
 
@@ -96,6 +107,18 @@ class Confirmer:
     def current(self, now: float) -> list[Confirmation]:
         """Quem está confirmado agora, na ordem em que foi confirmado."""
         return [v.confirmation for v in self._confirmed.values() if v.valid(now)]
+
+    def unconfirmed(self, now: float) -> dict[str, str]:
+        """ID de quem foi reconhecido há pouco e não está confirmado, com o motivo."""
+        if not self.active:
+            return {}
+        confirmed = {c.identity_id for c in self.current(now)}
+        return {i: WHY[reason] for i, (reason, at) in self._why.items() if now - at < REARM and i not in confirmed}
+
+    def _tell(self, identity_id: str, reason: str, now: float) -> None:
+        before, at = self._why.get(identity_id, ('', now))
+        if reason in WHY and (before != ATTACK_REASON or now - at >= REARM):  # a suspeita de foto não some com o quadro seguinte
+            self._why[identity_id] = (reason, now)
 
     @property
     def active(self) -> bool:
@@ -109,12 +132,13 @@ class Confirmer:
 
     def reset(self) -> None:
         """Câmera desligada ou relógio que voltou: nada em andamento continua valendo."""
-        self._sequences, self._confirmed, self._waiting = {}, {}, []
+        self._sequences, self._confirmed, self._waiting, self._why = {}, {}, [], {}
 
     def forget(self, identity_id: str) -> None:
         """O ID foi apagado: nada dele continua confirmado nem em andamento."""
         self._sequences = {t: s for t, s in self._sequences.items() if s.identity_id != identity_id}
         self._confirmed.pop(identity_id, None)
+        self._why.pop(identity_id, None)
         self._waiting = [c for c in self._waiting if c.identity_id != identity_id]
         if self.last is not None and self.last.identity_id == identity_id:
             self.last = None
@@ -151,7 +175,9 @@ class Confirmer:
                 self._sequences.pop(track_id, None)
                 if reason != 'sem_nome':  # visitante ainda sem nome: nunca seria confirmado
                     self._refusals.write(frame, face, reason, match.sim, now,
-                                         live if reason == 'prova_de_vida' else None)
+                                         live if reason in (ATTACK_REASON, DOUBT_REASON) else None)
+                if identity is not None and match.sim >= self.settings.threshold:
+                    self._tell(identity.id, reason, now)
                 return
             if sequence is None or sequence.identity_id != identity.id:
                 sequence = self._sequences[track_id] = _Sequence(identity.id, now, now, frame, emb, frames=0)
@@ -183,7 +209,7 @@ class Confirmer:
                      f'{PROOF_VALIDITY:.0f} s sem outra prova de vida')
 
     def _still_real(self, frame, face, emb: np.ndarray, match: Match, now: float, usable: bool) -> None:
-        """Já confirmada: uma prova de vida aprovada renova a confirmação; uma foto ou tela a derruba na hora."""
+        """Já confirmada: a prova aprovada renova, a foto ou tela derruba na hora, e a inconclusiva só derruba se repetir."""
         if not usable or face_side(face) < FACE_SIDE:
             return  # a prova de vida não vale neste quadro
         try:
@@ -193,17 +219,27 @@ class Confirmer:
                 log(text)
             return
         identity = match.identity
-        if identity is None or proof.result not in (REAL, ATTACK):
+        if identity is None or proof.result not in (REAL, ATTACK, DOUBTFUL):
             return
         visit = self._confirmed[identity.id]
         if proof.result == REAL:
             if not np.array_equal(emb, visit.emb):
-                visit.proved, visit.emb = now, emb
-        else:
-            del self._confirmed[identity.id]
-            self.refused['prova_de_vida'] += 1
-            note(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
-            self._refusals.write(frame, face, 'prova_de_vida', match.sim, now, proof.score)
+                visit.proved, visit.emb, visit.doubts = now, emb, 0
+            return
+        doubt = proof.result == DOUBTFUL
+        if doubt:
+            if np.array_equal(emb, visit.emb):
+                return
+            visit.emb, visit.doubts = emb, visit.doubts + 1
+        reason = DOUBT_REASON if doubt else ATTACK_REASON
+        self.refused[reason] += 1
+        self._refusals.write(frame, face, reason, match.sim, now, proof.score)
+        if doubt and visit.doubts < MAX_DOUBTS:
+            return
+        del self._confirmed[identity.id]
+        self._tell(identity.id, reason, now)
+        note(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): '
+             + (f'{MAX_DOUBTS} provas de vida inconclusivas seguidas' if doubt else 'foto ou tela'))
 
     def _refusal(self, frame, face, match: Match, reliable: bool, synced: bool,
                  infrared: bool) -> tuple[str, float]:
@@ -233,7 +269,7 @@ class Confirmer:
         proof = self.liveness.check(frame, face, infrared)
         if proof.score is None:
             return 'sem_prova_de_vida', 0.0
-        return ('' if proof.result == REAL else 'prova_de_vida'), proof.score
+        return ('' if proof.result == REAL else DOUBT_REASON if proof.result == DOUBTFUL else ATTACK_REASON), proof.score
 
     def _confirm(self, sequence: _Sequence, identity: Identity, now: float, child: bool) -> None:
         name = self.gallery.display_name(identity)

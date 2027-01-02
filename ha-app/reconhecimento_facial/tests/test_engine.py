@@ -212,7 +212,7 @@ class EngineTest(unittest.TestCase):
     def test_photo_or_screen_is_recognized_but_never_learned(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()
         before = len(ana.prototypes)
-        for self.liveness.alive, reason in ((0.0, 'foto_ou_tela'), (None, 'sem_prova_de_vida')):
+        for self.liveness.alive, reason in ((0.0, 'foto_ou_tela'), (0.7, 'foto_ou_tela'), (None, 'sem_prova_de_vida')):
             for _ in range(80):
                 self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
             self.assertIn(reason, self.engine.stats['learn_refused'])

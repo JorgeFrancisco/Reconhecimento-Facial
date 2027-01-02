@@ -175,6 +175,8 @@ class Panel:
         details = [{'text': text, 'icon': ICONS.get(text, '')} for text in ([camera, light] if room.on and light else [camera])]
         if room.on and entities.confirmed_names:
             details.append({'text': t('Confirmado: {names}', names=', '.join(entities.confirmed_names)), 'icon': 'check'})
+        if room.on and room.connected:
+            details += [{'text': t('Não confirmado: {name} ({reason})', name=name, reason=reason), 'icon': 'person'} for name, reason in entities.unconfirmed]
         if room.on and room.connected and entities.angle_on and entities.angle_now:
             details.append({'text': t('Ângulo: {angle_now}', angle_now=entities.angle_now), 'icon': 'person'})
         return details

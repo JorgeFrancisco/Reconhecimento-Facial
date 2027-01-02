@@ -27,7 +27,7 @@ from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import UNCLEAR, Guided, side_flaw
-from .liveness import ATTACK, INFRARED, MIN_LIVE, NO_MODEL, Liveness, Proof
+from .liveness import ATTACK, DOUBTFUL, INFRARED, MIN_LIVE, NO_MODEL, Liveness, Proof
 from .liveness import TOO_CLOSE as FACE_TOO_CLOSE
 from .log import error_text, log, note, record
 from .models import face_crop, face_embedding
@@ -930,7 +930,7 @@ class Engine:
             return
         track.still_photo.read(live, box_of(face))
         self.photo_places.read(live, box_of(face), track.seen)
-        if proof.result == ATTACK:
+        if proof.result in (ATTACK, DOUBTFUL):  # na dúvida, também não aprende
             track.not_live = f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
             track.forget_good()
             if not self.enrollment.belongs_to_candidate(track):

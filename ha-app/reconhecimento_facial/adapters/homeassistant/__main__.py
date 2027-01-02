@@ -415,6 +415,9 @@ class HomeAssistantApp:
         confirmer = room.engine.confirmer
         confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
         people: list[dict] = []
+        present = set(room.engine.presence.seen)
+        room.entities.unconfirmed = [(name, why) for i, why in confirmer.unconfirmed(time.time()).items()
+                                     if (identity := self.gallery.get(i)) is not None and (name := self.gallery.display_name(identity)) in present]
         if not room.on or not confirmer.enabled:
             text = t('Desligado')
         elif not self.settings.confirm_people:  # o interruptor do ambiente, sozinho, não liga

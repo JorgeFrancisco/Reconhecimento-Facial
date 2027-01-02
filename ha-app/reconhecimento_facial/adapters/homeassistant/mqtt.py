@@ -179,6 +179,7 @@ class Room:
         self.who = ''  # quem está, como no HA
         self._last_state: tuple | None = None
         self._last_confirmed: str | None = None
+        self.unconfirmed: list[tuple[str, str]] = []  # (nome, motivo) de quem está no ambiente sem confirmação, também para a página
         self.confirmed_names: list[str] = []  # quem está confirmado agora, para a página do App
         self._last_region: bool | None = None
 

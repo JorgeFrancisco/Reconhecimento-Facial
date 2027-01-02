@@ -20,17 +20,21 @@ if TYPE_CHECKING:  # só para os tipos: em uso, o modelo é importado na primeir
     from uniface.spoofing import MiniFASNet
 
 MIN_LIVE = 0.8  # probabilidade (MiniFASNet) a partir da qual é rosto de verdade, não foto ou tela
+# daqui para baixo é foto ou tela; entre os dois limites, a nota não decide. Medido em 02/01/2027, em 186 sequências de pessoas
+# de verdade e 438 de ataques, por vídeo: nessa faixa caem 3% dos quadros da família, 9% dos reais públicos e 13% das telas
+ATTACK_BELOW = 0.5
 MIN_SURROUNDINGS = 1.8  # imagem / rosto: com menos que isso, a borda do celular fica de fora e a tela passa por rosto
 LIVE_RETRY = 600.0  # s até tentar carregar o modelo de novo, se falhou (ex.: sem internet para baixar)
 
-REAL, ATTACK = 'real', 'attack'  # o modelo respondeu
+REAL, ATTACK = 'real', 'attack'  # o modelo decidiu
+DOUBTFUL = 'doubtful'  # o modelo respondeu, mas a nota não basta: não aprova, e sozinha não reprova
 INFRARED, TOO_CLOSE, NO_MODEL = 'infrared', 'too_close', 'no_model'  # sem resposta: não aprova nem reprova
 
 
 class Proof(NamedTuple):
     """Resposta da prova de vida para um rosto num quadro."""
 
-    result: str  # REAL, ATTACK ou por que não houve resposta
+    result: str  # REAL, ATTACK, DOUBTFUL ou por que não houve resposta
     score: float | None = None  # probabilidade de ser um rosto de verdade (None: sem resposta)
 
 
@@ -67,7 +71,7 @@ class Liveness:
         score = self.score(frame, face)
         if score is None:
             return Proof(NO_MODEL)
-        return Proof(REAL if score >= MIN_LIVE else ATTACK, score)
+        return Proof(REAL if score >= MIN_LIVE else DOUBTFUL if score >= ATTACK_BELOW else ATTACK, score)
 
     def score(self, frame: np.ndarray, face) -> float | None:
         """Probabilidade de ser um rosto de verdade, não foto ou tela (MiniFASNet). None: ainda sem o modelo.

@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## 1.16.0
+
+- **Prova de vida inconclusiva:** uma nota que não decide já não termina a confirmação sozinha. Duas seguidas terminam. Uma foto ou tela continua terminando na
+  hora, e uma prova inconclusiva nunca confirma ninguém.
+- **Por que alguém não está confirmado:** aparece na aba Agora, por exemplo "Não confirmado: Ana (longe da câmera)" ou "(possível foto ou tela)". Somente com
+  **Confirmar pessoas** ligado naquele ambiente.
+- **O aprendizado não muda:** um rosto com prova inconclusiva continua sem ser aprendido, em todas as câmeras.
+
 ## 1.15.5
 
 - **Pessoa confirmada:** a confirmação podia durar para sempre sem outra prova de vida. Se uma imagem da pessoa, de lado, borrada, pequena ou no infravermelho,

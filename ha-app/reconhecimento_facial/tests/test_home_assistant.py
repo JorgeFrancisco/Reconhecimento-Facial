@@ -15,6 +15,7 @@ from adapters.homeassistant.tasks import Tasks
 from facerec.config import CameraConfig, Settings
 from facerec.confirm import REARM, Confirmation, _Visit
 from facerec.engine import FaceView
+from facerec.i18n import translated
 from facerec.gallery import Gallery, NewerGalleryError
 from facerec.gallery.sample import SampleInfo, sample_rows, with_info
 
@@ -159,6 +160,21 @@ class ConfirmedTest(base.AppTest):
         self.confirm(self.ana, 0.8, ago=REARM + 1)
         sent = self.sent()
         self.assertEqual((sent['texto'], sent['confianca'], sent['ultima']['nome']), ('Ninguém', None, 'Ana'))
+
+    def test_the_page_says_why_someone_is_not_confirmed(self):
+        now = time.time()
+        bia = self.app.gallery.enroll([sample_of(random_person())], 'Bia')
+        for identity in (self.ana, bia):
+            self.confirmer._tell(identity.id, 'rosto_pequeno', now)
+        self.room.engine.presence.seen = {'Ana': now}  # a Bia não está no ambiente
+        self.sent()
+        self.assertEqual(self.room.entities.unconfirmed, [('Ana', 'longe da câmera')])
+        with mock.patch.object(type(self.room), 'connected', True):
+            shown = [d['text'] for d in self.app.panel._details(self.room, self.room.entities, 'Ligada', '')]
+        self.assertIn('Não confirmado: Ana (longe da câmera)', shown)
+        self.assertIn('Not confirmed: Ana (far from the camera)', [translated(text, 'en') for text in shown])
+        self.room.on = False
+        self.assertFalse([d for d in self.app.panel._details(self.room, self.room.entities, 'Desligada', '') if 'Ana' in d['text']])
 
     def test_without_seeing_the_room_nobody_is_confirmed(self):
         self.confirm(self.ana, 0.8)
