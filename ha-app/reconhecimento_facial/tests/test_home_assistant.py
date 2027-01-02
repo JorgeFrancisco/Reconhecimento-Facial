@@ -133,7 +133,7 @@ class ConfirmedTest(base.AppTest):
     def confirm(self, identity, sim, ago=0.0):
         now = time.time() - ago
         found = Confirmation(identity.id, 'nome antigo', 'Sala', now, sim, 0.98)
-        self.confirmer._confirmed[identity.id] = _Visit(found, now)
+        self.confirmer._confirmed[identity.id] = _Visit(found, now, now, np.zeros(1))
         self.confirmer.last = found
 
     def sent(self, connected=True):

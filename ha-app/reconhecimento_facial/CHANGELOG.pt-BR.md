@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.5
+
+- **Pessoa confirmada:** a confirmação podia durar para sempre sem outra prova de vida. Se uma imagem da pessoa, de lado, borrada, pequena ou no infravermelho,
+  tomasse o lugar dela, ela continuava confirmada. Agora a confirmação termina após 30 s sem outra prova de vida aprovada.
+- **Para as automações:** quem fica de lado para a câmera sai do sensor de pessoa confirmada após 30 s e volta ao ficar de frente, então o sensor pode mudar
+  mais vezes. O sensor **Quem está** não muda.
+
 ## 1.15.4
 
 - **Amostra original:** quando ela era suspensa e, depois, a que ficou no lugar dela também, as duas ficavam marcadas como a original. Agora só a verdadeira

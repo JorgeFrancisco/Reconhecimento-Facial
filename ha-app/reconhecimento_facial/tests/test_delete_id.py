@@ -83,7 +83,7 @@ class HubTest(unittest.TestCase):
     def test_confirmation_leaves_with_the_id(self):
         ana, confirmer = self.gallery.by_name('Ana'), self.engine.confirmer
         found = Confirmation(ana.id, 'Ana', 'Sala', self.now, 0.8, 0.9, False)
-        confirmer.last, confirmer._confirmed, confirmer._waiting = found, {ana.id: _Visit(found, self.now)}, [found]
+        confirmer.last, confirmer._confirmed, confirmer._waiting = found, {ana.id: _Visit(found, self.now, self.now, np.zeros(1))}, [found]
         confirmer._sequences = {1: _Sequence(ana.id, self.now, self.now, None, None, frames=1)}
         self.hub.delete(ana.id, 'Ana')
         self.assertEqual((confirmer.last, confirmer._confirmed, confirmer._waiting, confirmer._sequences), (None, {}, [], {}))

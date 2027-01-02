@@ -3,6 +3,13 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.5
+
+- **Confirmed person:** the confirmation could last forever without another liveness check. If an image of the person, turned away, blurred, small or in
+  infrared, took their place, they stayed confirmed. Now it ends after 30 s without another approved liveness check.
+- **For automations:** someone who stays turned away from the camera leaves the confirmed person sensor after 30 s and comes back when facing the camera, so the
+  sensor can change more often. The **Who is in** sensor does not change.
+
 ## 1.15.4
 
 - **Original sample:** when it was suspended, and then the one that took its place was too, both were marked as the original. Now only the real one keeps the

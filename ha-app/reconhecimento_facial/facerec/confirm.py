@@ -6,7 +6,8 @@ trilha nem o nome herdado), em vários quadros seguidos, de frente, com semelhan
 rosto de verdade. Cada confirmação sai uma vez por visita.
 
 A pessoa continua confirmada enquanto for reconhecida no ambiente, e por até REARM s depois. Uma foto ou tela
-no lugar dela derruba a confirmação.
+no lugar dela derruba a confirmação. Ser reconhecida não basta para sempre: sem uma prova de vida aprovada há
+PROOF_VALIDITY s (de lado, longe, no infravermelho ou com uma imagem nessas condições), a confirmação também cai.
 
 Diz quem é a pessoa, não o que ela pode fazer: isso é de quem usa. No App do HA, opção `confirm_people`.
 A prova de vida barrou uma foto no celular e um vídeo no celular (27/12/2026), mas papel e pouca luz não foram testados.
@@ -30,6 +31,7 @@ FRAMES = 5  # quadros aprovados seguidos
 MIN_TIME = 1.0  # s entre o primeiro e o último deles
 MAX_GAP = 1.0  # s sem quadro aprovado até a sequência recomeçar
 REARM = 10.0  # s fora de vista até a confirmação cair (e a mesma pessoa poder ser confirmada de novo)
+PROOF_VALIDITY = 30.0  # s que a confirmação dura sem outra prova de vida aprovada
 FACE_SIDE = 60  # px: menor que isso, ângulo, idade e prova de vida não são confiáveis
 MAX_YAW, MAX_PITCH = 20.0, 25.0  # graus em relação à câmera
 MAX_WAITING = 20  # confirmações esperando a saída ler
@@ -62,6 +64,14 @@ class _Sequence:
 class _Visit:
     confirmation: Confirmation
     seen: float  # última vez reconhecida (ou acompanhada)
+    proved: float  # última prova de vida aprovada
+    emb: np.ndarray  # o rosto dessa prova: a mesma imagem de novo não é outra prova
+
+    def in_view(self, now: float) -> bool:
+        return now - self.seen < REARM
+
+    def valid(self, now: float) -> bool:
+        return self.in_view(now) and now - self.proved < PROOF_VALIDITY
 
 
 class Confirmer:
@@ -83,7 +93,7 @@ class Confirmer:
 
     def current(self, now: float) -> list[Confirmation]:
         """Quem está confirmado agora, na ordem em que foi confirmado."""
-        return [v.confirmation for v in self._confirmed.values() if now - v.seen < REARM]
+        return [v.confirmation for v in self._confirmed.values() if v.valid(now)]
 
     @property
     def active(self) -> bool:
@@ -113,12 +123,10 @@ class Confirmer:
 
     def saw(self, identity: Identity, now: float) -> None:
         """A pessoa continua à vista: ainda é a mesma visita."""
+        self._drop_expired(now)
         visit = self._confirmed.get(identity.id)
         if visit is not None:
-            if now - visit.seen >= REARM:
-                del self._confirmed[identity.id]
-            else:
-                visit.seen = now
+            visit.seen = now
 
     def check(self, frame: np.ndarray, face, emb: np.ndarray, track_id: int, now: float, *, reliable: bool,
               synced: bool, infrared: bool) -> None:
@@ -129,7 +137,7 @@ class Confirmer:
         match = self.gallery.evaluate(emb)  # só este quadro: a média traria quadros de quem estava antes
         identity = match.identity
         if identity is not None and identity.id in self._confirmed:
-            self._still_real(frame, face, match, now, reliable and synced and not infrared)
+            self._still_real(frame, face, emb, match, now, reliable and synced and not infrared)
             return
         sequence = self._sequences.get(track_id)
         if sequence is not None and (frame is sequence.image or np.array_equal(emb, sequence.emb)):
@@ -161,20 +169,35 @@ class Confirmer:
     def _forget_expired(self, now: float) -> None:
         """Sequência parada recomeça; confirmação vencida não conta: quem voltou começa uma visita nova."""
         self._sequences = {t: s for t, s in self._sequences.items() if now - s.last <= MAX_GAP}
-        self._confirmed = {i: v for i, v in self._confirmed.items() if now - v.seen < REARM}
+        self._drop_expired(now)
 
-    def _still_real(self, frame, face, match: Match, now: float, usable: bool) -> None:
-        """Já confirmada: se agora é uma foto ou tela dela, a confirmação cai na hora."""
+    def _drop_expired(self, now: float) -> None:
+        """Tira a confirmação de quem saiu de vista ou está à vista sem prova de vida recente."""
+        for visit in [v for v in self._confirmed.values() if not v.valid(now)]:
+            del self._confirmed[visit.confirmation.identity_id]
+            if visit.in_view(now):
+                self.refused['prova_vencida'] += 1
+                note(f'[{self.room}] {visit.confirmation.name} não está mais confirmado(a): '
+                     f'{PROOF_VALIDITY:.0f} s sem outra prova de vida')
+
+    def _still_real(self, frame, face, emb: np.ndarray, match: Match, now: float, usable: bool) -> None:
+        """Já confirmada: uma prova de vida aprovada renova a confirmação; uma foto ou tela a derruba na hora."""
         if not usable or face_side(face) < FACE_SIDE or too_close(frame, face):
             return  # a prova de vida não vale neste quadro
         try:
             live = self.quality.live(frame, face)
-        except Exception as e:  # noqa: BLE001 - a confirmação segue até a pessoa sair de vista
+        except Exception as e:  # noqa: BLE001 - a confirmação segue até a última prova vencer
             if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
                 log(text)
             return
         identity = match.identity
-        if identity is not None and live is not None and live < MIN_LIVE:
+        if identity is None or live is None:
+            return
+        visit = self._confirmed[identity.id]
+        if live >= MIN_LIVE:
+            if not np.array_equal(emb, visit.emb):
+                visit.proved, visit.emb = now, emb
+        else:
             del self._confirmed[identity.id]
             self.refused['prova_de_vida'] += 1
             note(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
@@ -213,7 +236,7 @@ class Confirmer:
     def _confirm(self, sequence: _Sequence, identity: Identity, now: float, child: bool) -> None:
         name = self.gallery.display_name(identity)
         found = self.last = Confirmation(identity.id, name, self.room, now, sequence.sim, sequence.live, child)
-        self._confirmed[identity.id] = _Visit(found, now)
+        self._confirmed[identity.id] = _Visit(found, now, now, sequence.emb)
         self._waiting = (self._waiting + [found])[-MAX_WAITING:]
         note(f'[{self.room}] Pessoa confirmada: {name} ({sequence.frames} quadros, semelhança mínima '
             f'{sequence.sim:.2f}, rosto de verdade {sequence.live:.0%}{", parece criança" if child else ""})')

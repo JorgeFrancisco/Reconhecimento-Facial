@@ -242,6 +242,61 @@ class ConfirmTest(unittest.TestCase):
             self.play(3, self.ana)
         self.assertEqual(self.names(), ['Ana'])
 
+    def assert_falls_without_proof(self, play):
+        self.assertEqual(len(self.play(4, self.ana)), 1)
+        self.quality.alive = 0.0  # a partir daqui é uma imagem dela
+        play(confirm.PROOF_VALIDITY - 5)
+        self.assertEqual(self.names(), ['Ana'])
+        play(10)
+        self.assertEqual(self.names(), [])
+        play(60)
+        self.assertEqual(self.names(), [])
+        self.assertIn('Ana', self.engine.presence.seen)  # a presença não muda
+
+    def test_bad_view_does_not_keep_the_confirmation_forever(self):
+        for name, face in (('longe', FakeFace(100, 100, 50)), ('de lado', FakeFace(100, 100, 120, frontal=False)),
+                           ('perto demais', FakeFace(100, 100, 480 / 1.7))):
+            with self.subTest(name):
+                self.setUp()
+                self.assert_falls_without_proof(lambda s, face=face: self.play(s, self.ana, face=face))
+
+    def test_infrared_does_not_keep_the_confirmation_forever(self):
+        def play(seconds):
+            with mock.patch('facerec.room_light.RoomLight.infrared', new_callable=mock.PropertyMock, return_value=True):
+                self.play(seconds, self.ana)
+        self.assert_falls_without_proof(play)
+
+    def test_failing_model_does_not_keep_the_confirmation_forever(self):
+        def play(seconds):
+            with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('falhou')):
+                self.play(seconds, self.ana)
+        self.assert_falls_without_proof(play)
+
+    def test_only_followed_does_not_keep_the_confirmation_forever(self):
+        self.play(4, self.ana)
+        confirmer, identity = self.engine.confirmer, self.gallery.by_name('Ana')
+        for _ in range(round(confirm.PROOF_VALIDITY / STEP) + 1):
+            self.now += STEP
+            confirmer.saw(identity, self.now)
+        self.assertEqual(self.names(), [])
+        self.assertEqual(confirmer.refused['prova_vencida'], 1)
+
+    def test_frozen_video_does_not_renew_the_confirmation(self):
+        self.play(4, self.ana)
+        frozen = sample_of(self.ana)
+        self.play(confirm.PROOF_VALIDITY + 3, emb=frozen)
+        self.assertEqual(self.names(), [])
+
+    def test_good_view_renews_and_a_lost_confirmation_can_come_back(self):
+        self.play(4, self.ana)
+        away = FakeFace(100, 100, 120, frontal=False)
+        for _ in range(4):  # vira de lado e volta a olhar para a câmera antes de a prova vencer
+            self.assertEqual(self.play(20, self.ana, face=away) + self.play(4, self.ana), [])
+            self.assertEqual(self.names(), ['Ana'])
+        self.play(confirm.PROOF_VALIDITY + 1, self.ana, face=away)
+        self.assertEqual(self.names(), [])
+        self.assertEqual(len(self.play(6, self.ana)), 1)
+
     def test_someone_else_in_the_place_does_not_keep_the_confirmation(self):
         self.play(4, self.ana)
         self.play(confirm.REARM + 3, self.stranger)
