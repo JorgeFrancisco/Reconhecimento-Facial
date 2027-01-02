@@ -20,6 +20,7 @@ import numpy as np
 
 from . import stats
 from .engine import DETAIL_IDLE, FrameResult
+from .i18n import t
 from .log import note, record
 from .records import CPU, DELAYS, MINUTES
 from .presence import PresenceState
@@ -177,7 +178,7 @@ class RoomVideo:
         if not self.on:
             return presence.update(now)
         if not self.connected and presence.expired(now):
-            return PresenceState([], [], 'Sem câmera', '—')
+            return PresenceState([], [], t('Sem câmera'), '—')
         return presence.update(now - max(0.0, time.monotonic() - self.seen_at))
 
     def _room_seen(self) -> None:

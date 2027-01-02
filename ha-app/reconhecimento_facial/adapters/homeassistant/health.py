@@ -6,9 +6,10 @@ e o HA recebe "Ninguém" com gente no ambiente.
 
 from __future__ import annotations
 
+from facerec.i18n import t
 from facerec.vision.camera import hide_password
 
-ANALYSIS_ERROR = 'Erro na análise'  # estado publicado no lugar de quem está no ambiente
+ANALYSIS_ERROR = t('Erro na análise')  # estado publicado no lugar de quem está no ambiente
 # s de falha contínua até publicar o erro: menos que o menor presence_timeout aceito (5 s)
 ERROR_AFTER = 3.0
 

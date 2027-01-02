@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from .i18n import joined, stored, t
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
+from .i18n import joined, stored, t
+
 NEW_PERSON = t('Desconhecido (pessoa nova)')
 UNIDENTIFIED = t('Alguém não identificado')  # rosto visto, sem ninguém com nome no ambiente
-
-
 NAMELESS = (t('Desconhecido'), t('Visitante'), t('Pessoa nova'), UNIDENTIFIED)  # começo do texto de quem não tem nome
 EMPTY = ('', t('Ninguém'))
 LOST = t('Câmera desconectada')
@@ -129,7 +128,7 @@ class Presence:
         if present:  # o rosto sem nome costuma ser dessa mesma pessoa num quadro ruim: não vale depois que ela sai
             self.unidentified_at = None
         unidentified = self.unidentified_at is not None
-        text = UNIDENTIFIED if unidentified else join_names(known + ([t('Desconhecido')] if unknown else []))
+        text = UNIDENTIFIED if unidentified else join_names([shown_name(n) for n in known] + ([t('Desconhecido')] if unknown else []))
         last = max(self.seen.values(), default=self.unidentified_at)
         countdown = '—' if last is None else self._countdown(last, now)
         return PresenceState(known, unknown, text, countdown, unidentified, {n: self._countdown(t, now) for n, t in self.seen.items()})

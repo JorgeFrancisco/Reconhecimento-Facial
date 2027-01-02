@@ -16,6 +16,7 @@ from facerec.gallery import PeopleStore
 from facerec.gallery.clean import clean_entry
 from facerec.gallery.people_store import file_items, folder_item
 from facerec.gallery.sample import unpack
+from facerec.i18n import LANGUAGES, PT
 from facerec.log import error_text, log
 
 from . import mode
@@ -41,6 +42,7 @@ RESTORE = SHARE / 'juntar_amostras.json'
 
 OPTION = 'option.'  # ajustes da página, no banco
 CONVERTED, SWITCHED, SHARED = 'files_converted', 'all_on', OPTION + 'shared'
+ENTITY_LANGUAGE = 'entity_language'
 # arquivos de até a 1.8.0, agora no banco
 OLD_FILES = ('settings.json', 'switches.json', 'exclusion.json', 'prefs.json', 'terms.json', 'access.json', 'exported.json')
 
@@ -145,8 +147,15 @@ def save_prefs(prefs: dict) -> bool:
     return _saved('as preferências', lambda db: database_set(db, {'prefs': prefs}))
 
 
-def save_terms(terms: dict) -> bool:
-    return _saved('o aceite', lambda db: database_set(db, {'terms': terms}))
+def save_terms(terms: dict, language: str) -> bool:
+    """O aceite e o idioma das entidades do HA, escolhido na instalação."""
+    return _saved('o aceite', lambda db: database_set(db, {'terms': terms, ENTITY_LANGUAGE: language}))
+
+
+def entity_language() -> str:
+    """O idioma das entidades do HA. Sem registro, a instalação é de antes da 1.14.0: todas estão em português."""
+    found = database().get(ENTITY_LANGUAGE)
+    return found if found in LANGUAGES else PT
 
 
 def in_use() -> bool:

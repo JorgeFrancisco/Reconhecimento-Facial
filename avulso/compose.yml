@@ -1,4 +1,4 @@
-# Reconhecimento Facial sem o Home Assistant. Explicações no README.md desta pasta.
+# Reconhecimento Facial sem o Home Assistant. Explicações no README.pt-BR.md desta pasta (in English: README.md).
 services:
   reconhecimento:
     image: ghcr.io/jorgefrancisco/reconhecimento-facial:latest
@@ -15,7 +15,7 @@ services:
       # FACEREC_MQTT_USER: usuario
       # FACEREC_MQTT_PASSWORD: ${FACEREC_MQTT_PASSWORD}
     ports:
-      # Só neste computador. Para abrir na rede, leia antes a parte de segurança do README.md.
+      # Só neste computador. Para abrir na rede, leia antes a parte de segurança do README.pt-BR.md.
       - "127.0.0.1:8099:8099"
     volumes:
       - dados:/data

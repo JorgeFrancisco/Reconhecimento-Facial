@@ -36,7 +36,7 @@ from facerec.engine import FaceView  # noqa: E402
 from facerec.exclusion import WAITING  # noqa: E402
 from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
-from facerec.i18n import capital, joined, number, t  # noqa: E402
+from facerec.i18n import capital, joined, moment, number, t  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
 from facerec.log import error_text, keep_records, log  # noqa: E402
 from facerec.database import NewerDatabase
@@ -426,9 +426,8 @@ class HomeAssistantApp:
         identity = self.gallery.get(found.identity_id) if found is not None else None
         if found is None or identity is None:
             return None
-        return {'nome': self.gallery.display_name(identity), 'confianca': round(100 * found.sim),
-                'rosto_de_verdade': round(100 * found.live),
-                'quando': time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(found.at))}
+        return {t('nome'): self.gallery.display_name(identity), t('confianca'): round(100 * found.sim),
+                t('rosto_de_verdade'): round(100 * found.live), t('quando'): moment(found.at, '%d/%m/%Y %H:%M:%S')}
 
     def tick_commands(self) -> None:
         """Andamento da oferta de cadastro, do Juntar amostras e do Trocar foto."""
@@ -583,20 +582,20 @@ class HomeAssistantApp:
         room.names = [] if off else presence.known + presence.unknown
         room.left = presence.left
         connected = not off and room.connected
-        light = 'Desligado' if off else ANALYSIS_ERROR if error else engine.light
+        light = t('Desligado') if off else ANALYSIS_ERROR if error else engine.light
         if light:
             entities.light = light
         if engine.light and connected and not error:
             self.history.changed(LIGHT, room.camera.slug, engine.light, time.time())
         if not room.just_opening():
-            self.history.changed(PRESENCE, room.camera.slug, in_full('Desligado' if off else presence.text), time.time(),
+            self.history.changed(PRESENCE, room.camera.slug, in_full(t('Desligado') if off else presence.text), time.time(),
                                  [] if off else self.in_the_room(presence))
         entities.state(
-            'Desligado' if off else presence.text,
+            t('Desligado') if off else presence.text,
             {
-                'pessoas': presence.known,
-                'nao_identificado': presence.unidentified,
-                'erro': error or None,
+                t('pessoas'): presence.known,
+                t('nao_identificado'): presence.unidentified,
+                t('erro'): error or None,
             },
         )
         return presence

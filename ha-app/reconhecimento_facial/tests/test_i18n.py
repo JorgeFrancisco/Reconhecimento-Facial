@@ -12,13 +12,14 @@ from unittest import mock
 
 import facerec
 from adapters import homeassistant
-from adapters.homeassistant import language, supervisor, terms
+from adapters.homeassistant import language, mqtt, storage, supervisor, terms
 from adapters.homeassistant.language import AUTO, Languages
 from facerec import i18n
 from facerec.history import LIGHT, PRESENCE, Event, Person, passage_lines
 from facerec.i18n import EN, PT, capital, count, joined, moment, number, page, recognized, stored, t, translated
-from facerec.presence import join_names, shown, shown_name
+from facerec.presence import Presence, join_names, shown, shown_name
 
+from .helpers import FakeFace
 from .test_robustness import AppTest
 
 APP = Path(homeassistant.__file__).parent
@@ -183,6 +184,62 @@ class LanguagesTest(unittest.TestCase):
         good = mock.Mock(ok=True, json=lambda: {'language': 'pt-BR'})
         with mock.patch.dict('os.environ', SUPERVISOR_TOKEN='x'), mock.patch.object(supervisor.requests, 'get', side_effect=[good, mock.Mock(ok=False), OSError()]):
             self.assertEqual(['pt-BR', None, None], [supervisor.ha_language() for _ in range(3)])
+
+
+class EnglishEntitiesTest(AppTest):
+    """Uma instalação em inglês: nomes, estados e atributos no HA. Em português nada muda (ver test_rooms)."""
+
+    def start(self, language: str) -> dict[str, str]:
+        storage.save_terms({'version': 1}, language)
+        pub = self.app.pub = mqtt.Publisher([room.camera for room in self.app.rooms])
+        for runtime, entities in zip(self.app.rooms, pub.rooms):
+            runtime.entities = entities
+        self.client.publish.reset_mock()
+        pub._on_connect(self.client)
+        return self.sent()
+
+    def sent(self) -> dict[str, str]:
+        return {call.args[0]: call.args[1] for call in self.client.publish.call_args_list}
+
+    def test_names_states_and_attributes(self):
+        made = [json.loads(text) for topic, text in self.start(EN).items() if topic.endswith('/config') and text]
+        self.assertEqual({'sensor.who_is_in_sala': 'Who is in Sala', 'sensor.confirmed_person_in_sala': 'Confirmed person in Sala',
+                          'binary_sensor.invalid_exclusion_zone_sala': 'Invalid exclusion zone in Sala',
+                          'switch.face_recognition_sala': 'Recognition in Sala', 'switch.confirm_people_sala': 'Confirm people in Sala'},
+                         {c['default_entity_id']: c['name'] for c in made if c.get('default_entity_id', '').endswith('_sala')})
+        self.assertEqual({'Face Recognition - Sala', 'Face Recognition - Quarto', 'Face Recognition - Enrollment and gallery'}, {c['device']['name'] for c in made})
+        self.detector.faces = [FakeFace(100, 100)]
+        self.turns(3)
+        sent = self.sent()
+        self.assertEqual('Ana', sent['reconhecimento_facial/sala/estado'])
+        self.assertEqual({'people': ['Ana'], 'unidentified': False, 'error': None}, json.loads(sent['reconhecimento_facial/sala/atributos']))
+        confirmed = json.loads(sent['reconhecimento_facial/sala/confirmada'])
+        self.assertEqual({'text', 'confidence', 'people', 'last'}, set(confirmed))
+        template = next(c for c in made if c['name'] == 'Confirmed person in Sala')
+        for key in confirmed:  # os modelos leem os mesmos nomes que são publicados
+            self.assertIn(f'value_json.{key}', template['value_template'] + template['json_attributes_template'])
+
+    def test_a_confirmation_and_an_empty_room(self):
+        self.start(EN)
+        ana = self.app.gallery.by_name('Ana')
+        found = self.app._confirmation(mock.Mock(identity_id=ana.id, sim=0.91, live=0.88, at=1_798_800_000))
+        room = self.app.pub.rooms[0]
+        room.confirmed(join_names([]), [], found)
+        room.state(Presence(40.0).update(0.0).text, {'pessoas': [], 'nao_identificado': False, 'erro': None})
+        sent = self.sent()
+        confirmed = json.loads(sent['reconhecimento_facial/sala/confirmada'])
+        self.assertEqual(('Nobody', 'Nobody', 'Ana', 91, 88), (sent['reconhecimento_facial/sala/estado'], confirmed['text'], *(
+            confirmed['last'][key] for key in ('name', 'confidence', 'liveness'))))
+        self.assertRegex(confirmed['last']['when'], r'^20\d\d-\d\d-\d\d ')
+
+    def test_the_language_of_the_page_does_not_change_it(self):
+        self.app.settings.language = EN
+        self.assertIn('Quem está no ambiente Sala', str([json.loads(x)['name'] for x in self.start(PT).values() if x.startswith('{')]))
+
+    def test_an_installation_from_before_stays_in_portuguese(self):
+        self.assertEqual(PT, storage.entity_language())
+        storage.save_terms({'version': 1}, 'xx')
+        self.assertEqual(PT, storage.entity_language())
 
 
 class EnglishPageTest(AppTest):

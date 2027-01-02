@@ -1,56 +1,58 @@
-# Reconhecimento Facial sem o Home Assistant
+# Face Recognition without Home Assistant
 
-O mesmo App, com a mesma página, em um contêiner comum. A diferença é que o login é do próprio App e o MQTT é opcional.
+[Português](README.pt-BR.md)
 
-## Instalar
+The same App, with the same page, in an ordinary container. The differences are that the App has its own login and MQTT is optional. The page
+follows the language of the browser (English or Portuguese); the log is in Portuguese.
 
-Precisa de um computador x86 de 64 bits com Docker ou Podman. Nesta pasta:
+## Install
+
+You need a 64-bit x86 computer with Docker or Podman. In this folder:
 
 ```sh
-docker compose up -d     # ou: podman compose up -d
+docker compose up -d     # or: podman compose up -d
 docker compose logs | grep código
 ```
 
-1. Abra `http://localhost:8099`.
-2. Crie a senha com o código que apareceu no log. Sem o código, ninguém cria a senha no seu lugar.
-3. Aceite o aviso inicial. O App baixa os modelos nessa hora.
-4. Na aba **Câmeras**, acrescente a primeira câmera.
+1. Open `http://localhost:8099`.
+2. Create the password with the code shown in the log ("código" means code). Without the code, nobody can create the password in your place.
+3. Accept the initial notice. The App downloads the models at that point.
+4. In the **Cameras** tab, add the first camera.
 
-## Segurança
+## Security
 
-- A página vem aberta só para o próprio computador. Para usá-la na rede, troque `127.0.0.1:8099:8099` por `8099:8099` no
-  `compose.yml`, de preferência atrás de um proxy com HTTPS. Sem HTTPS, a senha e as imagens passam abertas pela rede.
-- Nunca exponha a porta direto na internet.
-- Com um proxy, repasse o cabeçalho `X-Forwarded-Proto`. A espera depois de várias senhas erradas passa a valer para todos
-  que entram por ele.
-- **Senha esquecida:** pare o App, rode `docker compose run --rm reconhecimento python -m adapters.homeassistant.access` e ligue de
-  novo. O App mostra um código novo no log, e a galeria não é afetada.
-- O rosto usado para identificar alguém é dado pessoal sensível (LGPD). Fora de casa, é preciso uma base legal, como o
-  consentimento, e avisar quem passa pelas câmeras.
+- The page is open only to the computer itself. To use it on the network, replace `127.0.0.1:8099:8099` with `8099:8099` in `compose.yml`,
+  preferably behind a proxy with HTTPS. Without HTTPS, the password and the images travel the network in the clear.
+- Never expose the port directly to the internet.
+- With a proxy, forward the `X-Forwarded-Proto` header. The wait after several wrong passwords then applies to everyone who comes in through it.
+- **Forgotten password:** stop the App, run `docker compose run --rm reconhecimento python -m adapters.homeassistant.access` and start it
+  again. The App shows a new code in the log, and the gallery is not affected.
+- A face used to identify someone is sensitive personal data under laws such as the GDPR and the Brazilian LGPD. Outside the home, you need a legal
+  basis, such as consent, and must inform the people who pass by the cameras.
 
-## Cópia da galeria
+## Gallery copy
 
-Uma vez por dia, o App grava em `backup/` um arquivo com as pessoas, as amostras e as fotos, e mantém os 7 últimos. Endereços
-e senhas das câmeras, a senha da página e o histórico não entram. Guarde uma cópia em outro disco.
+Once a day, the App writes to `backup/` a file with the people, the samples and the photos, and keeps the last 7. Camera addresses and passwords,
+the page password and the history are not included. Keep a copy on another disk.
 
-**Quem for apagado do App continua nas cópias já feitas** até elas vencerem. Para apagar de vez, apague também os arquivos.
+**Anyone deleted from the App remains in the copies already made** until they expire. To erase them for good, delete those files too.
 
-Para voltar uma cópia:
+To restore a copy:
 
 ```sh
 docker compose stop
-docker compose run --rm reconhecimento python -m adapters.homeassistant.backup /backup/galeria-AAAA-MM-DD.zip
+docker compose run --rm reconhecimento python -m adapters.homeassistant.backup /backup/galeria-YYYY-MM-DD.zip
 docker compose up -d
 ```
 
-A galeria anterior fica na pasta de dados, com `.antes` no nome. Apague-a depois de conferir.
+The previous gallery stays in the data folder, in an `antes-de-restaurar-*.zip` file ("before restoring"). Delete it after checking.
 
-## O que muda em relação ao HA
+## What changes compared with HA
 
-| Função | No HA | Avulso |
+| Feature | In HA | Standalone |
 |---|---|---|
-| Login | O do HA | O do App |
-| Quem está em cada ambiente | Página e entidades | Página, e MQTT se configurado |
-| Sensor de movimento da câmera | Usado, se informado | Não usado: o App percebe o movimento pela imagem |
-| Vídeo do Juntar amostras | Página do App e a pasta escolhida | Página do App e a pasta `videos` dos dados |
-| Cópia de segurança | Backup do HA | Pasta `backup` |
+| Login | The HA one | The App's own |
+| Who is in each room | Page and entities | Page, and MQTT if configured |
+| Camera motion sensor | Used, if set | Not used: the App detects motion from the image |
+| Sample collection video | App page and the chosen folder | App page and the `videos` folder of the data |
+| Backup | HA backup | `backup` folder |

@@ -73,7 +73,7 @@ class _TermsHandler(_Handler):
     def _accept(self, request) -> None:
         if not isinstance(request, dict) or request.get('accept') is not True:
             raise Refused(t('Marque a opção para continuar'))
-        if not storage.save_terms({'version': VERSION, 'accepted_at': round(time.time())}):
+        if not storage.save_terms({'version': VERSION, 'accepted_at': round(time.time())}, self._language()):
             raise Refused(t('Não foi possível gravar o aceite. Verifique o espaço em disco'))
         self._json(200, {'message': ''})
         self.accepted.set()

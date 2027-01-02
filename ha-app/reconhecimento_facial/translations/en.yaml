@@ -1,16 +1,16 @@
 configuration:
   cameras:
     name: Cameras
-    description: 'Optional: it is easier to leave it empty and add the cameras on the app page, which tests the address first. Used only while the page has no camera. One per room. room: room name ("Sala"); source: RTSP address of the camera (e.g. a go2rtc stream). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.movimento_no_ambiente_sala), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the dashboard box stays in step with the video) and source is used only to recognize, on the face crop.'
+    description: 'Optional: it is easier to leave it empty and add the cameras on the app page, which tests the address first. Used only while the page has no camera. One per room. room: room name ("Kitchen"); source: RTSP address of the camera (e.g. a go2rtc stream). Each room becomes a device in HA that can be assigned to its area. The gallery and enrollment are shared. motion_entity (optional): the camera''s own motion sensor in HA (e.g. binary_sensor.kitchen_motion), if it has one; when it turns on, face search speeds up at once, and while it is off and nothing changes it runs less often (see "Still-camera interval"). detect_source (optional): the same camera''s substream (e.g. the same address with subtype=1, 640x480); faces are found and followed on it (the box on the page stays in step with the video) and source is used only to recognize, on the face crop.'
   names:
     name: Rename IDs (optional)
-    description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed on the app page. The easiest way is the Pessoas tab of the app page.
+    description: One line per ID, in the format FACE-XXXXXXXX=Name. The name is saved in the gallery; while the ID is listed here it cannot be renamed on the app page. The easiest way is the People tab of the app page.
   threshold:
     name: Recognition threshold
     description: 'Used only the first time the app starts. After that, change it on the app page. Minimum similarity (0.2 to 0.9) to consider it the same person. Higher = stricter.'
   margin:
     name: Margin between people
-    description: 'Used only the first time the app starts. After that, change it on the app page. How much the similarity to the best match must exceed the second best to assign the name. When in doubt, shows "Incerto".'
+    description: 'Used only the first time the app starts. After that, change it on the app page. How much the similarity to the best match must exceed the second best to assign the name. When in doubt, shows "Uncertain".'
   learn_threshold:
     name: Learning threshold
     description: 'Used only the first time the app starts. After that, change it on the app page. Only stores a new sample of the person when the similarity is above this value (avoids mixing people up).'
@@ -46,22 +46,22 @@ configuration:
     description: 'Used only the first time the app starts. After that, change it on the app page. With nobody in the room and the camera''s motion sensor off (and nothing changing in the image), looks for faces once every this many seconds, saving CPU. After 10 s of a still image, even without a sensor, it waits twice as long. The sensor turning on or any change in the image brings the search back at once.'
   confirm_people:
     name: Confirmed person
-    description: 'Used only the first time the app starts. After that, change it on the app page. Enables the Confirmed person sensor in each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirmar pessoas switch.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. Enables the Confirmed person sensor in each room, with stricter rules than the presence sensor. The face must be frontal in several consecutive frames, with similarity of 0.60 or more and a liveness check. It does not work in infrared. Uses more processing while confirming. Applies to every camera; to turn off a single room, use its Confirm people switch.'
   suspend_samples:
     name: Suspend samples of someone else
     description: 'Used only the first time the app starts. After that, change it on the app page. When on, a sample that strong evidence shows belongs to another enrolled person stops being used for recognition and learning. It is not deleted and can be restored. When off, the App only warns.'
   second_model:
     name: Second model when in doubt
-    description: 'Used only the first time the app starts. After that, change it on the app page. When recognition finds someone similar but is not sure (dark, blurred or turned face), a larger model checks the best faces and may confirm the name about 1 second later. It uses more CPU at those moments and more memory, and downloads 174 MB the first time. It only helps people with at least 10 new samples. After turning it on, use Juntar amostras with each person.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. When recognition finds someone similar but is not sure (dark, blurred or turned face), a larger model checks the best faces and may confirm the name about 1 second later. It uses more CPU at those moments and more memory, and downloads 174 MB the first time. It only helps people with at least 10 new samples. After turning it on, use Collect samples with each person.'
   video_card:
-    name: Use the video card
-    description: 'Used only the first time the app starts. After that, change it on the app page. The models that find and recognize faces run on the Intel video card, using less CPU. If the card fails, the App goes back to the CPU.'
+    name: Use the graphics card
+    description: 'Used only the first time the app starts. After that, change it on the app page. The models that find and recognize faces run on the Intel graphics card, using less CPU. If the card fails, the App goes back to the CPU.'
   video_card_check:
-    name: Check the answers of the video card
-    description: 'Used only the first time the app starts. After that, change it on the app page. Compares one answer of the video card with the CPU at startup and every 500 answers of each model. If they differ too much, the App goes back to the CPU. When off, the App trusts the card.'
+    name: Check the answers of the graphics card
+    description: 'Used only the first time the app starts. After that, change it on the app page. Compares one answer of the graphics card with the CPU at startup and every 500 answers of each model. If they differ too much, the App goes back to the CPU. When off, the App trusts the card.'
   video_card_spare:
     name: Keep spare models in memory
-    description: 'Used only the first time the app starts. After that, change it on the app page. If the video card fails, the CPU takes over at once. Uses about 400 MB more with the second model on. When off, the CPU models are loaded only if needed, in a few seconds.'
+    description: 'Used only the first time the app starts. After that, change it on the app page. If the graphics card fails, the CPU takes over at once. Uses about 400 MB more with the second model on. When off, the CPU models are loaded only if needed, in a few seconds.'
   export_gallery:
     name: Export gallery to /share
     description: Copies the gallery and photos to /share/reconhecimento_facial so another installation of the App can import them. The copy is made once, when the App starts with this option on, and is deleted automatically after 24 hours. Keep it off in normal use.

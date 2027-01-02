@@ -1,7 +1,7 @@
 name: Reconhecimento Facial
 version: "1.13.0"
 slug: reconhecimento_facial
-description: Reconhece rostos em câmeras RTSP e informa ao Home Assistant quem está em cada ambiente, sem gravar vídeo (só no Juntar amostras, se você ligar)
+description: Recognizes faces on RTSP cameras and tells Home Assistant who is in each room, without recording video (only in Collect samples, if you turn it on)
 url: https://github.com/JorgeFrancisco/Reconhecimento-Facial
 image: ghcr.io/jorgefrancisco/reconhecimento-facial  # montada pela CI depois dos testes: o HA só baixa
 arch:

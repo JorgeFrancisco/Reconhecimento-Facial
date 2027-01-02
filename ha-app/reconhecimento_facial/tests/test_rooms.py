@@ -26,6 +26,7 @@ def announced(rooms: list[str]) -> list[tuple[str, str]]:
     """(unique_id, dono) de tudo que o App anuncia ou apaga no HA para esses ambientes."""
     pub = object.__new__(m.Publisher)
     pub._announced = {}
+    pub.language = 'pt'
     pub.rooms = [m.Room(pub, CameraConfig(r, 'x')) for r in rooms]
     pub.shared_slug = pub.rooms[0].slug
     pub.base = f'{m.PREFIX}/{pub.shared_slug}'

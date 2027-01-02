@@ -7,6 +7,9 @@ O HA recebe só o que serve às automações; o resto é pela página do App.
 
 Os tópicos e os `unique_id` são os mesmos desde as primeiras versões: as entidades comuns usam o nome do primeiro
 ambiente, como quando havia uma câmera só. Trocá-los recriaria as entidades no HA e quebraria automações e painéis.
+
+Nomes, estados e atributos saem no idioma em que o App foi instalado (ver storage.entity_language). Ele não muda depois, nem com o
+idioma da página: as automações dependem deles. Aqui dentro tudo continua em português; a tradução é só ao publicar.
 """
 
 from __future__ import annotations
@@ -17,16 +20,16 @@ from typing import Any, NamedTuple
 import paho.mqtt.client as mqtt
 
 from facerec.config import CameraConfig
-from facerec.i18n import t
+from facerec.i18n import t, translated
 from facerec.log import error_text, log, note
-from facerec.presence import situation
+from facerec.presence import shown_name, situation
 
 from . import mode, storage
 from .supervisor import mqtt_service
 
 PREFIX = 'reconhecimento_facial'
-MODEL = {'manufacturer': 'uniface', 'model': 'Reconhecimento facial'}
-SHARED_DEVICE = {'identifiers': [PREFIX], 'name': 'Reconhecimento Facial - Cadastro e galeria', **MODEL}
+MODEL = {'manufacturer': 'uniface', 'model': t('Reconhecimento facial')}
+SHARED_DEVICE = {'identifiers': [PREFIX], 'name': t('Reconhecimento Facial - Cadastro e galeria'), **MODEL}
 # Sufixos dos unique_ids (reconhecimento_facial_<slug><sufixo>): os de cada ambiente e os das entidades
 # comuns, que usam o slug do primeiro ambiente. Dois ambientes não podem gerar o mesmo unique_id (ex.:
 # "Sala 1" e "Sala-1" dão o mesmo slug; "Sala Luz" + "" = "Sala" + "_luz"). `_malha_imagem` é de uma
@@ -140,10 +143,10 @@ class Switch(NamedTuple):
 
 SWITCHES = (
     # com o geral desligado, o Reconhecimento guarda o estado: ao religar o geral, o ambiente volta como estava
-    Switch('ligado', 'enabled', 'Reconhecimento', t('Reconhecer rostos'), 'rooms_off',
-           suffix='_ligado', entity='reconhecimento', icon='mdi:cctv'),
-    Switch('confirmar', 'confirm_on', 'Confirmar pessoas', t('Confirmar pessoas'), 'confirm_off',
-           suffix='_confirmar', entity='confirmar_pessoas', icon='mdi:account-check'),
+    Switch('ligado', 'enabled', t('Reconhecimento'), t('Reconhecer rostos'), 'rooms_off',
+           suffix='_ligado', entity=t('reconhecimento'), icon='mdi:cctv'),
+    Switch('confirmar', 'confirm_on', t('Confirmar pessoas'), t('Confirmar pessoas'), 'confirm_off',
+           suffix='_confirmar', entity=t('confirmar_pessoas'), icon='mdi:account-check'),
     # desligado, a lista mostra só nome e ID (a malha continua com o próprio interruptor)
     Switch('foto', 'photo_on', 'Foto do cadastro', t('Foto do cadastro na lista'), 'photos_off'),
     Switch('malha', 'mesh_on', 'Malha facial', t('Malha facial na lista')),
@@ -163,7 +166,7 @@ class Room:
         self.slug = camera.slug
         self.base = f'{PREFIX}/{self.slug}'
         self.device = {
-            'identifiers': [f'{PREFIX}_{self.slug}'], 'name': f'Reconhecimento Facial - {camera.room}',
+            'identifiers': [f'{PREFIX}_{self.slug}'], 'name': t('Reconhecimento Facial - {room}', room=camera.room),
             'via_device': PREFIX, **MODEL,
         }
         # um atributo por interruptor de SWITCHES (o Publisher carrega os salvos)
@@ -183,28 +186,28 @@ class Room:
     def announce(self, cli) -> None:
         c, b, s = self.camera, self.base, self.slug
         announce = self.link.announce
-        announce(cli, 'sensor', s, '', self.device, f'sensor.quem_esta_no_ambiente_{s}', {
-            'name': f'Quem está no ambiente {c.room}', 'state_topic': f'{b}/estado',
+        announce(cli, 'sensor', s, '', self.device, t('sensor.quem_esta_no_ambiente_{slug}', slug=s), {
+            'name': t('Quem está no ambiente {room}', room=c.room), 'state_topic': f'{b}/estado',
             'json_attributes_topic': f'{b}/atributos', 'icon': 'mdi:face-recognition',
         })
         forget_old(cli, s, OLD_ROOM_ENTITIES, OLD_ROOM_TOPICS)
         # uma mensagem só (JSON): o nome e a confiança (nos atributos) mudam juntos
-        announce(cli, 'sensor', s, '_confirmada', self.device, f'sensor.pessoa_confirmada_no_ambiente_{s}', {
-            'name': f'Pessoa confirmada no ambiente {c.room}', 'state_topic': f'{b}/confirmada',
-            'value_template': '{{ value_json.texto }}', 'json_attributes_topic': f'{b}/confirmada',
+        announce(cli, 'sensor', s, '_confirmada', self.device, t('sensor.pessoa_confirmada_no_ambiente_{slug}', slug=s), {
+            'name': t('Pessoa confirmada no ambiente {room}', room=c.room), 'state_topic': f'{b}/confirmada',
+            'value_template': t('{{{{ value_json.texto }}}}'), 'json_attributes_topic': f'{b}/confirmada',
             # sem o texto, que já é o estado
-            'json_attributes_template': "{{ {'confianca': value_json.confianca, 'pessoas': value_json.pessoas, 'ultima': value_json.ultima} | tojson }}",
+            'json_attributes_template': t("{{{{ {{'confianca': value_json.confianca, 'pessoas': value_json.pessoas, 'ultima': value_json.ultima}} | tojson }}}}"),
             'icon': 'mdi:account-check',
         })
-        announce(cli, 'binary_sensor', s, '_regiao_invalida', self.device, f'binary_sensor.regiao_de_exclusao_invalida_{s}', {
-            'name': f'Região de exclusão inválida no ambiente {c.room}', 'state_topic': f'{b}/regiao_invalida',
+        announce(cli, 'binary_sensor', s, '_regiao_invalida', self.device, t('binary_sensor.regiao_de_exclusao_invalida_{slug}', slug=s), {
+            'name': t('Região de exclusão inválida no ambiente {room}', room=c.room), 'state_topic': f'{b}/regiao_invalida',
             'device_class': 'problem', 'icon': 'mdi:selection-off',
         })
         for switch in SWITCHES:
             if not switch.entity:
                 continue
-            announce(cli, 'switch', s, switch.suffix, self.device, f'switch.{switch.entity}_{s}', {
-                'name': f'{switch.name} {c.in_room}', 'command_topic': f'{b}/{switch.command}/set',
+            announce(cli, 'switch', s, switch.suffix, self.device, t('switch.{entity}_{slug}', entity=switch.entity, slug=s), {
+                'name': t('{switch} no ambiente {room}', switch=switch.name, room=c.room), 'command_topic': f'{b}/{switch.command}/set',
                 'state_topic': f'{b}/{switch.command}/estado', 'icon': switch.icon,
             })
             cli.subscribe(f'{b}/{switch.command}/set')
@@ -259,8 +262,9 @@ class Room:
         if key == self._last_state:
             return
         self._last_state = key
-        self.link.cli.publish(f'{self.base}/estado', text, retain=True)
-        self.link.cli.publish(f'{self.base}/atributos', key[1], retain=True)
+        self.link.cli.publish(f'{self.base}/estado', self.link.said(text), retain=True)
+        self.link.cli.publish(f'{self.base}/atributos', json.dumps(
+            self.link.said({**attributes, t('pessoas'): [shown_name(name) for name in attributes['pessoas']]}), sort_keys=True, default=str), retain=True)
         note(f'{self.camera.room}: {text}')
 
     def region_invalid(self, invalid: bool) -> None:
@@ -272,10 +276,10 @@ class Room:
     def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
         """Pessoa confirmada no ambiente e a confiança (a menor, se houver mais de uma); só publica quando muda."""
         self.confirmed_names = [p['nome'] for p in people]
-        payload = json.dumps({
-            'texto': text, 'confianca': min((p['confianca'] for p in people), default=None), 'pessoas': people,
-            'ultima': last,
-        }, ensure_ascii=False)
+        payload = json.dumps(self.link.said({
+            t('texto'): text, t('confianca'): min((p['confianca'] for p in people), default=None), t('pessoas'): people,
+            t('ultima'): last,
+        }), ensure_ascii=False)
         if payload != self._last_confirmed:
             self._last_confirmed = payload
             self.link.cli.publish(f'{self.base}/confirmada', payload, retain=True)
@@ -302,6 +306,7 @@ class Publisher:
                 if room.slug in kept.get(switch.kept, ()):  # fora do padrão do interruptor
                     setattr(room, switch.attr, not getattr(room, switch.attr))
         self.shared_slug = shared or self.rooms[0].slug  # entidades comuns: IDs do primeiro ambiente (compatibilidade)
+        self.language = storage.entity_language()
         self._announced: dict[str, set[str]] = {}  # ambiente -> tópicos em que as entidades dele foram anunciadas
         self.base = f'{PREFIX}/{self.shared_slug}'
         self.availability = f'{self.base}/status'
@@ -320,6 +325,10 @@ class Publisher:
         self.cli.connect_async(service['host'], int(service['port']))
         self.cli.loop_start()
 
+    def said(self, content: Any) -> Any:
+        """O que vai para o HA, no idioma das entidades."""
+        return translated(content, self.language)
+
     # --------------------------------------------------------- discovery ---
     def announce(self, cli, kind: str, slug: str, suffix: str, device: dict, entity_id: str | None, config: dict) -> None:
         uid = f'{PREFIX}_{slug}{suffix}'
@@ -329,7 +338,7 @@ class Publisher:
         topic = f'homeassistant/{kind}/{uid}/config'
         if device is not SHARED_DEVICE:
             self._announced.setdefault(slug, set()).add(topic)
-        cli.publish(topic, json.dumps(config), retain=True)
+        cli.publish(topic, json.dumps(self.said(config)), retain=True)
 
     def forget_room(self, slug: str) -> None:
         """A câmera foi removida: o HA apaga as entidades dela. As comuns ficam."""
@@ -360,11 +369,11 @@ class Publisher:
             room.announce(cli)
         # sufixo diferente do interruptor do ambiente: as entidades comuns usam o slug do primeiro ambiente
         self._shared(cli, 'switch', '_geral_ligado', {
-            'name': 'Reconhecimento facial (todas as câmeras)', 'command_topic': f'{b}/geral/set',
+            'name': t('Reconhecimento facial (todas as câmeras)'), 'command_topic': f'{b}/geral/set',
             'state_topic': f'{b}/geral/estado', 'icon': 'mdi:face-recognition',
-        }, 'switch.reconhecimento_facial_geral')  # switch.reconhecimento_facial é o do Supervisor (liga o App)
+        }, t('switch.reconhecimento_facial_geral'))  # switch.reconhecimento_facial é o do Supervisor (liga o App)
         self._shared(cli, 'binary_sensor', '_pessoa_nova', {
-            'name': 'Pessoa nova para cadastrar', 'state_topic': f'{b}/cadastro/pessoa_nova',
+            'name': t('Pessoa nova para cadastrar'), 'state_topic': f'{b}/cadastro/pessoa_nova',
             'icon': 'mdi:account-question',
         })
         cli.subscribe(f'{b}/geral/set')
