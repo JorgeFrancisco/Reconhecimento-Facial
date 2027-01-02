@@ -86,6 +86,7 @@ def restore(source: Path) -> int:
         before = storage.GALLERY.with_name(time.strftime('antes-de-restaurar-%Y%m%d-%H%M%S.zip'))
         pack_people(before)
         print(f'O cadastro de agora ficou em {before}')
+        print(f'The current gallery was kept in {before}')
     shutil.rmtree(storage.PHOTOS, ignore_errors=True)
     storage.PHOTOS.mkdir(parents=True)
     for path in _files().values():

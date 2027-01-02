@@ -15,6 +15,8 @@ from adapters import homeassistant
 from adapters.homeassistant import language, mqtt, storage, supervisor, terms
 from adapters.homeassistant.language import AUTO, Languages
 from facerec import i18n
+from facerec.config import CameraConfig
+from facerec.gallery import unknown_label
 from facerec.history import LIGHT, PRESENCE, Event, Person, passage_lines
 from facerec.i18n import EN, PT, capital, count, joined, moment, number, page, recognized, stored, t, translated
 from facerec.presence import Presence, join_names, shown, shown_name
@@ -134,6 +136,14 @@ class ListTest(unittest.TestCase):
 
 class StoredTest(unittest.TestCase):
     """O que foi gravado já escrito, mesmo por uma versão antiga, aparece em outro idioma."""
+
+    def test_texts_seen_in_a_real_installation(self):
+        camera = CameraConfig('Kitchen', 'rtsp://x')
+        self.assertEqual(translated(camera.in_room, EN), 'in Kitchen')
+        self.assertEqual(translated(unknown_label('FACE-1'), EN), 'Unknown (FACE-1)')
+        labels = ('De lado', 'Pequeno', 'Borrado ou coberto', 'Perto demais', 'Foto, tela ou sem detalhe')  # no banco, em português
+        self.assertEqual([translated(stored(label), EN) for label in labels],
+                         ['Turned', 'Small', 'Blurred or covered', 'Too close', 'Photo, screen or no detail'])
 
     def test_the_reasons_of_a_sighting(self):
         for text, expected in (

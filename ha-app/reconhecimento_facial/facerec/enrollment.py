@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .i18n import joined, number, t
+from .i18n import count, joined, number, t
 from .config import reserved_name
 from .gallery import MIN_PHOTO_SCORE, Gallery, Identity, normalize, unknown_label
 from .log import note
@@ -394,7 +394,7 @@ class Enrollment:
         if c is None:
             return t('oferta de cadastro encerrada')
         what = t('oferta de cadastro aberta') if c.offered else t('juntando imagens para oferecer o cadastro')
-        return (t('{what} ({n} amostras, {with_quality} com qualidade)', what=what, n=len(c.samples), with_quality=c.with_quality(self.min_quality)))
+        return (t('{what} ({amount}, {with_quality} com qualidade)', what=what, amount=count(len(c.samples), 'amostra', 'amostras'), with_quality=c.with_quality(self.min_quality)))
 
     def tick(self, typed_name: str, now: float | None = None) -> None:
         """Abre a oferta e atualiza o status (amostras, foto, quando foi vista, com quem se parece).
@@ -419,8 +419,8 @@ class Enrollment:
             c.offered = True
             label = t('aceitável') if c.has_photo() else t('ruim, nota {photo_score:.0f}', photo_score=c.photo_score)
             note(f'Pessoa nova com foto {label}: cadastro disponível até aparecer outra pessoa')
-        n = len(c.samples)
-        missing = [] if good >= MIN_SAMPLES_ENROLL else [t('faltam {n} amostras com qualidade', n=MIN_SAMPLES_ENROLL - good)]
+        amount = count(len(c.samples), 'amostra', 'amostras')
+        missing = [] if good >= MIN_SAMPLES_ENROLL else [t('falta 1 amostra com qualidade') if good == MIN_SAMPLES_ENROLL - 1 else t('faltam {n} amostras com qualidade', n=MIN_SAMPLES_ENROLL - good)]
         existing = self.gallery.by_name(typed_name, exclude=c.identity) if typed_name else None
         photo_ok = c.has_photo() or (existing is not None and self.gallery.has_photo(existing))
         if not photo_ok:
@@ -437,10 +437,10 @@ class Enrollment:
             name = self.gallery.display_name(similar[0])
             hint = '. ' + t('Parece {name} ({sim}): se for, informe "{name}" para completar o cadastro', name=name, sim=number(similar[1]))
             if not photo_ok:  # com foto ruim é fácil confundir: o aviso vem antes de tudo
-                self.status = t('ATENÇÃO, parece {name} ({sim})! Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}. Se for, informe "{name}"',
-                                name=name, sim=number(similar[1]), seen=seen, n=n, good=good, detail=detail)
+                self.status = t('ATENÇÃO, parece {name} ({sim})! Pessoa nova vista às {seen}: {amount}, {good} com qualidade{detail}. Se for, informe "{name}"',
+                                name=name, sim=number(similar[1]), seen=seen, amount=amount, good=good, detail=detail)
                 return
-        self.status = t('Pessoa nova vista às {seen}: {n} amostras, {good} com qualidade{detail}{hint}', seen=seen, n=n, good=good, detail=detail, hint=hint)
+        self.status = t('Pessoa nova vista às {seen}: {amount}, {good} com qualidade{detail}{hint}', seen=seen, amount=amount, good=good, detail=detail, hint=hint)
 
     def _all_suspended(self, name: str) -> bool:
         """Nenhuma amostra entrou: são de outra pessoa. A foto e o nome de quem está na imagem não mudam."""
@@ -510,7 +510,7 @@ class Enrollment:
                 self.close(t('Cadastro de {name} completado com mais {entered} amostras ({total})', name=name, entered=entered, total=total))
             else:
                 note(f'{name} cadastrado(a) com {len(good)} amostras ({identity.id}, {photo_status})')
-                self.close(t('{name} cadastrado(a) com {n} amostras, {photo_status}', name=name, n=len(good), photo_status=photo_status))
+                self.close(t('{name} cadastrado(a) com {amount}, {photo_status}', name=name, amount=count(len(good), 'amostra', 'amostras'), photo_status=photo_status))
             self.photos_version += 1
             return True
         return False

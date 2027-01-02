@@ -305,7 +305,7 @@ class _View:
                          t('{share} de {total}', share=share(known[name], every[name]), total=whole(every[name]))) for name in people[:LISTED]],
                        t('É uma estimativa: cada passagem sem nome é contada para a pessoa mais parecida.'), 100), len(people)),
             {**bars(t('Por que a passagem ficou sem nome'), [(name, n, whole(n) + f' ({share(n, unnamed)})') for name, n in reasons.most_common()]), 'half': True},
-            {**bars(t('Por que o rosto foi rejeitado'), [(name, n, whole(n) + f' ({share(n, refused)})') for name, n in rejected.most_common()],
+            {**bars(t('Por que o rosto foi rejeitado'), [(stored(name), n, whole(n) + f' ({share(n, refused)})') for name, n in rejected.most_common()],
                     t('Cada imagem analisada conta uma vez.')), 'half': True},
             {**table(t('Luminosidade nas passagens'), [t('Luminosidade'), t('Passagens'), t('Com nome')], lights), 'half': True},
             {**first(table(t('Amostras'), [t('Pessoa'), t('Total'), t('Novas no período')],

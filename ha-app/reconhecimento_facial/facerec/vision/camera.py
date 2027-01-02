@@ -403,6 +403,8 @@ class Camera:
                     log(f'  ffmpeg: {hide_password(line)}')
                 continue
             if frames == 0:
+                if detail.startswith('Stream #'):  # o ffmpeg só descreveu o vídeo: a conexão abriu, e nada veio
+                    detail = t('a câmera respondeu, mas não enviou nenhuma imagem')
                 self.status = t('Câmera indisponível, nova tentativa em {wait} s', wait=wait)
                 log(joined('', (self.status, ' (', detail, ')')))
                 time.sleep(wait)

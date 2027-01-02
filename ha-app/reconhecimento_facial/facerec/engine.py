@@ -629,10 +629,10 @@ class Engine:
     def _why_rejected(self, face, outcome: str) -> str:
         """Em duas ou três palavras, para as estatísticas."""
         if outcome != BAD_FACE:
-            return 'Foto, tela ou sem detalhe' if outcome == NOT_LIVE else 'Perto demais'
+            return t('Foto, tela ou sem detalhe') if outcome == NOT_LIVE else t('Perto demais')
         if face_side(face) < self.settings.min_enroll_face_size:
-            return 'Pequeno'
-        return 'Borrado ou coberto' if is_frontal(face) else 'De lado'
+            return t('Pequeno')
+        return t('Borrado ou coberto') if is_frontal(face) else t('De lado')
 
     def _offer_guided(self, emb, frame, face, track: Track, reliable: bool, faces_in_frame: int, recognized_as: str | None,
                       bright: float, now: float) -> None:

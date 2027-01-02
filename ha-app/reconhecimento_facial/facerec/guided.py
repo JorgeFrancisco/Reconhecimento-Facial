@@ -83,7 +83,7 @@ class Guided:
         """`where`: só a câmera desse ambiente ("no ambiente Sala"); None aceita a primeira que achar o rosto."""
         name, duration = self.gallery.display_name(identity), self.duration
         self.capture = GuidedCapture(identity, name, now + duration, duration, where=where)
-        place = ' ' + where if where else ''
+        place = joined('', (' ', where)) if where else ''
         note(f'Cadastro guiado de {name} ({identity.id}){place}: juntando amostras por {duration:.0f} s')
         self.status = (t('Juntando amostras de {name}{place} por {duration:.0f} s: peça para a pessoa ficar sozinha na frente da câmera, olhando para ela',
                          name=name, place=place, duration=duration))

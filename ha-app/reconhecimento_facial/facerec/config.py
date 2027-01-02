@@ -79,7 +79,7 @@ class CameraConfig:
 
     @property
     def in_room(self) -> str:
-        return f'no ambiente {self.room}'
+        return t('no ambiente {room}', room=self.room)
 
     @property
     def of_room(self) -> str:

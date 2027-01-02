@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 1.15.1
+
+- **Textos que ficavam em português:** o Juntar amostras, os motivos de rosto rejeitado (Estatísticas) e o nome de um visitante sem nome seguem o idioma escolhido.
+- **Redação:** "1 amostra" no lugar de "1 amostras".
+- **Câmera sem imagem:** o log diz que a câmera respondeu, mas não enviou nenhuma imagem, no lugar de uma linha técnica do ffmpeg.
+
 ## 1.15.0
 
 - **Log do App em inglês:** a partida, os avisos e os erros saem no mesmo idioma das entidades no HA. Antes do aceite do aviso inicial, vale o idioma do HA.

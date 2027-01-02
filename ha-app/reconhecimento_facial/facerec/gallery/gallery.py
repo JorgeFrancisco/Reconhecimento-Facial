@@ -112,7 +112,7 @@ def _holds(identity: Identity, sample: np.ndarray) -> bool:
 
 def unknown_label(identity_id: str) -> str:
     """Nome exibido de um visitante sem nome."""
-    return f'Desconhecido ({identity_id})'
+    return t('Desconhecido ({id})', id=identity_id)
 
 # referência de luz no rosto de cada pessoa: o valor que só 25% dos quadros guardados passam
 FACE_REF_PERCENTILE = 75

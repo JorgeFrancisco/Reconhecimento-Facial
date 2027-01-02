@@ -3,6 +3,12 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.15.1
+
+- **Texts left in Portuguese:** "Collect samples", the reasons a face was rejected (Statistics) and the name of an unnamed visitor now follow the chosen language.
+- **Wording:** "1 sample" instead of "1 samples", and a clearer note about other visitors without a name.
+- **Camera without an image:** the log now says that the camera answered but sent no image, instead of a technical line from ffmpeg.
+
 ## 1.15.0
 
 - **App log in English:** the startup, warnings and errors come out in the same language as the entities in HA. Before the initial notice is accepted, the
