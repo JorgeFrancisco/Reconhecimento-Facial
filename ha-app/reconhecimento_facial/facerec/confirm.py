@@ -171,13 +171,8 @@ class Confirmer:
         try:
             reason, live = self._refusal(frame, face, match, reliable, synced, infrared)
             if identity is None or reason:
-                self.refused[reason] += 1
                 self._sequences.pop(track_id, None)
-                if reason != 'sem_nome':  # visitante ainda sem nome: nunca seria confirmado
-                    self._refusals.write(frame, face, reason, match.sim, now,
-                                         live if reason in (ATTACK_REASON, DOUBT_REASON) else None)
-                if identity is not None and match.sim >= self.settings.threshold:
-                    self._tell(identity.id, reason, now)
+                self._refuse(frame, face, match, reason, live, now)
                 return
             if sequence is None or sequence.identity_id != identity.id:
                 sequence = self._sequences[track_id] = _Sequence(identity.id, now, now, frame, emb, frames=0)
@@ -193,6 +188,14 @@ class Confirmer:
             self.refused['erro'] += 1
             if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
                 log(text)
+
+    def _refuse(self, frame, face, match: Match, reason: str, live: float, now: float) -> None:
+        """Registra o quadro reprovado e, se a pessoa foi reconhecida, guarda o motivo para a página."""
+        self.refused[reason] += 1
+        if reason != 'sem_nome':  # visitante ainda sem nome: nunca seria confirmado
+            self._refusals.write(frame, face, reason, match.sim, now, live if reason in (ATTACK_REASON, DOUBT_REASON) else None)
+        if match.identity is not None and match.sim >= self.settings.threshold:
+            self._tell(match.identity.id, reason, now)
 
     def _forget_expired(self, now: float) -> None:
         """Sequência parada recomeça; confirmação vencida não conta: quem voltou começa uma visita nova."""
