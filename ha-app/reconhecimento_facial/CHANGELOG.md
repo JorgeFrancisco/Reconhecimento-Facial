@@ -3,6 +3,12 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.16.4
+
+- **A lowered head no longer keeps the identity confirmed:** the up and down tolerance went from 25° to 15°, and, after a refused image, two good ones in a row
+  are needed to renew the time. Before, a single image measured within the limit was enough.
+- **More precise live face angle:** shown in steps of 1°, averaged over the last measurements, instead of steps of 5°.
+
 ## 1.16.3
 
 - **Staying confirmed now requires facing the camera:** before, only confirming required it, so a tilted head kept the confirmation. Now the time only renews with an

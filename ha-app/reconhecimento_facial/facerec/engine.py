@@ -64,6 +64,7 @@ MIN_ENROLL_CONFIDENCE = 0.8
 SURE_FRAMES = 8  # leituras da mesma trilha para um rosto valer mesmo tendo aparecido com a imagem parada
 MAX_PASSAGES = 50  # resumos de passagem guardados na memória
 ANGLE_EVERY = 0.5  # s entre medidas do ângulo do mesmo rosto (só registro, para o log e o histórico)
+ANGLES_SHOWN = 3  # medidas na média do ângulo mostrado ao vivo
 ANGLE_RETRY = 600.0  # s até medir o ângulo de novo depois de um erro (ex.: sem internet para baixar o modelo)
 ANGLE_IN_VIEW = 5.0  # s sem ver o rosto ou sem medir até o ângulo dele deixar de valer como o de agora
 QUALITY_EVERY = 2.0  # s entre notas de qualidade do mesmo rosto (registro da luz no rosto; ~15 ms cada)
@@ -765,13 +766,12 @@ class Engine:
                 log(text)
 
     def angles_now(self, now: float) -> list[str]:
-        """Ângulo de cada rosto na imagem agora ("Ana, de perfil (lateral -60°, vertical +5°)"), de 5 em 5.
+        """Ângulo de cada rosto na imagem agora ("Ana, de perfil (lateral -62°, vertical +5°)"), na média das últimas medidas.
 
         O sinal do lateral diz o lado, como nas amostras; qual lado é depende da câmera (a imagem pode estar
-        espelhada). Vertical positivo: olhando para baixo.
+        espelhada). Vertical negativo: olhando para baixo.
 
-        Arredondado para não mudar (e ir para o histórico do HA) a cada tremida da medida. Cada pessoa
-        aparece uma vez: a trilha perdida, com outra começada depois, é quase sempre o mesmo rosto.
+        A média evita que o número pule a cada tremida da medida. Cada pessoa aparece uma vez: a trilha perdida, com outra começada depois, é quase sempre o mesmo rosto.
         """
         newest = max((t.created for t in self.tracker.tracks), default=0.0)
         named, unnamed = {}, []
@@ -780,8 +780,8 @@ class Engine:
             old = now - min(track.seen, track.angle_at) >= ANGLE_IN_VIEW or track.seen < newest
             if not angles or track.ignored or old:
                 continue
-            pitch, yaw = angles[-1]
-            text = t('{label} (lateral {yaw}°, vertical {pitch}°)', label=angle_label(yaw), yaw=signed(5 * round(yaw / 5)), pitch=signed(5 * round(pitch / 5)))
+            pitch, yaw = np.mean(angles[-ANGLES_SHOWN:], axis=0)
+            text = t('{label} (lateral {yaw}°, vertical {pitch}°)', label=angle_label(yaw), yaw=signed(round(yaw)), pitch=signed(round(pitch)))
             if track.name and now - track.named_at < NAME_INHERITANCE:
                 named[track.name] = short_name(track.name) + ', ' + text
             else:

@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md)
 
+## 1.16.4
+
+- **Cabeça abaixada não mantém mais a identidade confirmada:** a tolerância para cima e para baixo passou de 25° para 15°, e, depois de um quadro recusado, são
+  necessários dois bons seguidos para renovar o prazo. Antes, um único quadro medido dentro do limite bastava.
+- **Ângulo do rosto ao vivo mais preciso:** aparece de grau em grau, na média das últimas medidas, e não mais de 5 em 5.
+
 ## 1.16.3
 
 - **Continuar confirmada agora exige estar de frente:** antes, só confirmar exigia, e a cabeça abaixada mantinha a confirmação. Agora o prazo só se renova com um

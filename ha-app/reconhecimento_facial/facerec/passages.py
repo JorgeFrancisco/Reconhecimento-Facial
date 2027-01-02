@@ -126,7 +126,7 @@ class PassageLog:
         """Ângulo da cabeça durante a passagem, em graus em relação à câmera (None sem medida).
 
         O lateral é o ângulo típico com o sinal do lado em que o rosto ficou mais tempo: na mediana dos valores com
-        sinal, quem vira para os dois lados daria perto de 0. Vertical positivo é olhando para baixo.
+        sinal, quem vira para os dois lados daria perto de 0. Vertical negativo é olhando para baixo.
         """
         if not self.angles:
             return None

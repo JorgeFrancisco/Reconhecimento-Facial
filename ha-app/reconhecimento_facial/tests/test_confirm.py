@@ -391,7 +391,7 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(len(self.play(6, self.ana)), 1)
 
     def test_head_down_or_turned_does_not_keep_the_confirmation(self):
-        for pose in ((-40.0, 0.0), (0.0, 30.0)):
+        for pose in ((-40.0, 0.0), (-20.0, 0.0), (20.0, 0.0), (0.0, 30.0)):
             with self.subTest(pose=pose):
                 self.engine.confirmer.reset()
                 self.quality.pose = (0.0, 0.0)
@@ -404,6 +404,21 @@ class ConfirmTest(unittest.TestCase):
                 self.play(5, self.ana)
                 self.assertEqual(self.names(), [])
                 self.assertEqual(self.unconfirmed(), {'Ana': 'rosto virado ou abaixado'})
+
+    def test_a_lone_good_measure_with_the_head_down_does_not_renew(self):
+        self.play(4, self.ana)
+        for _ in range(8):  # o ângulo medido oscila: um quadro dentro do limite no meio dos recusados
+            self.quality.pose = (-20.0, 0.0)
+            self.play(1.5, self.ana)
+            self.quality.pose = (-10.0, 0.0)
+            self.play(STEP, self.ana)
+        self.assertEqual(self.names(), [])
+
+    def test_slightly_tilted_head_keeps_the_confirmation(self):
+        self.play(4, self.ana)
+        self.quality.pose = (-12.0, 10.0)
+        self.play(confirm.PROOF_VALIDITY + 5, self.ana)
+        self.assertEqual(self.names(), ['Ana'])
 
     def test_someone_else_in_the_place_does_not_keep_the_confirmation(self):
         self.play(4, self.ana)

@@ -122,17 +122,21 @@ class EngineTest(unittest.TestCase):
         self.engine.measure_angle = True
         self.quality.pose = (0.0, -62.0)
         self.step(FakeFace(100, 100), sample_of(self.ana))
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (lateral -60°, vertical 0°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de perfil (lateral -62°, vertical 0°)'])
         self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (lateral +30°, vertical 0°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (lateral -16°, vertical 0°)'])  # média: não pula
+        for _ in range(2):
+            self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, virado (lateral +31°, vertical 0°)'])
         self.assertEqual(self.engine.angles_now(self.now + 5), [])  # saiu da imagem
-        self.quality.pose = (-16.0, -1.0)
-        self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
-        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (lateral 0°, vertical -15°)'])  # nunca '-0'
+        self.quality.pose = (-16.0, -0.3)
+        for _ in range(3):
+            self.step(FakeFace(100, 100), sample_of(self.ana), seconds=0.6)
+        self.assertEqual(self.engine.angles_now(self.now), ['Ana, de frente (lateral 0°, vertical -16°)'])  # nunca '-0'
         self.quality.pose = (0.0, 31.0)
         self.step(FakeFace(500, 100), random_person(), seconds=20)
-        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (lateral +30°, vertical 0°)'])
+        self.assertEqual(self.engine.angles_now(self.now), ['Desconhecido, virado (lateral +31°, vertical 0°)'])
 
     def test_angle_shows_each_person_once(self):
         self.engine.measure_angle = True

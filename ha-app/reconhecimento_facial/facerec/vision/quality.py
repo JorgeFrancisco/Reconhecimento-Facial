@@ -92,7 +92,7 @@ def gaze_factor(head_pose, frame: np.ndarray, face) -> tuple[float, float, float
     """1.0 olhando para a câmera; cai rápido olhando para baixo ou para os lados.
 
     Os ângulos são medidos em relação à câmera, então olhar para ela dá perto de zero
-    mesmo com a câmera no alto. pitch positivo = olhando para baixo.
+    mesmo com a câmera no alto. pitch negativo = olhando para baixo.
     """
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = (int(v) for v in face.bbox[:4])
