@@ -1,6 +1,5 @@
 """Gravação que espera o disco: a ordem das etapas é o que protege de uma queda de energia."""
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,7 +32,7 @@ class DiskTest(unittest.TestCase):
             (self.dir / name).write_bytes(b'.')
         with mock.patch.object(disk.os, 'fsync') as waited:
             disk.settle(self.dir, self.dir / 'nao_existe')
-        self.assertEqual(waited.call_count, 3 if os.name == 'nt' else 6)
+        self.assertEqual(waited.call_count, 6 if disk.OPENS_FOLDERS else 3)
 
 
 class RestoreOrderTest(TempDataTest):
@@ -54,6 +53,14 @@ class RestoreOrderTest(TempDataTest):
             self.assertEqual(backup.restore(self.copy), 2)
         self.assertEqual(order.count('troca'), 1)
         self.assertGreaterEqual(order.index('troca'), 3)  # a cópia do cadastro de agora, a foto e a galeria
+
+    def test_the_folders_waited_for_are_those_of_the_files(self):
+        waited = []
+        with mock.patch.object(disk, 'OPENS_FOLDERS', True), mock.patch.object(disk, '_sync', lambda path, _: waited.append(path)):
+            backup.restore(self.copy)
+            storage.people().load()  # a conversão, na partida seguinte
+        self.assertTrue({storage.PHOTOS, storage.GALLERY.parent} <= set(waited))
+        self.assertEqual([p for p in waited if not p.is_relative_to(self.dir)], [])
 
     def test_stopping_before_the_end_keeps_the_old_enrollment(self):
         self.gallery.rename(self.gallery.identities[0], 'Ana Clara')

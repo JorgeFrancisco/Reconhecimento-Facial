@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+OPENS_FOLDERS = os.name == 'posix'  # no Windows, uma pasta não pode ser aberta para esperar o disco
+
 
 def replace_file(path: Path, content: bytes) -> None:
     """Grava ao lado, espera o disco e troca de uma vez: fica o conteúdo de antes ou o novo inteiro."""
@@ -22,7 +24,7 @@ def replace_file(path: Path, content: bytes) -> None:
 
 def settle_names(*folders: Path) -> None:
     """Espera o disco receber os nomes que estão nas pastas: arquivos criados, trocados ou apagados."""
-    if os.name == 'posix':  # no Windows, uma pasta não pode ser aberta assim
+    if OPENS_FOLDERS:
         for folder in folders:
             _sync(folder, os.O_RDONLY)
 

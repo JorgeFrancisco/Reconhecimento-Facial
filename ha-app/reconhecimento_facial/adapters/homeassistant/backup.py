@@ -101,7 +101,7 @@ def restore(source: Path) -> int:
         path.unlink(missing_ok=True)
     for name in sorted(content, key=lambda name: name == 'gallery.json'):  # a galeria por último: com ela, a cópia está completa
         replace_file(_files().get(name) or storage.PHOTOS / name.removeprefix('photos/'), content[name])
-    settle_names(storage.PHOTOS, storage.DATA)
+    settle_names(storage.PHOTOS, storage.GALLERY.parent)
     people.reset()  # só agora o cadastro de antes sai: até aqui, uma queda de energia o deixa como estava
     return len(content)
 
