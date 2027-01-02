@@ -50,6 +50,12 @@ def join_names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else joined(t(' e '), [joined(', ', names[:-1]), names[-1]])
 
 
+def clock(seconds: float) -> str:
+    """O tempo que falta, em mm:ss, arredondado para cima."""
+    remaining = max(0, int(seconds + 0.999))
+    return f'{remaining // 60:02d}:{remaining % 60:02d}'
+
+
 def situation(countdown: str) -> str:
     """A contagem por extenso: à vista agora ou em quanto tempo sai ('' se não há contagem)."""
     return t('Na imagem agora') if countdown == 'agora' else t('Fora de vista, sai em {countdown}', countdown=countdown) if ':' in countdown else ''
@@ -113,8 +119,7 @@ class Presence:
         unseen = now - seen
         if unseen < 1.5:
             return 'agora'  # rosto aparecendo agora
-        remaining = max(0, int(self.timeout - unseen + 0.999))
-        return f'{remaining // 60:02d}:{remaining % 60:02d}'
+        return clock(self.timeout - unseen)
 
     def update(self, now: float) -> PresenceState:
         """Tira quem passou do tempo e devolve o estado atual."""

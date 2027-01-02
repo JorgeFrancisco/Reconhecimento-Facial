@@ -43,7 +43,10 @@ WHY = {
     ATTACK_REASON: t('possível foto ou tela'), DOUBT_REASON: t('prova de vida inconclusiva'), 'sem_prova_de_vida': t('prova de vida indisponível'),
     'infravermelho': t('infravermelho'), 'perto_demais': t('perto demais'), 'rosto_pequeno': t('longe da câmera'), 'rosto_ruim': t('rosto de lado ou pouco nítido'),
     'ângulo': t('rosto virado'), 'qualidade': t('imagem com pouca qualidade'), 'semelhança': t('semelhança baixa'),
+    'prova_vencida': t('sem prova de vida recente'),
 }
+OUT_OF_VIEW = 1.5  # s sem ser reconhecida até a página contar o tempo (o mesmo do "Fora de vista")
+RENEWING = 5.0  # s sem outra prova aprovada até a página contar: à vista e de frente, ela vem a cada 2 s, e a contagem só piscaria
 MAX_WAITING = 20  # confirmações esperando a saída ler
 
 
@@ -84,6 +87,13 @@ class _Visit:
     def valid(self, now: float) -> bool:
         return self.in_view(now) and now - self.proved < PROOF_VALIDITY
 
+    def ending(self, now: float) -> tuple[float, str] | None:
+        """Segundos até a confirmação terminar e por quê, o que vier primeiro (None: está sendo renovada)."""
+        gone, proof = now - self.seen, (self.proved + PROOF_VALIDITY - now, t('sem nova prova de vida'))
+        if gone < OUT_OF_VIEW:  # à vista, o tempo de quem saiu não corre
+            return None if now - self.proved < RENEWING else proof
+        return min((REARM - gone, t('fora de vista')), proof)
+
 
 class Confirmer:
     """As sequências em andamento de uma câmera."""
@@ -107,6 +117,10 @@ class Confirmer:
     def current(self, now: float) -> list[Confirmation]:
         """Quem está confirmado agora, na ordem em que foi confirmado."""
         return [v.confirmation for v in self._confirmed.values() if v.valid(now)]
+
+    def endings(self, now: float) -> dict[str, tuple[float, str] | None]:
+        """ID de cada confirmado -> segundos até a confirmação terminar e por quê (None: está sendo renovada)."""
+        return {i: v.ending(now) for i, v in self._confirmed.items() if v.valid(now)} if self.active else {}
 
     def unconfirmed(self, now: float) -> dict[str, str]:
         """ID de quem foi reconhecido há pouco e não está confirmado, com o motivo."""
@@ -208,6 +222,7 @@ class Confirmer:
             del self._confirmed[visit.confirmation.identity_id]
             if visit.in_view(now):
                 self.refused['prova_vencida'] += 1
+                self._tell(visit.confirmation.identity_id, 'prova_vencida', now)
                 note(f'[{self.room}] {visit.confirmation.name} não está mais confirmado(a): '
                      f'{PROOF_VALIDITY:.0f} s sem outra prova de vida')
 

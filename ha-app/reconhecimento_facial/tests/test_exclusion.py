@@ -565,9 +565,12 @@ class PanelTest(base.AppTest):
         sala, quarto = status['rooms']
         self.assertEqual((sala['name'], sala['camera'], sala['region'], status['alerts']), ('Sala', 'Câmera conectada', 'Nenhuma', []))
         self.assertEqual(sala['details'], [{'text': 'Câmera conectada', 'icon': 'camera'}, {'text': 'Luminosidade normal', 'icon': 'sun'}])
-        self.room.entities.confirmed('Ana', [{'nome': 'Ana', 'confianca': 90}], None)
-        self.assertEqual(self.panel.status()['rooms'][0]['details'][2:],
-                         [{'text': 'Confirmado: Ana', 'icon': 'check'}])
+        self.room.entities.proofs = {'Ana': 'Confirmado, termina em 00:08: fora de vista'}  # no cartão da pessoa, não no do ambiente
+        self.room.list_key = None
+        self.app.publish_list(self.room, self.app.publish_presence(self.room))
+        status = self.panel.status()['rooms'][0]
+        self.assertEqual((status['people'][0]['notes'], len(status['details'])), (['Na imagem agora', 'Confirmado, termina em 00:08: fora de vista'], 2))
+        self.room.entities.proofs = {}
         self.room.entities.angle_on = True
         self.room.entities.angle_now = 'de frente'
         self.assertEqual(self.panel.status()['rooms'][0]['details'][-1], {'text': 'Ângulo: de frente', 'icon': 'person'})

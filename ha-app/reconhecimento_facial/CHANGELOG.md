@@ -3,6 +3,13 @@
 Notes in Portuguese, including versions before 1.12.0:
 [CHANGELOG.pt-BR.md](https://github.com/JorgeFrancisco/Reconhecimento-Facial/blob/main/ha-app/reconhecimento_facial/CHANGELOG.pt-BR.md)
 
+## 1.16.1
+
+- **Confirmation on the person's card:** in the Now tab, "Confirmed" or "Not confirmed", with the reason, now appears on the card of each person, next to "Out of
+  view". Before, it was among the information of the room.
+- **Countdown:** when the confirmation is not being renewed, the card shows how long it lasts and why, for example "Confirmed, ends in 00:08: out of
+  view" or "no new liveness check" (face turned away or far).
+
 ## 1.16.0
 
 - **Inconclusive liveness check:** a score that does not decide no longer ends the confirmation by itself. Two in a row do. A photo or screen still ends it

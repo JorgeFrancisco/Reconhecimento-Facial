@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## 1.16.1
+
+- **Confirmação no cartão da pessoa:** na aba Agora, "Confirmado" ou "Não confirmado", com o motivo, agora aparece no cartão de cada pessoa, junto de "Fora de
+  vista". Antes, ficava entre as informações do ambiente.
+- **Contagem:** quando a confirmação não está sendo renovada, o cartão mostra quanto falta e por quê, por exemplo "Confirmado, termina em
+  00:08: fora de vista" ou "sem nova prova de vida" (rosto de lado ou longe).
+
 ## 1.16.0
 
 - **Prova de vida inconclusiva:** uma nota que não decide já não termina a confirmação sozinha. Duas seguidas terminam. Uma foto ou tela continua terminando na

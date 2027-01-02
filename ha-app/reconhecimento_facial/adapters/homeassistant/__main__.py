@@ -43,7 +43,7 @@ from facerec.log import error_text, keep_records, log, speak  # noqa: E402
 from facerec.database import DatabaseFailure, NewerDatabase
 from facerec.device import Devices, start_on_card  # noqa: E402
 from facerec.models import REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, load_second_recognizer, recognizer_model, second_recognizer_model  # noqa: E402
-from facerec.presence import NEW_PERSON, PresenceState, join_names, situation  # noqa: E402
+from facerec.presence import NEW_PERSON, PresenceState, clock, join_names, situation  # noqa: E402
 from facerec.render import Row, face_boxes, face_live, hex_color, row_color  # noqa: E402
 from facerec.vision.camera import hide_password, video_card_report  # noqa: E402
 from facerec.room import MinuteReport, RoomVideo  # noqa: E402
@@ -415,9 +415,7 @@ class HomeAssistantApp:
         confirmer = room.engine.confirmer
         confirmer.take()  # aqui vale quem está confirmado agora, não cada confirmação
         people: list[dict] = []
-        present = set(room.engine.presence.seen)
-        room.entities.unconfirmed = [(name, why) for i, why in confirmer.unconfirmed(time.time()).items()
-                                     if (identity := self.gallery.get(i)) is not None and (name := self.gallery.display_name(identity)) in present]
+        room.entities.proofs = self._proofs(room) if room.on and room.connected and not room.error else {}
         if not room.on or not confirmer.enabled:
             text = t('Desligado')
         elif not self.settings.confirm_people:  # o interruptor do ambiente, sozinho, não liga
@@ -430,6 +428,24 @@ class HomeAssistantApp:
             people = [p for p in map(self._confirmation, confirmer.current(time.time())) if p is not None]
             text = join_names([p['nome'] for p in people])
         room.entities.confirmed(text, people, self._confirmation(confirmer.last))
+
+    def _proofs(self, room: RoomRuntime) -> dict[str, str]:
+        """Nome de quem está no ambiente -> se está confirmado, quando termina e por quê, ou por que não está."""
+        now, confirmer = time.time(), room.engine.confirmer
+        if not confirmer.active:
+            return {}
+        endings, why, texts = confirmer.endings(now), confirmer.unconfirmed(now), {}
+        for name in room.engine.presence.seen:
+            identity = self.gallery.by_name(name)
+            if identity is None or not identity.name:  # o visitante sem nome nunca é confirmado
+                continue
+            if identity.id not in endings:
+                texts[name] = t('Não confirmado: {reason}', reason=why[identity.id]) if identity.id in why else t('Não confirmado')
+            elif (ending := endings[identity.id]) is None:
+                texts[name] = t('Confirmado')
+            else:
+                texts[name] = t('Confirmado, termina em {countdown}: {reason}', countdown=clock(ending[0]), reason=ending[1])
+        return texts
 
     def _confirmation(self, found: Confirmation | None) -> dict | None:
         """Os dados de uma confirmação para o HA (None: sem confirmação, ou o ID foi apagado)."""
@@ -616,14 +632,14 @@ class HomeAssistantApp:
         listed, left = room.entities.listed, room.left
         if listed is not None:
             return listed.cards
-        return [self._card(self.person_row(name, situation(left.get(name, ''))), False) for name in room.names if name != NEW_PERSON or self.hub.enrollment.active]
+        return [self._card(self.person_row(name, situation(left.get(name, '')), room.entities.proofs.get(name, '')), False) for name in room.names if name != NEW_PERSON or self.hub.enrollment.active]
 
     def _card(self, row: Row, photo_on: bool) -> dict:
         """Uma linha da lista, pronta para a página do App."""
         new = row.name == NEW_PERSON_TITLE
         photo = f'api/photo?id={"nova" if new else row.ident}&v={zlib.crc32(row.photo)}' if photo_on and row.photo else ''
         return {'name': row.name, 'id': t('Cadastre na aba Pessoas') if new else row.ident, 'color': hex_color(row_color(row)),
-                'photo': photo, 'notes': [capital(text) for text in (row.status, row.extra) if text]}
+                'photo': photo, 'notes': [capital(text) for text in (row.status, row.proof, row.extra) if text]}
 
     def publish_list(self, room: RoomRuntime, presence) -> None:
         """Lista de quem está no ambiente: foto, nome, ID e, com a malha ligada, o rosto ao vivo.
@@ -639,7 +655,7 @@ class HomeAssistantApp:
         # a malha gasta muito: só é desenhada com alguma página aberta mostrando
         live = mesh_on and self.panel.watching(room.camera.slug) and any(view is not None for _, view in rows)
         key = (
-            tuple((r.name, r.ident, r.status) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
+            tuple((r.name, r.ident, r.status, r.proof) for r, _ in rows), mesh_on, entities.photo_on, not room.on, room.error, room.connected,
             engine.photos_version, self.hub.enrollment.photos_version,
         )
         due = (live and tick - room.list_sent_at >= LIVE_INTERVAL) or tick - room.list_sent_at >= LIST_RESEND
@@ -678,12 +694,12 @@ class HomeAssistantApp:
                 if view is not None:
                     loose.append(view)
                 continue
-            rows.append((self.person_row(name, situation('agora' if view is not None else presence.left.get(name, ''))), view))
+            rows.append((self.person_row(name, situation('agora' if view is not None else presence.left.get(name, '')), room.entities.proofs.get(name, '')), view))
         if mesh_on:  # rostos na imagem que ainda não têm nome também aparecem, com o recorte ao vivo
             rows += [(Row(v.title, v.detail, None, situation('agora'), known=False), v) for v in loose]
         return rows
 
-    def person_row(self, name: str, status: str) -> Row:
+    def person_row(self, name: str, status: str, proof: str = '') -> Row:
         if name == NEW_PERSON:
             candidate = self.hub.enrollment.candidate  # oferta aberta: o campo do nome está na aba Pessoas
             return Row(NEW_PERSON_TITLE, 'cadastre na aba Pessoas',
@@ -691,7 +707,7 @@ class HomeAssistantApp:
         identity = self.gallery.by_name(name)
         visitor = name.startswith('Desconhecido (')
         return Row(t('Visitante') if visitor else name, identity.id if identity else '',
-                   self.gallery.best_photo(name), status, known=not visitor,
+                   self.gallery.best_photo(name), status, proof=proof, known=not visitor,
                    color=self.gallery.color(identity) if identity else None)
 
     def _draw_live(self, room: RoomRuntime, rows: list[tuple[Row, FaceView | None]]) -> None:

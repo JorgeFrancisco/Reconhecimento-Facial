@@ -179,8 +179,7 @@ class Room:
         self.who = ''  # quem está, como no HA
         self._last_state: tuple | None = None
         self._last_confirmed: str | None = None
-        self.unconfirmed: list[tuple[str, str]] = []  # (nome, motivo) de quem está no ambiente sem confirmação, também para a página
-        self.confirmed_names: list[str] = []  # quem está confirmado agora, para a página do App
+        self.proofs: dict[str, str] = {}  # nome -> se está confirmado, para o cartão da pessoa na página do App
         self._last_region: bool | None = None
 
     def announce(self, cli) -> None:
@@ -275,7 +274,6 @@ class Room:
 
     def confirmed(self, text: str, people: list[dict], last: dict | None) -> None:
         """Pessoa confirmada no ambiente e a confiança (a menor, se houver mais de uma); só publica quando muda."""
-        self.confirmed_names = [p['nome'] for p in people]
         payload = json.dumps(self.link.said({
             t('texto'): text, t('confianca'): min((p['confianca'] for p in people), default=None), t('pessoas'): people,
             t('ultima'): last,

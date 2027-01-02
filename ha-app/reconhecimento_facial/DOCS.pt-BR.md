@@ -64,10 +64,10 @@ maior e luminosidade baixa não foram testados. Em um teste com 513 vídeos púb
 tentativas. O atributo `confianca` traz a menor
 semelhança desses quadros, de 0 a 100. Não é porcentagem de certeza. No infravermelho ninguém é confirmado.
 A confirmação termina 10 s depois de a pessoa ser reconhecida pela última vez, na hora se uma foto ou tela tomar o lugar dela,
-após duas provas de vida
-inconclusivas seguidas ou após 30 s sem outra prova aprovada (de lado, longe da câmera ou no infravermelho). Ela volta quando a pessoa fica
-de frente para a câmera. Na aba Agora, quem foi reconhecido e não está confirmado aparece com o motivo, como "Não confirmado: Ana
-(longe da câmera)" ou "(possível foto ou tela)".
+após duas provas de vida inconclusivas seguidas ou após 30 s sem outra prova aprovada (de lado, longe da câmera ou no infravermelho). Ela volta
+quando a pessoa fica de frente para a câmera. Na aba Agora, o cartão da pessoa mostra "Confirmado". Quando a confirmação não está sendo
+renovada, mostra quanto falta e por quê, como "Confirmado, termina em 00:08: fora de vista" ou "sem nova prova de vida". Quem não está confirmado
+aparece com o motivo, como "Não confirmado: longe da câmera".
 O interruptor **Confirmar pessoas no ambiente Sala** desliga isso só naquele ambiente, na hora.
 
 **Não use o reconhecimento sozinho para abrir fechadura ou portão, nem para desarmar alarme.** Se ele
