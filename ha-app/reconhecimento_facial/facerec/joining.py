@@ -49,6 +49,14 @@ def similarity(gallery: Gallery, visitor: Identity, person: Identity) -> float:
     return gallery.similarity(person, normalize(np.mean(visitor.all_prototypes, axis=0)))
 
 
+def likeness(gallery: Gallery, visitor: Identity) -> list[tuple[Identity, float]]:
+    """Todas as pessoas com amostras, da mais parecida com o visitante para a menos."""
+    if not visitor.all_prototypes:
+        return [(i, 0.0) for i in gallery.index.compared]
+    people, sims = gallery.similarities(normalize(np.mean(visitor.all_prototypes, axis=0)))
+    return [(people[n], float(sims[n])) for n in np.argsort(-sims, kind='stable')]
+
+
 def preview(gallery: Gallery, visitor: Identity, person: Identity, samples: list[np.ndarray], night: bool) -> JoinPreview:
     """`samples`: as que a oferta de cadastro juntou e ainda não estão guardadas no visitante."""
     before, after = (replace(person, prototypes=list(person.prototypes), night_prototypes=list(person.night_prototypes)) for _ in range(2))

@@ -7,7 +7,6 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from operator import is_
 from pathlib import Path
 from typing import NamedTuple
 
@@ -150,6 +149,8 @@ class Identity:
             value = tracked(value)
         elif name in ('id', 'name'):
             self.__dict__['_touched'] = touch()
+        elif name in ('hue', 'created_at', 'photo_score'):
+            self.__dict__['_edited'] = touch()
         self.__dict__[name] = value
         if name in ('prototypes', 'night_prototypes'):
             self.__dict__['_touched'] = touch()
@@ -158,6 +159,11 @@ class Identity:
     def stamp(self) -> int:
         """O número da última mudança nas amostras ou no nome (ver tracked.py)."""
         return max(self._touched, self.prototypes.stamp, self.night_prototypes.stamp)  # type: ignore[attr-defined]
+
+    @property
+    def edited(self) -> int:
+        """O número da última mudança em algo que é gravado no cadastro."""
+        return max(self.stamp, self._edited)  # type: ignore[attr-defined]
 
     def face_reference(self, room: str) -> float | None:
         """Brilho típico do rosto desta pessoa com boa luz nesta câmera (None com poucos quadros)."""
@@ -211,19 +217,6 @@ class Identity:
         }
 
 
-def _state(identity: Identity) -> tuple:
-    """O que é gravado no cadastro. As amostras ficam junto: o id() delas não é reaproveitado."""
-    return ((identity.name, identity.hue, identity.created_at, float(identity.photo_score)),
-            tuple(identity.prototypes), tuple(identity.night_prototypes))
-
-
-def _unchanged(identity: Identity, stored: tuple | None) -> bool:
-    if stored is None:
-        return False
-    row, normal, night = _state(identity)
-    return row == stored[0] and all(len(a) == len(b) and all(map(is_, a, b)) for a, b in ((normal, stored[1]), (night, stored[2])))
-
-
 def _as_stored(identity: Identity, d: dict) -> bool:
     """A pessoa ficou igual ao que foi lido? Se não (ex.: nota de foto de outra versão), vai na próxima gravação."""
     return (d.get('photo_score_version') == PHOTO_SCORE_VERSION
@@ -258,8 +251,9 @@ class Gallery:
         data, self._dirty = store.load()
         self._lookup: tuple[int, Index] = -1, Index(-1, [], {}, {})  # (a última mudança vista, o índice): trocados juntos
         self.identities = [Identity.from_dict(d) for d in data]
-        # como cada pessoa estava na última gravação: só quem mudou é gravado
-        self._stored = {} if self._dirty else {i.id: _state(i) for i, d in zip(self.identities, data, strict=True) if _as_stored(i, d)}
+        # quem está gravado, e o número da última mudança já gravada: só quem mudou depois dela é gravado
+        self._stored = set() if self._dirty else {i.id for i, d in zip(self.identities, data, strict=True) if _as_stored(i, d)}
+        self._stored_at = latest()
         del data
         self._saved_at = 0.0
         self.on_saved: Callable[[float], object] = lambda ms: None  # recebe quanto levou cada gravação
@@ -351,11 +345,11 @@ class Gallery:
         self._give_colors()
         self._saved_at = time.time()  # antes de gravar: com o disco cheio, tenta de novo só no próximo intervalo
         began = time.perf_counter()
-        whole = not self.store.ready  # a conversão leva o cadastro inteiro
-        changed = [(i, _state(i)) for i in self.identities if whole or not _unchanged(i, self._stored.get(i.id))]
+        whole, now = not self.store.ready, latest()  # a conversão leva o cadastro inteiro; `now`: o que mudar daqui em diante fica para a próxima
         everyone = {i.id for i in self.identities}
+        changed = [i for i in self.identities if whole or i.edited > self._stored_at or i.id not in self._stored]
         try:
-            self.store.save([i.to_dict() for i, _ in changed], everyone)
+            self.store.save([i.to_dict() for i in changed], everyone)
         except OSError as e:
             # não sobe: interrompia o cadastro no meio, e a mesma visita era cadastrada de novo a cada volta
             self.unsaved = True
@@ -364,7 +358,7 @@ class Gallery:
             return
         if self.unsaved:
             log('Galeria gravada: o que estava pendente está salvo')
-        self._stored = {k: v for k, v in self._stored.items() if k in everyone} | {i.id: state for i, state in changed}
+        self._stored, self._stored_at = everyone, now
         self._dirty = self.unsaved = False
         self.on_saved(1000 * (time.perf_counter() - began))
 
@@ -400,14 +394,14 @@ class Gallery:
         scores = {n: s for n, (s, _i) in ranking}
         return Match(name, identity, sim, margin, runner_up[0] if runner_up else None, scores)
 
-    def _similarities(self, emb: np.ndarray) -> tuple[list[Identity], np.ndarray]:
+    def similarities(self, emb: np.ndarray) -> tuple[list[Identity], np.ndarray]:
         """A maior semelhança com cada pessoa que tem amostras."""
         people = self.index.compared
         return people, self._matrix.best(people, emb)
 
     def _closest(self, emb: np.ndarray) -> list[tuple[Identity, float]]:
         """As pessoas e a semelhança com cada uma; num cadastro grande, só as CLOSEST mais parecidas."""
-        people, sims = self._similarities(emb)
+        people, sims = self.similarities(emb)
         if len(people) > CLOSEST:
             picked = np.sort(np.argpartition(-sims, CLOSEST)[:CLOSEST]).tolist()
             if len({self.display_name(people[n]) for n in picked}) > 1:  # a margem precisa da segunda pessoa, de outro nome
@@ -667,7 +661,7 @@ class Gallery:
     # ---------------------------------------------------------- suspensão ---
     def closest_other(self, name: str, emb: np.ndarray) -> tuple[str | None, float]:
         """A pessoa mais parecida que não tem esse nome."""
-        people, sims = self._similarities(emb)
+        people, sims = self.similarities(emb)
         for n in np.argsort(-sims):
             if (other := self.display_name(people[n])) != name:
                 return other, float(sims[n])

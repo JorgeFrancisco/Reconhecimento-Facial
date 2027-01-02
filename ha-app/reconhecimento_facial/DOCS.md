@@ -363,7 +363,8 @@ Tudo é feito na aba **Pessoas** da página do App. Toque em uma pessoa para abr
   a mão.
 - **Apagar:** quem tem nome só é apagado com esse nome digitado. Saem as amostras, a foto e a cópia de segurança; esta ação não
   pode ser desfeita.
-- **Quem é?** (só na ficha de um visitante, no lugar de Renomear): escolha a pessoa da galeria ou **Outra pessoa, ainda sem cadastro**. O botão
+- **Quem é?** (só na ficha de um visitante, no lugar de Renomear): escolha a pessoa da galeria ou **Outra pessoa, ainda sem cadastro**.
+  A lista traz as 60 mais parecidas; com mais gente no cadastro, procure as outras por nome ou ID. O botão
   **Informar quem é**, dos cartões das abas Agora e Pessoas, abre essa parte; se a pessoa nova ainda não estava guardada, ela passa a ser um visitante.
   - Para alguém da galeria, o App mostra antes o que mudaria: amostras que entram, que saem (as muito parecidas com outras melhores ou mais
     recentes) e que ficariam suspensas por parecerem de outra pessoa, o cadastro hoje e depois, e se a foto mudaria. Também diz se recomenda juntar.

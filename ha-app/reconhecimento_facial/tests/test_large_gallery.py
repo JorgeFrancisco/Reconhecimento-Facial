@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -54,7 +56,7 @@ class LargeGalleryTest(unittest.TestCase):
         """A conta direta, pessoa por pessoa, tem de dar o mesmo."""
         for _ in range(5):
             emb = photo(self.rng)
-            people, sims = self.gallery._similarities(emb)
+            people, sims = self.gallery.similarities(emb)
             direct = [max(float(np.asarray(e) @ emb) for e in i.all_prototypes) for i in people]
             np.testing.assert_allclose(sims, direct, atol=1e-5)
             order = sorted(direct, reverse=True)
@@ -62,6 +64,84 @@ class LargeGalleryTest(unittest.TestCase):
             self.assertIs(match.identity, people[int(np.argmax(direct))])
             self.assertAlmostEqual(match.margin, order[0] - order[1], places=5)
             self.assertEqual(len(match.scores), CLOSEST)
+
+    def test_everything_that_is_kept_counts_as_a_change(self):
+        one = self.gallery.identities[7]
+        for name, value in (('name', 'Outro nome'), ('hue', 99), ('created_at', 12.5), ('photo_score', 321.0)):
+            with self.subTest(name=name):
+                setattr(one, name, value)
+                self.assertEqual(self.saved(self.gallery.mark_dirty), [one.id])
+                self.assertEqual(getattr(self.open().get(one.id), name), value)
+        one.last_seen = 5.0  # vai para o histórico, não para o cadastro
+        self.assertEqual(self.saved(self.gallery.mark_dirty), [])
+
+    def test_what_was_not_saved_goes_next_time(self):
+        one, other = self.gallery.identities[3], self.gallery.identities[4]
+        with mock.patch.object(self.gallery.store, 'save', side_effect=OSError(28, 'cheio')), mock.patch('facerec.gallery.gallery.log'):
+            self.gallery.rename(one, 'Novo')
+        other.photo_score = 10.0
+        self.assertEqual(self.saved(self.gallery.mark_dirty), [one.id, other.id])
+        self.gallery.identities.remove(one)
+        self.gallery.mark_dirty()
+        self.gallery.identities.append(one)  # o mesmo, sem nenhuma mudança nele
+        self.assertEqual(self.saved(self.gallery.mark_dirty), [one.id])
+
+    def copied(self) -> bool:
+        """A cópia das amostras tem as mesmas linhas do banco."""
+        found = []
+        for path in (self.gallery.store.samples.path, self.gallery.store.samples.copy):
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                found.append([db.execute(f'SELECT * FROM {t} ORDER BY 1').fetchall() for t in ('samples', 'second', 'settings')])
+        return found[0] == found[1] and bool(found[0][0])
+
+    def test_the_copy_follows_every_change_without_comparing_everything(self):
+        store, people, pairs = self.gallery.store, self.gallery.identities, EmbeddingModel('segundo', 8)
+        store.tick(True)
+        self.assertTrue(self.copied())
+        for turn in range(40):
+            for _ in range(self.rng.integers(1, 4)):
+                one = people[int(self.rng.integers(len(people)))]
+                kind = int(self.rng.integers(6))
+                if kind == 0:
+                    one.prototypes.append(photo(self.rng))
+                elif kind == 1 and len(one.prototypes) > 1:
+                    del one.prototypes[-1]
+                elif kind == 2:
+                    self.gallery.delete([one.id])
+                elif kind == 3:
+                    self.gallery.enroll([photo(self.rng) for _ in range(3)], f'Novo {turn}')
+                elif kind == 4:
+                    store.save_pairs({suspects.fingerprint(e): np.ones(8, np.float32) for e in one.prototypes}, pairs)
+                elif kind == 5:
+                    self.gallery.name_visitor(self.gallery.enroll([photo(self.rng) for _ in range(2)]), one.name, [])
+            self.gallery.mark_dirty()
+            matched, real = [], store.samples._copy_people
+            with mock.patch.object(store.samples, '_copy_people', side_effect=lambda db, real=real, matched=matched: matched.append(real(db)) or matched[-1]):
+                store.tick(True)
+            self.assertNotIn(False, matched)  # as quantidades bateram: não comparou tudo
+            self.assertTrue(self.copied(), turn)
+
+    def test_a_copy_that_does_not_match_is_compared_in_full(self):
+        store = self.gallery.store
+        store.tick(True)
+        with contextlib.closing(sqlite3.connect(store.samples.copy)) as db:
+            db.execute('DELETE FROM samples WHERE id IN (SELECT id FROM samples LIMIT 5)')
+            db.commit()
+        self.gallery.identities[9].prototypes.append(photo(self.rng))
+        self.gallery.mark_dirty()
+        store.tick(True)
+        self.assertTrue(self.copied())
+
+    def test_a_failed_copy_is_compared_in_full_next_time(self):
+        store = self.gallery.store
+        store.tick(True)
+        self.gallery.identities[9].prototypes.append(photo(self.rng))
+        self.gallery.mark_dirty()
+        with mock.patch.object(store.samples, '_copy_people', side_effect=sqlite3.OperationalError('disco cheio')), mock.patch('facerec.gallery.sample_file.log'):
+            store.tick(True)
+        self.assertFalse(self.copied())
+        store.tick(True)
+        self.assertTrue(self.copied())
 
     def test_only_who_changed_is_prepared_and_saved(self):
         ana = self.gallery.identities[7]

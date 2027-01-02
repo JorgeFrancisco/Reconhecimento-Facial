@@ -638,7 +638,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == 'api/person':
             self._answer(lambda: self._gallery().person(ident))
         elif path == 'api/join':
-            self._answer(lambda: self._gallery().join_preview(ident, query.get('person', [''])[0]))
+            self._answer(lambda: self._gallery().join(ident, query))
         elif path == 'api/photo':
             self._reply(lambda: self._photo(ident))
         elif path == 'api/image':

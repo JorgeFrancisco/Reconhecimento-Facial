@@ -109,7 +109,7 @@ class PhotoTest(HubTest):
                 ana.photo_score = 600.0
                 self.gallery.photos.path(ana.id).parent.mkdir(exist_ok=True)
                 self.gallery.photos.path(ana.id).write_bytes(broken)
-                self.new_hub()  # o App abre de novo
+                self.new_hub().tick()  # o App abre de novo
                 self.assertTrue(self.gallery.save_photo(ana, b'nova', 300.0))
 
     def test_interrupted_write_keeps_the_previous_photo(self):

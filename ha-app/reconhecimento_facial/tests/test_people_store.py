@@ -303,9 +303,9 @@ class ConversionTest(PeopleTest):
 
     def test_what_does_not_match_is_not_used(self):
         real = SampleFile.put
-        for wrong in (lambda db, i, c, light, s, pair=None: real(db, i, c, 'baixa', s, pair), lambda db, i, c, light, s, pair=None: real(db, i, c, light, s),
-                      lambda db, i, c, light, s, pair=None: real(db, i, c, light, s * 1.0001, pair)):
-            with mock.patch.object(SampleFile, 'put', staticmethod(wrong)):
+        for wrong in (lambda me, db, i, c, light, s, pair=None: real(me, db, i, c, 'baixa', s, pair), lambda me, db, i, c, light, s, pair=None: real(me, db, i, c, light, s),
+                      lambda me, db, i, c, light, s, pair=None: real(me, db, i, c, light, s * 1.0001, pair)):
+            with mock.patch.object(SampleFile, 'put', wrong):
                 self.assertTrue(self.open().unsaved)
         self.assertFalse(self.folder.exists() or (self.dir / 'samples.db').exists())
         self.assertEqual(self.state(self.open()), self.expected)

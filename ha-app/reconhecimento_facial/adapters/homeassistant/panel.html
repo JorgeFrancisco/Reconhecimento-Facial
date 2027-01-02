@@ -734,9 +734,21 @@ async function informar(w) {  // abre a aba "Quem é?" de quem espera um nome
   try { abrir('pessoa', (await chamar('api/person', {action: 'identify', offer: w.offer})).open); } catch (e) { recado(e.message, true); }
 }
 function quemEh(d) {
-  const w = d.who, c = cartao('Quem é esta pessoa?', criar('p', w.text)), quem = criar('select'), r = criar('label', 'Pessoa', 'escolha'), efeito = criar('div', '', 'efeito');
-  if (!w.selected) quem.append(new Option('Escolha a pessoa', ''));
-  quem.append(...w.options.map(p => new Option(p.name, p.id))); quem.value = escolhido = w.options.some(p => p.id === escolhido) ? escolhido : w.selected;
+  const w = d.who, texto = criar('p'), c = cartao('Quem é esta pessoa?', texto), quem = criar('select'), r = criar('label', 'Pessoa', 'escolha'), efeito = criar('div', '', 'efeito');
+  const procura = criar('input'), total = criar('span', '', 'achados'), busca = barra(procura, total); procura.type = 'search'; procura.autocomplete = 'off';
+  let espera = 0, mostrada = '';
+  const preencher = n => {  // troca só a lista: não apaga o que está sendo digitado
+    const igual = JSON.stringify([n.options, n.selected, n.total]); texto.textContent = n.text;
+    if (igual === mostrada) return;
+    const antes = quem.value; mostrada = igual; total.textContent = n.total;
+    quem.replaceChildren(...(n.selected ? [] : [new Option('Escolha a pessoa', '')]), ...n.options.map(p => new Option(p.name, p.id)));
+    quem.value = escolhido = n.options.some(p => p.id === escolhido) ? escolhido : n.selected;
+    if (quem.value !== antes) mudar();
+  };
+  procura.oninput = () => { clearTimeout(espera); espera = setTimeout(async () => {
+    const pedida = procura.value;
+    try { const n = await chamar('api/join?' + new URLSearchParams({id: d.id, search: pedida})); if (procura.value === pedida) preencher(n); } catch (e) { recado(e.message, true); }
+  }, 300); };
   const [rotulo, nome] = campo('Nome', '');
   let visto = '';
   const mudar = async calado => {  // `calado`: o cadastro mudou; só redesenha se a prévia ficou diferente
@@ -755,7 +767,8 @@ function quemEh(d) {
       }));
     } catch (e) { if (quem.value === quer) efeito.replaceChildren(criar('p', e.message, 'parecer alerta')); }
   };
-  quem.onchange = () => mudar(); r.append(quem); c.append(barra(r), efeito); mudar(); refazer = () => mudar(true);
+  quem.onchange = () => mudar(); r.append(quem); c.append(busca, barra(r), efeito); refazer = () => mudar(true);
+  atualizarQuem = n => { busca.hidden = !n.search; procura.placeholder = n.search; procura.setAttribute('aria-label', n.search || 'Buscar'); if (!procura.value) preencher(n); };
   return c;
 }
 function mostrarEspera(w) {
@@ -792,7 +805,7 @@ function mostrarPessoas(d) {
   ]);
 }
 const PARTES = {quem: 'Quem é?', guided: 'Juntar amostras', photo: 'Trocar foto', nome: 'Renomear', amostras: 'Amostras', apagar: 'Apagar'};
-let parte = '', escolhido = '', refazer = null;
+let parte = '', escolhido = '', refazer = null, atualizarQuem = null;
 function mostrarParte(qual) {
   if (qual) parte = qual;
   for (const b of $('partes').children) b.setAttribute('aria-pressed', b.dataset.parte === parte);
@@ -892,7 +905,8 @@ function mostrarFicha(d) {
   });
   renovar('origens', [d.angles, d.rooms], () => [cartao('Amostras por ângulo', tabela(d.angles)), cartao('Amostras por ambiente', tabela(d.rooms))]);
   renovar('amostras', d.samples, s => { const x = criar('details'); x.append(criar('summary', 'Todas as amostras'), tabela(s)); if (s.note) x.append(criar('p', s.note)); return x; });
-  renovar('quemeh', d.who && [d.id, d.who.text, d.who.options, d.who.selected], () => d.who ? quemEh(d) : null);
+  renovar('quemeh', d.who && [d.id], () => d.who ? quemEh(d) : null);
+  if (d.who) atualizarQuem(d.who);
   if (d.who && $('quemeh').dataset.versao !== d.who.version) { $('quemeh').dataset.versao = d.who.version; refazer(); }
   for (const b of $('partes').children) b.hidden = b.dataset.parte === (d.who ? 'nome' : 'quem');  // só um visitante tem a aba "Quem é?"
   if (!d.who && parte === 'quem') parte = '';

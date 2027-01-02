@@ -28,6 +28,16 @@ from .sample import INFO_FIELDS, Sample, SampleInfo, info_of, with_info
 from .suspects import fingerprints
 
 NAME = 'samples.db'
+# o que chegou e o que saiu de uma pessoa, do banco (main) para a cópia (copy); o número de uma linha nunca se repete (ver `tables`)
+COPY_PERSON = (
+    'DELETE FROM copy.samples WHERE person_id = :person AND id NOT IN (SELECT id FROM main.samples WHERE person_id = :person)',
+    '''INSERT INTO copy.samples SELECT * FROM main.samples WHERE person_id = :person
+        AND id NOT IN (SELECT id FROM copy.samples WHERE person_id = :person)''',
+    '''DELETE FROM copy.second WHERE sample_id IN (SELECT id FROM copy.samples WHERE person_id = :person)
+        AND NOT EXISTS (SELECT 1 FROM main.second AS kept WHERE kept.id = copy.second.id)''',
+    '''INSERT INTO copy.second SELECT new.* FROM main.second AS new JOIN main.samples AS s ON s.id = new.sample_id
+        WHERE s.person_id = :person AND NOT EXISTS (SELECT 1 FROM copy.second AS old WHERE old.id = new.id)''',
+)
 BATCH = 2000  # amostras conferidas de cada vez
 NORM_TOLERANCE = 0.0011  # a de clean.UNIT_TOLERANCE, com folga para o arredondamento
 WHOLE = {'frames', 'format'}
@@ -100,6 +110,7 @@ class SampleFile(Database):
         """Só confere, recupera ou cria o arquivo em `start`: quem apenas lê não mexe nele."""
         super().__init__(path, start=False)
         self._copy_checked = False
+        self._touched: set[str] = set()  # pessoas com amostras gravadas ou apagadas desde a última cópia
 
     # ----------------------------------------------------------- leitura ---
     def read(self, size: int | None = None) -> Iterator[Stored]:
@@ -120,12 +131,12 @@ class SampleFile(Database):
             yield code, model, from_blob(blob)
 
     # ---------------------------------------------------------- gravação ---
-    @staticmethod
-    def put(db: sqlite3.Connection, person_id: str, code: str, light: str, sample: np.ndarray, pair: Pair | None = None) -> bool:
+    def put(self, db: sqlite3.Connection, person_id: str, code: str, light: str, sample: np.ndarray, pair: Pair | None = None) -> bool:
         """Grava uma amostra, no lugar da que houver com o mesmo código. Devolve se ela tem os números do segundo modelo.
 
         Sem `pair`, aproveita os que outra pessoa já tenha para a mesma amostra (visitante que ganhou nome).
         """
+        self._touched.add(person_id)
         known = (pair[0], to_blob(pair[1])) if pair is not None else db.execute(
             'SELECT model, second.v FROM second JOIN samples ON samples.id = sample_id WHERE code = ? LIMIT 1', (code,)).fetchone()
         db.execute('DELETE FROM samples WHERE person_id = ? AND code = ?', (person_id, code))
@@ -135,8 +146,8 @@ class SampleFile(Database):
             db.execute('INSERT INTO second (sample_id, model, v) VALUES (?, ?, ?)', (ident, *known))
         return known is not None
 
-    @staticmethod
-    def put_pair(db: sqlite3.Connection, person_id: str, code: str, pair: Pair) -> None:
+    def put_pair(self, db: sqlite3.Connection, person_id: str, code: str, pair: Pair) -> None:
+        self._touched.add(person_id)
         found = db.execute('SELECT id FROM samples WHERE person_id = ? AND code = ?', (person_id, code)).fetchone()
         if found is not None:
             db.execute('DELETE FROM second WHERE sample_id = ?', found)
@@ -146,6 +157,7 @@ class SampleFile(Database):
         samples, people = list(samples), list(people)
         if samples or people:
             with self.change() as db:
+                self._touched.update(people, (person_id for person_id, _ in samples))
                 db.executemany('DELETE FROM samples WHERE person_id = ? AND code = ?', samples)
                 db.executemany('DELETE FROM samples WHERE person_id = ?', [(i,) for i in people])
 
@@ -209,10 +221,10 @@ class SampleFile(Database):
                 return
             self._copied_at = time.monotonic()
             try:
-                if self._copy_checked or self._copy_is_good():
+                if (quick := self._copy_checked) or self._copy_is_good():
                     self._copy_checked = False  # se falhar no meio, a próxima confere de novo
-                    self._update_copy()
-                    self._copy_checked, self._changed = True, False
+                    self._update_copy(quick)
+                    self._copied()
                     return
             except (OSError, sqlite3.Error) as e:
                 if (text := error_text(f'gravar a cópia de segurança ({self.path.name})', e)) is not None:
@@ -220,7 +232,12 @@ class SampleFile(Database):
                 return
             self._changed = True
             super().tick(now=True)
-            self._copy_checked = not self._changed
+            if not self._changed:
+                self._copied()
+
+    def _copied(self) -> None:
+        self._copy_checked, self._changed = True, False
+        self._touched.clear()
 
     def _copy_is_good(self) -> bool:
         if not self.copy.exists():
@@ -237,16 +254,27 @@ class SampleFile(Database):
             self.copy.with_name(self.copy.name + '-journal').unlink(missing_ok=True)
         return good
 
-    def _update_copy(self) -> None:
+    def _update_copy(self, quick: bool) -> None:
+        """Leva para a cópia só o que chegou e o que saiu.
+
+        `quick`: sabendo pela última cópia o que mudou, sem comparar as duas inteiras. As quantidades são conferidas no fim.
+        """
         with contextlib.closing(self._connect()) as db:
             db.execute('ATTACH ? AS copy', (os.fspath(self.copy),))
             db.execute('PRAGMA copy.synchronous = EXTRA')
             db.execute('PRAGMA copy.secure_delete = ON')  # quem é apagado também é sobrescrito na cópia
             db.execute('BEGIN IMMEDIATE')
-            for table, key in (('samples', 'id, person_id, code'), ('second', 'id, sample_id')):
+            for table, key in () if quick and self._copy_people(db) else (('samples', 'id, person_id, code'), ('second', 'id, sample_id')):
                 db.execute(f'DELETE FROM copy.{table} WHERE id IN (SELECT id FROM (SELECT {key} FROM copy.{table} EXCEPT SELECT {key} FROM main.{table}))')
                 db.execute(f'INSERT INTO copy.{table} SELECT * FROM main.{table} WHERE id IN '
                            f'(SELECT id FROM (SELECT {key} FROM main.{table} EXCEPT SELECT {key} FROM copy.{table}))')
             db.execute('DELETE FROM copy.settings')
             db.execute('INSERT INTO copy.settings SELECT * FROM main.settings')
             db.execute('COMMIT')
+
+    def _copy_people(self, db: sqlite3.Connection) -> bool:
+        """Só as pessoas que mudaram. Falso: no fim as quantidades não bateram, e é preciso comparar tudo."""
+        for person in self._touched:
+            for query in COPY_PERSON:
+                db.execute(query, {'person': person})
+        return all(db.execute(f'SELECT (SELECT count(*) FROM main.{t}) = (SELECT count(*) FROM copy.{t})').fetchone()[0] for t in ('samples', 'second'))

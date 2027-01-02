@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.3
+
+- **Partida mais rápida em cadastros grandes:** as fotos não passam mais pelo detector de rostos a cada partida. A nota de cada uma já
+  considera o rosto coberto. Com 20 mil fotos, isso levaria quase 8 minutos. O App só confere, aos poucos e já em uso, se cada arquivo está inteiro.
+- **Aba "Quem é?":** mostra as 60 pessoas mais parecidas com o visitante. Com mais gente no cadastro, as outras aparecem pela busca por nome ou ID.
+- **Menos pausas em cadastros grandes:** gravar uma mudança, apagar alguém, juntar um visitante e atualizar a cópia de segurança tratam só das pessoas
+  que mudaram, e o cadastro aberto não é mais revisado pelo coletor de memória do Python.
+
 ## 1.12.2
 
 - **Conferência de suspeitas guardada:** o resultado fica em `suspects.db`. Depois de reiniciar, o App só

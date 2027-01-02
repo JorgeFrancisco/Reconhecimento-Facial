@@ -344,18 +344,31 @@ class EngineTest(unittest.TestCase):
         self.detector.faces = [FakeFace(60, 60)]
         return ana, jpeg
 
-    def test_stored_photo_with_covered_face_loses_its_score_at_start(self):
-        ana, jpeg = self.stored_photo(800.0)  # de perto, com a mão na frente do rosto
-        self.quality.mask = 0.9
-        Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
-        self.assertEqual(ana.photo_score, 0.0)
-        self.assertEqual(self.gallery.photo(ana), jpeg)  # fica até chegar uma aceitável
+    def test_broken_photo_loses_its_score_after_the_start(self):
+        ana, jpeg = self.stored_photo(800.0)
+        path = self.gallery.photos.path(ana.id)
+        for content, score in ((jpeg, 800.0), (jpeg[:-40], 0.0), (b'', 0.0), (None, 0.0)):
+            with self.subTest(size=content and len(content)):
+                ana.photo_score = 800.0
+                path.unlink(missing_ok=True) if content is None else path.write_bytes(content)
+                hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+                self.assertEqual(ana.photo_score, 800.0)  # a partida não espera por isso
+                hub.tick(1000.0)
+                self.assertEqual(ana.photo_score, score)
         self.assertTrue(self.gallery.save_photo(ana, b'de-frente', 200.0))
 
-    def test_stored_photo_with_uncovered_face_keeps_its_score(self):
-        ana, _ = self.stored_photo(800.0)
-        Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
-        self.assertEqual(ana.photo_score, 800.0)
+    def test_photos_are_checked_a_few_at_a_time(self):
+        for n in range(3):
+            self.gallery.enroll([sample_of(random_person())], f'Pessoa {n}').photo_score = 500.0
+        hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        gone = self.gallery.by_name('Pessoa 1')
+        self.gallery.delete([gone.id])
+        with mock.patch('facerec.hub.PHOTOS_PER_TICK', 0.0):
+            hub.tick(1000.0)
+            self.assertEqual(self.gallery.by_name('Pessoa 2').photo_score, 500.0)
+        hub.tick(1000.2)
+        self.assertEqual([i.photo_score for i in self.gallery.identities if i.name != 'Ana'], [0.0] * (len(self.gallery.identities) - 1))
+        self.assertEqual((gone.photo_score, hub._photos_left), (500.0, []))
 
     def test_photo_swap_takes_an_acceptable_photo_within_the_time(self):
         ana, jpeg = self.stored_photo(800.0)

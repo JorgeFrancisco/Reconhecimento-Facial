@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+JPEG_START, JPEG_END = b'\xff\xd8', b'\xff\xd9'
+
 
 class PhotoStore:
     def __init__(self, directory: Path) -> None:
@@ -19,6 +21,16 @@ class PhotoStore:
     def read(self, identity_id: str) -> bytes | None:
         path = self.path(identity_id)
         return path.read_bytes() if path.exists() else None
+
+    def whole(self, identity_id: str) -> bool:
+        """A foto existe e vai do começo ao fim de um JPEG: vazia ou pela metade, não serve."""
+        try:
+            with open(self.path(identity_id), 'rb') as file:
+                start = file.read(len(JPEG_START))
+                file.seek(-len(JPEG_END), os.SEEK_END)
+                return start == JPEG_START and file.read() == JPEG_END
+        except OSError:  # não existe, ou está vazia
+            return False
 
     def write(self, identity_id: str, jpeg: bytes) -> None:
         path = self.path(identity_id)

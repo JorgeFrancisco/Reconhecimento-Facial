@@ -202,6 +202,23 @@ class PeoplePageTest(AppTest):
                 self.assertEqual({fingerprint(e) for e in again.by_name('Cleo').all_prototypes}, mine | arriving if keep else mine)
                 self.assertIsNone(again.get(visitor.id))
 
+    def test_who_is_it_shows_the_most_alike_and_searches_the_others(self):
+        face = random_person()
+        self.gallery.identities.extend(Identity(f'FACE-{n:08X}', [sample_of(random_person())], name=f'Pessoa {n:03}') for n in range(100))
+        near = self.gallery.enroll([sample_of(face) for _ in range(3)], 'João')
+        visitor = self.gallery.enroll([sample_of(face) for _ in range(3)])
+        asked = self.page.person(visitor.id)['who']
+        self.assertEqual((len(asked['options']), asked['options'][0]['id'], asked['selected']), (61, near.id, near.id))
+        self.assertEqual((asked['search'], asked['total']), ('Buscar por nome ou ID', 'Mostrando as 60 mais parecidas de 102'))
+        for text, names, total in (('joao', ['João'], 'Encontradas: 1'), ('PESSOA 09', [f'Pessoa 09{n}' for n in range(10)], 'Encontradas: 10'),
+                                   ('FACE-00000007', ['Pessoa 007'], 'Encontradas: 1'), ('ninguém assim', [], 'Nenhuma pessoa encontrada')):
+            with self.subTest(text=text):
+                found = self.page.who(visitor.id, text)
+                self.assertEqual((sorted(p['name'].split(' (')[0] for p in found['options'][:-1]), found['total'], found['selected']), (names, total, ''))
+                self.assertEqual(found['options'][-1]['id'], 'nova')
+        with self.assertRaises(Refused):
+            self.page.who(near.id, '')
+
     def test_the_most_alike_person_comes_first(self):
         face = random_person()
         bia = self.gallery.enroll([sample_of(face) for _ in range(3)], 'Bia')
@@ -266,7 +283,8 @@ class PeoplePageTest(AppTest):
             self.assertEqual(len(json.loads(ask('GET', '/api/people')[1])['people']), 2)
             self.assertEqual(json.loads(ask('GET', f'/api/person?id={self.who}')[1])['name'], 'Ana')
             self.assertIn('advice', json.loads(ask('GET', f'/api/join?id={self.visitor.id}&person={self.who}')[1]))
-            self.assertEqual(ask('GET', f'/api/join?id={self.visitor.id}')[0], 409)
+            self.assertEqual([p['id'] for p in json.loads(ask('GET', f'/api/join?id={self.visitor.id}&search=ana')[1])['options']], [self.who, 'nova'])
+            self.assertEqual(ask('GET', f'/api/join?id={self.who}')[0], 409)  # já tem nome
             self.assertEqual(ask('GET', f'/api/photo?id={NEW}'), (200, b'jpeg'))
             self.assertEqual(ask('GET', '/api/photo?id=../x')[0], 409)
             done = ask('POST', '/api/person', json.dumps({'action': 'rename', 'id': self.who, 'name': 'Bia'}))

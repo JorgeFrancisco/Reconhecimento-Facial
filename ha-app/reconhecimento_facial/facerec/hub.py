@@ -8,9 +8,6 @@ from __future__ import annotations
 
 import time
 
-import cv2
-import numpy as np
-
 from .config import Settings, clean_name, reserved_name
 from .engine import Engine
 from .enrollment import Enrollment
@@ -22,7 +19,9 @@ from .photo_swap import PhotoSwap
 from .second_opinion import SecondOpinion
 from .suspect_watch import SuspectWatch
 from .vision.light import LightReference
-from .vision.quality import COVERED, QualityModels
+from .vision.quality import QualityModels
+
+PHOTOS_PER_TICK = 0.005  # s de cada volta do laço para conferir as fotos guardadas
 
 
 class Hub:
@@ -51,34 +50,18 @@ class Hub:
         for engine in self.engines:
             engine.photo_swap, engine.second = self.photo_swap, second
         self.second = second
-        self.recheck_photos(detector, quality)
+        self._photos_left = [i.id for i in reversed(gallery.identities)]
 
-    def recheck_photos(self, detector, quality: QualityModels) -> None:
-        """Confere as fotos guardadas: rosto coberto (mão, máscara) perde a nota.
+    def _check_photos(self) -> None:
+        """Confere, depois da partida e aos poucos, se cada foto guardada está inteira (ver PhotoStore.whole).
 
-        Antes a nota da foto não olhava o rosto coberto, e uma foto de perto com a mão na frente
-        ganhava das fotos de frente e não saía mais (só troca por nota 15% maior).
+        Se a energia caiu no meio de uma gravação, a nota da foto perdida impediria uma nova.
         """
-        for identity in self.gallery.identities:
-            jpeg = self.gallery.photo(identity) if identity.photo_score > 0 else None
-            img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR) if jpeg else None
-            if img is None:
-                if identity.photo_score > 0:  # arquivo vazio, pela metade ou sumido: a nota dela impediria uma nova
-                    log(f'Foto de {self.gallery.display_name(identity)} ilegível: a próxima aceitável entra no lugar')
-                    self.gallery.demote_photo(identity)
-                continue
-            try:
-                faces = detector.detect(img)
-                if not faces:
-                    continue
-                face = max(faces, key=lambda f: float((f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])))
-                covered = quality.covered(img, face)
-            except Exception as e:  # noqa: BLE001 - conferir a foto nunca impede o App de começar
-                log(f'Foto de {self.gallery.display_name(identity)} não conferida: {e}')
-                continue
-            if covered >= COVERED:
-                log(f'Foto de {self.gallery.display_name(identity)} com o rosto coberto ({covered:.0%}): '
-                    f'fica até aparecer uma aceitável')
+        end = time.perf_counter() + PHOTOS_PER_TICK
+        while self._photos_left and time.perf_counter() < end:
+            identity = self.gallery.get(self._photos_left.pop())
+            if identity is not None and identity.photo_score > 0 and not self.gallery.photos.whole(identity.id):
+                log(f'Foto de {self.gallery.display_name(identity)} ilegível: a próxima aceitável entra no lugar')
                 self.gallery.demote_photo(identity)
 
     def tick(self, now: float | None = None) -> str | None:
@@ -90,6 +73,7 @@ class Hub:
         if now < self._last_tick - 1:
             self._shift_clock(now - self._last_tick)
         self._last_tick = now
+        self._check_photos()
         self.enrollment.tick(self.enroll_name, now)
         guided = self.guided.tick(now)
         if self.second is not None:

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import secrets
 import time
-import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +21,7 @@ from facerec.vision.quality import GOOD_PHOTO_SCORE, photo_label
 
 from . import who
 from .stats_page import Person
+from .who import plain
 
 if TYPE_CHECKING:
     from .__main__ import HomeAssistantApp
@@ -32,11 +32,6 @@ PAGE = 60  # pessoas mostradas de cada vez
 NEW = 'nova'  # no lugar do ID: a foto da pessoa nova
 IDENTIFY = 'Informar quem é'
 GONE = 'Este cadastro não existe mais'
-
-
-def plain(text: str) -> str:
-    """Sem acentos nem maiúsculas, para a busca."""
-    return ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.combining(c)).casefold()
 
 
 def short_count(number: int) -> str:
@@ -131,6 +126,17 @@ class PeoplePage:
             raise Refused(refusal)
         request['open'] = ident
         return ''
+
+    def who(self, ident: str, search: str) -> dict:
+        """A aba "Quem é?" de um visitante, com a lista filtrada pela busca."""
+        visitor = self._identity(ident)
+        if self.gallery.has_name(visitor):
+            raise Refused('Este cadastro já tem nome')
+        return who.question(self.hub, visitor, search)
+
+    def join(self, ident: str, query: dict[str, list[str]]) -> dict:
+        """Com `person`, o que mudaria no cadastro dela; sem, a lista de pessoas, filtrada por `search`."""
+        return self.join_preview(ident, query['person'][0]) if 'person' in query else self.who(ident, query.get('search', [''])[0])
 
     def _name_visitor(self, request: dict) -> str:
         """O visitante é uma pessoa que ainda não está na galeria."""

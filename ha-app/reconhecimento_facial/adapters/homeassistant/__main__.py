@@ -10,7 +10,9 @@ Privacidade: nenhum vídeo ou captura é gravado. Ficam em /data só a galeria d
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import gc
 import json
 import os
 import signal
@@ -18,6 +20,7 @@ import sys
 import threading
 import time
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +96,23 @@ def app_version() -> str:
     return VERSION_FILE.read_text(encoding='utf-8').strip()
 
 
+@contextlib.contextmanager
+def settled() -> Iterator[None]:
+    """O que é aberto aqui dentro fica até o App parar: o coletor de memória do Python não o revisa.
+
+    Com muita gente cadastrada, cada revisão parava o reconhecimento por uns 0,2 s. A memória continua sendo devolvida quando alguém sai.
+    """
+    gc.unfreeze()  # o de uma abertura anterior, no mesmo processo, pode sair
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.collect()
+        gc.freeze()
+        gc.enable()
+
+
+@settled()
 def open_gallery(settings: Settings) -> Gallery:
     storage.migrate_photo_folder()
     storage.import_from_share()
