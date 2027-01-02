@@ -24,7 +24,7 @@ from facerec.hub import Hub
 from facerec.presence import Presence
 from facerec.suspect_watch import SuspectWatch
 
-from .helpers import FakeDetector, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, unit, with_similarity
+from .helpers import FakeDetector, FakeLiveness, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, unit, with_similarity
 
 
 def photos_of(person: np.ndarray, n: int, closeness: float = 0.72) -> list[np.ndarray]:
@@ -231,7 +231,7 @@ class EntryTest(SuspectsTest):
 
     def hub(self) -> Hub:
         settings = Settings(cameras=[CameraConfig('Sala', 'rtsp://x')])
-        return Hub(settings, self.gallery, FakeDetector(), FakeRecognizer(), FakeQuality())
+        return Hub(settings, self.gallery, FakeDetector(), FakeRecognizer(), FakeQuality(), FakeLiveness())
 
     def test_enroll_with_the_name_of_someone_else(self):
         ana = self.add('Ana', 8)

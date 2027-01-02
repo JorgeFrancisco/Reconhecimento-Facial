@@ -19,7 +19,7 @@ from facerec.gallery.suspects import fingerprint
 from facerec.hub import Hub
 from facerec.second_opinion import MAX_CALLS, MIN_PAIRS, Doubt, Job, SecondOpinion, Worker
 
-from .helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from .helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 from tests.helpers import taken
 
 MODEL = EmbeddingModel('maior:teste', 512)
@@ -254,12 +254,12 @@ class EngineTest(Base):
         super().setUp()
         self.ana, _, self.big = self.person('Ana')
         self.person('Bia')
-        self.detector, self.recognizer, self.quality = FakeDetector(), FakeRecognizer(), FakeQuality()
+        self.detector, self.recognizer, self.quality, self.liveness = FakeDetector(), FakeRecognizer(), FakeQuality(), FakeLiveness()
         settings = Settings(cameras=[CameraConfig('Sala', 'x')], motion_sensitivity=0.0, idle_interval=0.0, quiet_interval=0.0, steady_interval=0.0)
         patch = mock.patch('facerec.engine.face_crop', lambda _f, _l: FRAME)
         patch.start()
         self.addCleanup(patch.stop)
-        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, self.quality, second=self.second)
+        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, self.quality, self.liveness, second=self.second)
         self.engine, self.now = self.hub.engines[0], time.time()
         self.unsure = with_similarity(self.ana.prototypes[0], 0.44)  # um só: a média de vários diferentes daria certeza
 
@@ -297,10 +297,10 @@ class EngineTest(Base):
         self.assertIn('Ana', taken(self.engine)[0]['texto'])
 
     def test_a_photo_or_infrared_is_never_asked(self):
-        self.quality.alive = 0.1
+        self.liveness.alive = 0.1
         self.see(self.doubtful(), 4, frontal=True)
         self.assertEqual(self.worker.jobs, [])
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         with mock.patch.object(type(self.engine.room_light), 'infrared', True, create=True):
             self.see(self.doubtful(), 4)
         self.assertEqual(self.worker.jobs, [])
@@ -341,7 +341,7 @@ class EngineTest(Base):
         self.assertEqual(self.second.count(cleo), 1)
 
     def test_off_nothing_changes(self):
-        hub = Hub(self.hub.settings, self.gallery, self.detector, self.recognizer, self.quality)
+        hub = Hub(self.hub.settings, self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
         self.engine = hub.engines[0]
         self.see(self.doubtful(), 4)
         hub.tick(self.now)

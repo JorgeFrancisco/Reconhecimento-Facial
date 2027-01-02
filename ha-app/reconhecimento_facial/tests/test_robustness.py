@@ -25,7 +25,7 @@ from facerec.history import History
 from facerec.gallery import GalleryStore
 from facerec.vision import camera as camera_module
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, on_disk
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, on_disk
 
 ITEM = {'id': 'FACE-AAAA0001', 'name': 'Ana', 'prototypes': [[1.0, 0.0]], 'recognitions': 3, 'created_at': 1.0,
         'photo_score': 200.0, 'photo_score_version': 6}
@@ -118,7 +118,7 @@ class AppTest(TempDataTest):
         storage.save_settings({'cameras': [{'room': c.room, 'source': c.source} for c in settings.cameras]})
         for name, value in (('load_settings', lambda: settings), ('limit_cpu', lambda n: None),
                             ('load_detector', lambda *a, **k: self.detector), ('load_recognizer', lambda: self.recognizer),
-                            ('QualityModels', FakeQuality), ('video_card_report', lambda: [])):
+                            ('QualityModels', FakeQuality), ('Liveness', FakeLiveness), ('video_card_report', lambda: [])):
             mock.patch.object(app_module, name, value).start()
         mock.patch.object(room_module, 'Camera', FakeCamera).start()
         mock.patch.object(mqtt_module, 'mqtt_service', lambda: {'host': 'x', 'port': 1}).start()

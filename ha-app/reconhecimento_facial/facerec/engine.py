@@ -27,6 +27,8 @@ from .false_faces import FalseFaces
 from .gallery import PHOTO_IMPROVEMENT, Gallery, Identity, Match
 from .gallery.sample import SampleInfo, info_of, merge_info, with_info
 from .guided import UNCLEAR, Guided, side_flaw
+from .liveness import ATTACK, INFRARED, MIN_LIVE, NO_MODEL, Liveness, Proof
+from .liveness import TOO_CLOSE as FACE_TOO_CLOSE
 from .log import error_text, log, note, record
 from .models import face_crop, face_embedding
 from .passages import (
@@ -45,7 +47,7 @@ from .vision.light import LOW, NORMAL, REF_LOW, LightReference, face_brightness,
 from .vision.dual import iou, refine_face, scale_face, stretch
 from .vision.motion import MotionGate
 from .vision.compact import CompactImage, around_face
-from .vision.quality import MIN_LIVE, QualityModels, face_crop_jpeg, face_side, is_frontal, sharpness_of, too_close
+from .vision.quality import QualityModels, face_crop_jpeg, face_side, is_frontal, sharpness_of
 
 __all__ = ['DETAIL_IDLE', 'Engine', 'FaceView', 'FrameResult']  # o que os outros módulos usam daqui
 
@@ -138,15 +140,15 @@ class Engine:
     _detail_wanted_at = _PartField('detail_watch', 'wanted_at')
 
     def __init__(self, settings: Settings, camera: CameraConfig, gallery: Gallery, detector, recognizer,
-                 quality: QualityModels, enrollment: Enrollment, guided: Guided,
+                 quality: QualityModels, liveness: Liveness, enrollment: Enrollment, guided: Guided,
                  light_reference: LightReference | None = None, refiner=None) -> None:
         self.settings, self.camera = settings, camera
         self.refiner = refiner  # detector pequeno para achar o rosto no recorte do stream principal
         self.room_light = RoomLight(camera, light_reference)
         self._light_at = float('-inf')  # última medida da luz
         self.gallery, self.enrollment, self.guided = gallery, enrollment, guided
-        self.detector, self.recognizer, self.quality = detector, recognizer, quality
-        self.confirmer = Confirmer(settings, gallery, quality, camera.room, camera.slug)  # pessoa confirmada (desligado por padrão)
+        self.detector, self.recognizer, self.quality, self.liveness = detector, recognizer, quality, liveness
+        self.confirmer = Confirmer(settings, gallery, quality, liveness, camera.room, camera.slug)  # pessoa confirmada (desligado por padrão)
         self.tracker = Tracker()
         self.presence = Presence(settings.presence_timeout)
         self.motion = MotionGate(settings.motion_sensitivity)
@@ -911,23 +913,24 @@ class Engine:
         imagem em seguida deixaria quadros da foto nela.
         """
         track.not_live = ''
-        if self.room_light.infrared:  # o modelo foi treinado com imagem colorida
-            return
-        if too_close(frame, face):
-            track.not_live = 'perto_demais (sem espaço em volta do rosto para a prova de vida)'
-            return
         try:
-            live = self.quality.live(frame, face)
+            proof = self.liveness.check(frame, face, bool(self.room_light.infrared))
         except Exception as e:  # noqa: BLE001 - sem a prova de vida não aprende, mas a presença segue
-            live = None
+            proof = Proof(NO_MODEL)
             if (text := error_text(t('prova de vida em {room}', room=self.camera.room), e)) is not None:
                 log(text)
+        if proof.result == INFRARED:
+            return
+        if proof.result == FACE_TOO_CLOSE:
+            track.not_live = 'perto_demais (sem espaço em volta do rosto para a prova de vida)'
+            return
+        live = proof.score
         if live is None:
             track.not_live = NO_LIVENESS
             return
         track.still_photo.read(live, box_of(face))
         self.photo_places.read(live, box_of(face), track.seen)
-        if live < MIN_LIVE:
+        if proof.result == ATTACK:
             track.not_live = f'foto_ou_tela (rosto de verdade {live:.0%}, mínimo {MIN_LIVE:.0%})'
             track.forget_good()
             if not self.enrollment.belongs_to_candidate(track):

@@ -29,6 +29,7 @@ from facerec.config import CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.gallery import Gallery, GalleryRefused, PeopleStore
 from facerec.device import CPU, NAMES, Devices
+from facerec.liveness import Liveness
 from facerec.log import log
 from facerec.models import DETECTORS, REFINE_SIZE, WIDE, limit_cpu, load_detector, load_mesher, load_recognizer, recognizer_model
 from facerec.render import LIVE_CROP, square_crop
@@ -201,7 +202,7 @@ def main() -> None:
         return
     cache: dict = {}
     detector, refiner = load_detectors(settings, source, cache)
-    hub = Hub(settings, gallery, detector, load_recognizer(), QualityModels(), refiner=refiner)
+    hub = Hub(settings, gallery, detector, load_recognizer(), QualityModels(), Liveness(), refiner=refiner)
     if args.rename:
         print(hub.rename(*args.rename))
         return

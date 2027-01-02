@@ -38,6 +38,7 @@ from facerec.history import LIGHT, PRESENCE, History, Person  # noqa: E402
 from facerec.hub import Hub  # noqa: E402
 from facerec.i18n import capital, joined, moment, number, t  # noqa: E402
 from facerec.gallery import Gallery, GalleryRefused  # noqa: E402
+from facerec.liveness import Liveness  # noqa: E402
 from facerec.log import error_text, keep_records, log, speak  # noqa: E402
 from facerec.database import DatabaseFailure, NewerDatabase
 from facerec.device import Devices, start_on_card  # noqa: E402
@@ -227,8 +228,10 @@ class HomeAssistantApp:
         quality = QualityModels()
         cpu.model(quality, t('qualidade'), 'face_quality', 'learn_check', 'photo_score', 'covered')
         cpu.model(quality, t('ângulo'), 'angles')
-        cpu.model(quality, t('prova de vida'), 'live')
+        liveness = Liveness()
+        cpu.model(liveness, t('prova de vida'), 'score')
         self.together.model(quality, *MODEL_METHODS)
+        self.together.model(liveness, 'score')
         began = time.perf_counter()
         self.gallery = open_gallery(s)
         opened = 1000 * (time.perf_counter() - began)
@@ -238,7 +241,7 @@ class HomeAssistantApp:
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
         self.history = History(storage.HISTORY, s.history_days, self.gallery.index.names)
         self.record_start(opened)
-        self.hub = Hub(s, self.gallery, detector, recognizer, quality, self.history.light_days(), refiner,
+        self.hub = Hub(s, self.gallery, detector, recognizer, quality, liveness, self.history.light_days(), refiner,
                        open_second(s, self.gallery, devices))
         s.shared = s.shared or (s.cameras[0].slug if s.cameras else mode.SHARED)
         self.pub = Publisher(s.cameras, s.shared)

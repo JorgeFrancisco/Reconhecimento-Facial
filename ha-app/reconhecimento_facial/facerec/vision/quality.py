@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from typing import TYPE_CHECKING
 
 import cv2
@@ -11,20 +10,15 @@ import numpy as np
 
 from ..gallery import MIN_PHOTO_SCORE, PHOTO_IMPROVEMENT
 from ..i18n import t
-from ..log import error_text, log
 from ..render import TILE, square_crop, to_jpeg
 
 if TYPE_CHECKING:  # só para os tipos: em uso, cada modelo é importado na primeira vez
     from uniface import EDifFIQA, FaceAttribNet, FairFace, FaceMesh, HeadPose
-    from uniface.spoofing import MiniFASNet
 
 GOOD_PHOTO_SCORE = 400.0  # foto boa: as boas ficam entre 400 e 800
 LEARN_MIN_QUALITY = 0.35  # eDifFIQA mínimo para aprender (padrão da opção learn_min_quality; 0,75 ou mais = ótima)
-MIN_LIVE = 0.8  # probabilidade (MiniFASNet) a partir da qual é rosto de verdade, não foto ou tela
-MIN_SURROUNDINGS = 1.8  # imagem / rosto: com menos que isso, a borda do celular fica de fora e a tela passa por rosto
-LIVE_RETRY = 600.0  # s até tentar carregar a prova de vida de novo, se falhou (ex.: sem internet para baixar)
 # métodos do QualityModels que rodam modelos (podem rodar em várias câmeras ao mesmo tempo, ver together.py)
-MODEL_METHODS = ('angles', 'live', 'is_child', 'covered', 'photo_score', 'face_quality', 'learn_check')
+MODEL_METHODS = ('angles', 'is_child', 'covered', 'photo_score', 'face_quality', 'learn_check')
 # cada olho nos 478 pontos da malha: os dois cantos e o centro da íris
 EYES = ((33, 133, 468), (362, 263, 473))
 # altura da íris em relação à linha dos cantos, em larguras do olho (positivo = abaixo). Medido em 2.500 rostos
@@ -38,17 +32,6 @@ COVERED = 0.5  # probabilidade (FaceAttribNet) a partir da qual o rosto conta co
 def face_side(face) -> float:
     x1, y1, x2, y2 = face.bbox[:4]
     return float(max(x2 - x1, y2 - y1))
-
-
-def too_close(frame: np.ndarray, face) -> bool:
-    """O rosto enche a imagem: a prova de vida não vê o que há em volta dele e não vale.
-
-    Medido com foto e vídeo no celular, na webcam (27/12/2026): com a imagem até 1,7 vez o rosto, a tela às
-    vezes passou por rosto de verdade; acima disso, nunca. O rosto real, na distância normal, fica de 2 para cima.
-    """
-    x1, y1, x2, y2 = face.bbox[:4]
-    height, width = frame.shape[:2]
-    return bool(height < MIN_SURROUNDINGS * (y2 - y1) or width < MIN_SURROUNDINGS * (x2 - x1))
 
 
 def is_frontal(face) -> bool:
@@ -170,9 +153,6 @@ class QualityModels:
         self._quality: EDifFIQA | None = None
         self._attributes: FaceAttribNet | None = None
         self._mesh: FaceMesh | None = None
-        self._spoofer: MiniFASNet | None = None
-        self._spoofer_loading: threading.Thread | None = None
-        self._spoofer_retry_at = 0.0
         self._age: FairFace | None = None
         self._loading = threading.Lock()  # duas câmeras precisando do mesmo modelo: ele é carregado uma vez
 
@@ -217,31 +197,6 @@ class QualityModels:
         """Ângulo da cabeça em relação à câmera, em graus: (vertical, lateral)."""
         _, pitch, yaw = gaze_factor(self.head_pose, frame, face)
         return pitch, yaw
-
-    def _load_spoofer(self) -> None:
-        try:
-            from uniface.spoofing import MiniFASNet
-
-            self._spoofer = MiniFASNet()
-        except Exception as e:  # noqa: BLE001 - sem o modelo, nada é aprendido, mas o reconhecimento segue
-            if (text := error_text(t('carregar a prova de vida'), e)) is not None:
-                log(text)
-
-    def live(self, frame: np.ndarray, face) -> float | None:
-        """Probabilidade de ser um rosto de verdade, não foto ou tela (MiniFASNet). None: ainda sem o modelo.
-
-        Ele carrega numa thread: na primeira vez é baixado, e uma internet lenta pararia as câmeras.
-        """
-        if self._spoofer is None:
-            with self._loading:
-                now = time.monotonic()
-                if self._spoofer_loading is None or (not self._spoofer_loading.is_alive() and now >= self._spoofer_retry_at):
-                    self._spoofer_retry_at = now + LIVE_RETRY
-                    self._spoofer_loading = threading.Thread(target=self._load_spoofer, daemon=True)
-                    self._spoofer_loading.start()
-            return None
-        result = self._spoofer.predict(frame, face.bbox)
-        return float(result.confidence) if result.is_real else 0.0
 
     def is_child(self, frame: np.ndarray, face) -> bool:
         """Parece ter menos de 10 anos (FairFace). A idade exata do AgeGender erra muito em criança."""

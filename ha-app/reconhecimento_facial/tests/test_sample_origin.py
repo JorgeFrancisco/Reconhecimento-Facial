@@ -19,7 +19,7 @@ from facerec.gallery.suspects import Strong
 from facerec.gallery.suspended import file_text, read_file
 from facerec.hub import Hub
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, sample_of, with_similarity
+from tests.helpers import FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, on_disk, open_gallery, random_person, sample_of, with_similarity
 
 INFO = SampleInfo('Sala', 1000.0, GUIDED, 1, 140, -3.5, 7.0, 120.5, 0.61)
 
@@ -198,10 +198,10 @@ class CameraTest(Base):
     def setUp(self):
         super().setUp()
         self.gallery = self.open()
-        self.person, self.quality = random_person(), FakeQuality()
+        self.person, self.quality, self.liveness = random_person(), FakeQuality(), FakeLiveness()
         self.quality.pose = (-8.0, 12.0)
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
-        self.hub = Hub(Settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        self.hub = Hub(Settings(), self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
         self.now = 1000.0
 
     def play(self, seconds: float, emb=None):

@@ -15,6 +15,7 @@ from .enrollment import Enrollment
 from .gallery import Gallery, Identity
 from .guided import Guided
 from .joining import JoinPreview, preview
+from .liveness import Liveness
 from .log import log, note
 from .photo_swap import PhotoSwap
 from .second_opinion import SecondOpinion
@@ -26,7 +27,7 @@ PHOTOS_PER_TICK = 0.005  # s de cada volta do laço para conferir as fotos guard
 
 
 class Hub:
-    def __init__(self, settings: Settings, gallery: Gallery, detector, recognizer, quality: QualityModels,
+    def __init__(self, settings: Settings, gallery: Gallery, detector, recognizer, quality: QualityModels, liveness: Liveness,
                  light_days: dict | None = None, refiner=None, second: SecondOpinion | None = None) -> None:
         """`light_days`: minutos guardados da referência de luz de cada câmera, pelo slug do ambiente.
 
@@ -41,7 +42,7 @@ class Hub:
         light_days = light_days or {}
         self.light_references = {c.slug: LightReference(light_days.get(c.slug)) for c in settings.cameras}
         self.engines = [
-            Engine(settings, camera, gallery, detector, recognizer, quality, self.enrollment, self.guided,
+            Engine(settings, camera, gallery, detector, recognizer, quality, liveness, self.enrollment, self.guided,
                    self.light_references[camera.slug], refiner)
             for camera in settings.cameras
         ]

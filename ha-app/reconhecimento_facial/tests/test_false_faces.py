@@ -13,7 +13,7 @@ from facerec.guided import CROWD
 from facerec.hub import Hub
 from facerec.pace import ACTIVE_AFTER_TRIGGER
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 IMAGE = np.zeros((1080, 1920, 3), np.uint8)
 IMAGE[:] = (90, 140, 200)
@@ -70,7 +70,7 @@ class GuidedWithAnObjectTest(unittest.TestCase):
         recognizer.embeddings = {1000 + 140 * 0.3: self.ana, 100 + 140 * 0.3: self.other}
         settings = Settings(recheck_interval=0.0, steady_interval=0.0)
         settings.cameras[0].detect_source = 'rtsp://cam/sub'
-        self.hub = Hub(settings, self.gallery, self.detector, recognizer, FakeQuality(), refiner=FakeDetector())
+        self.hub = Hub(settings, self.gallery, self.detector, recognizer, FakeQuality(), FakeLiveness(), refiner=FakeDetector())
         self.engine, self.now = self.hub.engines[0], 1000.0
 
     def run_frames(self, frames, second, found):

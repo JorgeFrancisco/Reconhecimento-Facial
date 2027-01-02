@@ -13,7 +13,7 @@ from facerec.config import Settings, clean_name, parse_fixed_names
 from facerec.gallery import Gallery
 from facerec.hub import Hub
 
-from tests.helpers import open_gallery, FakeDetector, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import open_gallery, FakeDetector, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 
 class CleanNameTest(unittest.TestCase):
@@ -40,7 +40,7 @@ class RenameTest(unittest.TestCase):
         directory = Path(self.tmp.name)
         self.gallery = open_gallery(directory)
         self.ana = self.gallery.enroll([sample_of(random_person())], 'Ana')
-        self.hub = Hub(Settings(), self.gallery, FakeDetector(), FakeRecognizer(), FakeQuality())
+        self.hub = Hub(Settings(), self.gallery, FakeDetector(), FakeRecognizer(), FakeQuality(), FakeLiveness())
 
     def tearDown(self):
         self.tmp.cleanup()

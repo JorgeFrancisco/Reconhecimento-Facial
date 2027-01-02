@@ -13,7 +13,7 @@ from facerec.render import face_boxes
 from facerec.vision import dual
 from facerec.vision.compact import CompactImage
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 SUB = np.zeros((480, 640, 3), np.uint8)  # secundário: 640x480 com a imagem 16:9 achatada
 SUB[:] = (90, 140, 200)
@@ -82,7 +82,7 @@ class DualEngineTest(unittest.TestCase):
         self.refiner = OffsetDetector()
         settings = Settings(recheck_interval=0.0, steady_interval=0.0)
         settings.cameras[0].detect_source = 'rtsp://cam/sub'
-        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality(), refiner=self.refiner)
+        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality(), FakeLiveness(), refiner=self.refiner)
         self.engine = self.hub.engines[0]
         self.now = 1000.0
 

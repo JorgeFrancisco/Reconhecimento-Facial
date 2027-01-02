@@ -13,7 +13,7 @@ import numpy as np
 from facerec.config import Settings
 from facerec.hub import Hub
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 
 STEP = 1.0
 VISIT = 12  # imagens por visita: já reconhecido, o rosto só é conferido a cada 2 s, e aprender pede 4 conferências
@@ -38,7 +38,7 @@ class LearningDriftTest(unittest.TestCase):
 
     def visits(self, people, rounds=40):
         """Cada pessoa passa `rounds` vezes pela câmera, cada vez num ângulo; devolve os nomes dados a cada uma."""
-        engine = Hub(self.settings, self.gallery, self.detector, self.recognizer, FakeQuality()).engines[0]
+        engine = Hub(self.settings, self.gallery, self.detector, self.recognizer, FakeQuality(), FakeLiveness()).engines[0]
         names = [set() for _ in people]
         face = FakeFace(100, 100, 120)
         for _ in range(rounds):

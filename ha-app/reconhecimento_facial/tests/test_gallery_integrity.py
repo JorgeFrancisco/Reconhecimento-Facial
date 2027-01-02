@@ -19,7 +19,7 @@ from facerec.gallery import EmbeddingModel, Gallery, OtherModelError, PeopleStor
 from facerec.gallery.clean import clean_sample
 from facerec.hub import Hub
 from facerec.models import recognizer_model
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 MODEL = EmbeddingModel('modelo:a', 512)
 FULL = OSError(28, 'No space left on device')
@@ -199,7 +199,7 @@ class FullDiskTest(IntegrityTest):
         self.gallery = self.filled()
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
         self.hub = Hub(Settings(recheck_interval=0.0, steady_interval=0.0), self.gallery, self.detector,
-                       self.recognizer, FakeQuality())
+                       self.recognizer, FakeQuality(), FakeLiveness())
         self.now = 1000.0
 
     def see(self, person, x, frames):

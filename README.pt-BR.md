@@ -101,6 +101,7 @@ ha-app/reconhecimento_facial/
     detail_watch.py        com dois streams, quando abrir o principal e quando o leitor dele travou
     presence.py            quem está no ambiente
     confirm.py             pessoa confirmada, com regras mais rigorosas
+    liveness.py            prova de vida: rosto de verdade, ou foto ou tela
     second_opinion.py      segundo modelo, para os rostos em dúvida
     enrollment.py          pessoa nova, oferta de cadastro e visitantes
     guided.py, photo_swap.py   Juntar amostras e Trocar foto

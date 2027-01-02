@@ -11,7 +11,7 @@ from facerec.hub import Hub
 from facerec.models import face_embedding
 from facerec.tracking import SHARP_SECONDS, Track
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, with_similarity
 
 SHARP, BLURRED = 22.0, 12.0  # tamanho do vetor num rosto nítido e num borrado
 STEP = 0.2
@@ -78,7 +78,7 @@ class EngineSharpFramesTest(unittest.TestCase):
         self.ana = random_person()
         gallery.enroll([with_similarity(self.ana, 0.97) for _ in range(8)], 'Ana')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
-        self.engine = Hub(Settings(), gallery, self.detector, self.recognizer, FakeQuality()).engines[0]
+        self.engine = Hub(Settings(), gallery, self.detector, self.recognizer, FakeQuality(), FakeLiveness()).engines[0]
         self.now = 1000.0
 
     def see(self, emb: np.ndarray, norm: float, frontal: bool = True) -> list:

@@ -20,7 +20,7 @@ from facerec.tracking import Tracker
 
 from tests.helpers import (
     open_gallery,
-    FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity,
+    FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity,
 )
 from tests.helpers import taken
 
@@ -78,8 +78,8 @@ class EngineTest(unittest.TestCase):
         self.ana, self.bia = random_person(), random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
-        self.detector, self.recognizer, self.quality = FakeDetector(), FakeRecognizer(), FakeQuality()
-        self.hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        self.detector, self.recognizer, self.quality, self.liveness = FakeDetector(), FakeRecognizer(), FakeQuality(), FakeLiveness()
+        self.hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
         self.engine = self.hub.engines[0]
         self.now = 1000.0
 
@@ -212,12 +212,12 @@ class EngineTest(unittest.TestCase):
     def test_photo_or_screen_is_recognized_but_never_learned(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()
         before = len(ana.prototypes)
-        for self.quality.alive, reason in ((0.0, 'foto_ou_tela'), (None, 'sem_prova_de_vida')):
+        for self.liveness.alive, reason in ((0.0, 'foto_ou_tela'), (None, 'sem_prova_de_vida')):
             for _ in range(80):
                 self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
             self.assertIn(reason, self.engine.stats['learn_refused'])
         self.assertEqual(len(ana.prototypes), before)
-        self.quality.alive = 0.95  # o rosto de verdade volta a ser aprendido
+        self.liveness.alive = 0.95  # o rosto de verdade volta a ser aprendido
         for _ in range(80):
             self.step(FakeFace(100, 100), emb)
         self.assertEqual(len(ana.prototypes), before + 1)
@@ -226,12 +226,12 @@ class EngineTest(unittest.TestCase):
         ana = self.gallery.by_name('Ana')
         first = ana.prototypes[0]
         photo, real = self.learnable(), self.learnable()
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         for _ in range(20):
             self.step(FakeFace(100, 100), photo)
         track = self.engine.tracker.tracks[0]
         self.assertEqual(track.good_embs, [])
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         for _ in range(3):  # a mesma trilha: a pessoa entra no lugar da foto
             self.step(FakeFace(100, 100), real)
         self.assertEqual(len(track.good_embs), 3)
@@ -252,7 +252,7 @@ class EngineTest(unittest.TestCase):
 
     def test_photo_does_not_open_the_offer(self):
         for alive, side in ((0.0, 120), (0.95, 330)):
-            self.quality.alive, stranger = alive, random_person()
+            self.liveness.alive, stranger = alive, random_person()
             for _ in range(40 if alive else 15):  # a foto parada é ignorada a partir de 20 leituras
                 view = self.step(FakeFace(100, 100, side), stranger)
                 self.hub.tick()
@@ -266,11 +266,11 @@ class EngineTest(unittest.TestCase):
     def test_photo_of_a_visitor_does_not_reopen_the_offer(self):
         visitor = random_person()
         self.gallery.enroll([sample_of(visitor) for _ in range(8)])
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         for _ in range(10):
             self.assertTrue(self.step(FakeFace(100, 100), sample_of(visitor)).known)
         self.assertIsNone(self.hub.enrollment.candidate)
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         self.step(FakeFace(100, 100), sample_of(visitor))
         self.assertIsNotNone(self.hub.enrollment.candidate)
 
@@ -279,23 +279,23 @@ class EngineTest(unittest.TestCase):
         self.stranger_offer(stranger)
         candidate = self.hub.enrollment.candidate
         before = len(candidate.samples)
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.step(FakeFace(100, 100), stranger)
         self.assertEqual(len(candidate.samples), before)
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         self.step(FakeFace(100, 100), stranger)
         self.assertIs(self.hub.enrollment.candidate, candidate)
         self.assertEqual(len(candidate.samples), before + 1)
 
     def test_without_the_liveness_model_the_offer_still_works(self):
-        self.quality.alive = None
+        self.liveness.alive = None
         self.stranger_offer(random_person())
         self.assertTrue(self.hub.enrollment.active)
 
     def test_failing_liveness_does_not_stop_the_presence(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()
         before = len(ana.prototypes)
-        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('modelo')), \
+        with mock.patch.object(self.liveness, 'score', side_effect=RuntimeError('modelo')), \
                 mock.patch('facerec.engine.log') as logged:
             for _ in range(20):
                 self.assertEqual(self.step(FakeFace(100, 100), emb).title, 'Ana')
@@ -304,7 +304,7 @@ class EngineTest(unittest.TestCase):
 
     def test_infrared_learns_without_the_liveness_check(self):
         ana, emb = self.gallery.by_name('Ana'), self.learnable()
-        before, self.quality.alive = len(ana.all_prototypes), 0.0
+        before, self.liveness.alive = len(ana.all_prototypes), 0.0
         with mock.patch('facerec.room_light.RoomLight.infrared', new_callable=mock.PropertyMock, return_value=True):
             for _ in range(8):
                 self.step(FakeFace(100, 100), emb)
@@ -351,7 +351,7 @@ class EngineTest(unittest.TestCase):
             with self.subTest(size=content and len(content)):
                 ana.photo_score = 800.0
                 path.unlink(missing_ok=True) if content is None else path.write_bytes(content)
-                hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+                hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
                 self.assertEqual(ana.photo_score, 800.0)  # a partida não espera por isso
                 hub.tick(1000.0)
                 self.assertEqual(ana.photo_score, score)
@@ -360,7 +360,7 @@ class EngineTest(unittest.TestCase):
     def test_photos_are_checked_a_few_at_a_time(self):
         for n in range(3):
             self.gallery.enroll([sample_of(random_person())], f'Pessoa {n}').photo_score = 500.0
-        hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality)
+        hub = Hub(self.settings(), self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
         gone = self.gallery.by_name('Pessoa 1')
         self.gallery.delete([gone.id])
         with mock.patch('facerec.hub.PHOTOS_PER_TICK', 0.0):
@@ -777,7 +777,7 @@ class EngineTest(unittest.TestCase):
     # ------------------------------------------------ foto numa tela ---
     def watch_photo(self, frames=30, alive=0.0, step=0):
         """Rosto bom e desconhecido que não passa na prova de vida; `step`: quanto ele anda por quadro."""
-        face, self.quality.alive = random_person(), alive
+        face, self.liveness.alive = random_person(), alive
         return face, [self.frame_with(FakeFace(300 + n * step, 200, 40), sample_of(face, 0.02)) for n in range(frames)]
 
     def test_still_photo_is_ignored_and_leaves_the_room_empty(self):
@@ -800,15 +800,15 @@ class EngineTest(unittest.TestCase):
 
     def test_one_live_reading_starts_the_count_again(self):
         face, _shown = self.watch_photo(15)
-        self.quality.alive = 0.9
+        self.liveness.alive = 0.9
         self.frame_with(FakeFace(300, 200, 40), sample_of(face, 0.02))
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         for _ in range(15):
             self.assertTrue(self.frame_with(FakeFace(300, 200, 40), sample_of(face, 0.02)))
 
     def test_person_in_the_place_of_the_photo_is_seen_again(self):
         self.watch_photo()
-        self.quality.alive, view = 0.95, None
+        self.liveness.alive, view = 0.95, None
         for _ in range(16):  # até a próxima conferência (3 s)
             faces = self.frame_with(FakeFace(300, 200, 40), sample_of(self.ana))
             view = faces[0] if faces else view
@@ -816,7 +816,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(view.title, 'Ana')
 
     def test_recognized_person_who_fails_the_liveness_keeps_the_name(self):
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         shown = [self.frame_with(FakeFace(300, 200, 40), sample_of(self.ana)) for _ in range(40)]
         self.assertTrue(all(faces and faces[0].title == 'Ana' for faces in shown[2:]))
 
@@ -864,7 +864,7 @@ class EngineTest(unittest.TestCase):
 
     def test_photo_on_a_screen_does_not_stop_the_guided_capture(self):
         weak, seen_here = self.guided_setup()
-        photo, self.quality.alive_at = random_person(), {400.0: 0.0}
+        photo, self.liveness.alive_at = random_person(), {400.0: 0.0}
         for n in range(170):
             if n == 40:  # a foto já estava na tela
                 self.hub.start_guided(weak.id, self.now)
@@ -1577,7 +1577,7 @@ class TwoRoomsTest(unittest.TestCase):
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.detector, self.recognizer = FakeDetector(), FakeRecognizer()
         settings = Settings(cameras=[CameraConfig('Sala', 'a'), CameraConfig('Escritório', 'b')])
-        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality())
+        self.hub = Hub(settings, self.gallery, self.detector, self.recognizer, FakeQuality(), FakeLiveness())
         self.sala, self.escritorio = self.hub.engines
         self.now = 1000.0
 

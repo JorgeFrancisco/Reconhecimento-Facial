@@ -13,7 +13,7 @@ from facerec.config import OPTION_KEYS, CameraConfig, Settings
 from facerec.hub import Hub
 from facerec.together import Together, cameras_at_once, cores_per_model
 
-from .helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from .helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 ROOMS = ('Sala', 'Quarto', 'Cozinha', 'Varanda')
 
@@ -142,7 +142,7 @@ class SameResultTest(unittest.TestCase):
         together.model(detector, 'detect')
         together.model(recognizer, 'get_embedding')
         settings = Settings(cameras=[CameraConfig(room, 'rtsp://x') for room in ROOMS], recheck_interval=0)
-        hub = Hub(settings, gallery, detector, recognizer, FakeQuality())
+        hub = Hub(settings, gallery, detector, recognizer, FakeQuality(), FakeLiveness())
         seen: dict = {room: [] for room in ROOMS}
         frame = np.full((480, 1200, 3), 120, np.uint8)
         for step in range(12):

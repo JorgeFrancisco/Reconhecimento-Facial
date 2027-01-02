@@ -14,7 +14,7 @@ from facerec.gallery import MAX_PROTOTYPES
 from facerec.hub import Hub
 from facerec.refusal_log import MAX_LINES, WINDOW, RefusalLog
 
-from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
+from tests.helpers import open_gallery, FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, with_similarity
 
 STEP = 0.25
 
@@ -50,11 +50,11 @@ class ConfirmTest(unittest.TestCase):
         self.ana, self.bia, self.stranger = random_person(), random_person(), random_person()
         self.gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         self.gallery.enroll([sample_of(self.bia) for _ in range(8)], 'Bia')
-        self.detector, self.recognizer, self.quality = FakeDetector(), FakeRecognizer(), StrictQuality()
+        self.detector, self.recognizer, self.quality, self.liveness = FakeDetector(), FakeRecognizer(), StrictQuality(), FakeLiveness()
         self.settings = Settings(confirm_people=True)
         if self.dual:
             self.settings.cameras[0].detect_source = 'rtsp://cam/sub'
-        self.hub = Hub(self.settings, self.gallery, self.detector, self.recognizer, self.quality)
+        self.hub = Hub(self.settings, self.gallery, self.detector, self.recognizer, self.quality, self.liveness)
         self.engine = self.hub.engines[0]
         self.now = 1000.0
 
@@ -123,7 +123,7 @@ class ConfirmTest(unittest.TestCase):
         self.refused('qualidade')
 
     def test_photo_or_screen(self):
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.refused('prova_de_vida')
 
     def test_phone_against_the_camera(self):
@@ -133,7 +133,7 @@ class ConfirmTest(unittest.TestCase):
         self.assertTrue(self.play(5, self.ana, face=FakeFace(100, 100, 480 / 2)))
 
     def test_model_still_loading(self):
-        self.quality.alive = None
+        self.liveness.alive = None
         self.refused('sem_prova_de_vida')
 
     def test_infrared(self):
@@ -175,7 +175,7 @@ class ConfirmTest(unittest.TestCase):
         return [c.args[0] for c in log.call_args_list if 'Não confirmou' in c.args[0]]
 
     def test_refusal_is_logged_with_what_was_measured(self):
-        self.quality.alive, self.quality.pose = 0.4, (-10.0, 5.0)
+        self.liveness.alive, self.quality.pose = 0.4, (-10.0, 5.0)
         lines = self.refusals(1, self.ana)
         self.assertTrue(lines)
         for part in ('prova_de_vida', 'rosto de verdade 40%', 'rosto 120 px em 25% x 33%',
@@ -184,11 +184,11 @@ class ConfirmTest(unittest.TestCase):
 
     def test_fall_of_a_confirmation_is_logged(self):
         self.play(3, self.ana)
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.assertIn('rosto de verdade 0%', self.refusals(3, self.ana)[0])
 
     def test_logged_refusals_have_a_limit_per_minute(self):
-        refusals = RefusalLog(self.quality, 'Sala')
+        refusals = RefusalLog(self.quality, self.liveness, 'Sala')
         with mock.patch('facerec.log.log') as log:
             for i in range(MAX_LINES + 10):
                 refusals.write(image(), FakeFace(100, 100), 'semelhança', 0.5, 1000.0 + i / 10)
@@ -198,21 +198,21 @@ class ConfirmTest(unittest.TestCase):
 
     def test_error_in_the_log_does_not_change_the_confirmation(self):
         with mock.patch('facerec.refusal_log.face_brightness', side_effect=RuntimeError('x')):
-            self.quality.alive = 0.4
+            self.liveness.alive = 0.4
             self.play(1, self.ana)
-            self.quality.alive = 0.95
+            self.liveness.alive = 0.95
             self.assertEqual(len(self.play(3, self.ana)), 1)
 
     def test_expired_confirmation_does_not_fall_again_when_the_person_returns(self):
         # o primeiro quadro da volta chega à conferência antes de a presença reconhecer a pessoa
         self.assertEqual(len(self.play(4, self.ana)), 1)
         self.play(confirm.REARM + 1)
-        confirmer, self.quality.alive = self.engine.confirmer, 0.3
+        confirmer, self.liveness.alive = self.engine.confirmer, 0.3
         with mock.patch('facerec.log.log') as log:
             confirmer.check(image(), FakeFace(100, 100, 120), sample_of(self.ana), 99, self.now, reliable=True,
                             synced=True, infrared=False)
         self.assertFalse([c for c in log.call_args_list if 'não está mais' in c.args[0]])
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         self.assertEqual(len(self.play(4, self.ana)), 1)
 
     def test_turned_off_in_this_camera(self):
@@ -225,26 +225,26 @@ class ConfirmTest(unittest.TestCase):
 
     def test_photo_in_the_place_of_the_person_ends_the_confirmation(self):
         self.play(4, self.ana)
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.play(3, self.ana)  # a foto dela: a próxima conferência já recusa
         self.assertEqual(self.names(), [])
         self.assertIn('Ana', self.engine.presence.seen)  # a presença não muda
         self.assertEqual(self.play(5, self.ana), [])
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         self.assertEqual(len(self.play(4, self.ana)), 1)
 
     def test_frame_where_the_liveness_does_not_count_keeps_the_confirmation(self):
         self.play(4, self.ana)
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.play(3, self.ana, face=FakeFace(100, 100, 50))  # longe
         self.assertEqual(self.names(), ['Ana'])
-        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('falhou')):
+        with mock.patch.object(self.liveness, 'score', side_effect=RuntimeError('falhou')):
             self.play(3, self.ana)
         self.assertEqual(self.names(), ['Ana'])
 
     def assert_falls_without_proof(self, play):
         self.assertEqual(len(self.play(4, self.ana)), 1)
-        self.quality.alive = 0.0  # a partir daqui é uma imagem dela
+        self.liveness.alive = 0.0  # a partir daqui é uma imagem dela
         play(confirm.PROOF_VALIDITY - 5)
         self.assertEqual(self.names(), ['Ana'])
         play(10)
@@ -268,7 +268,7 @@ class ConfirmTest(unittest.TestCase):
 
     def test_failing_model_does_not_keep_the_confirmation_forever(self):
         def play(seconds):
-            with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('falhou')):
+            with mock.patch.object(self.liveness, 'score', side_effect=RuntimeError('falhou')):
                 self.play(seconds, self.ana)
         self.assert_falls_without_proof(play)
 
@@ -304,9 +304,9 @@ class ConfirmTest(unittest.TestCase):
 
     def test_a_bad_frame_restarts_the_sequence(self):
         self.play(1, self.ana)
-        self.quality.alive = 0.0
+        self.liveness.alive = 0.0
         self.play(STEP, self.ana)
-        self.quality.alive = 0.95
+        self.liveness.alive = 0.95
         self.assertEqual(self.play(1, self.ana), [])
         self.assertEqual(len(self.play(3, self.ana)), 1)  # a próxima conferência começa outra
 
@@ -324,7 +324,7 @@ class ConfirmTest(unittest.TestCase):
         self.assertEqual(self.play(5, emb=sample_of(self.ana)), [])  # cópias da mesma imagem
 
     def test_failing_model_does_not_stop_the_presence(self):
-        with mock.patch.object(self.quality, 'live', side_effect=RuntimeError('sem modelo')):
+        with mock.patch.object(self.liveness, 'score', side_effect=RuntimeError('sem modelo')):
             self.refused('erro')
         self.assertIn('Ana', self.engine.presence.seen)
 

@@ -23,9 +23,10 @@ import numpy as np
 from .i18n import t
 from .config import Settings
 from .gallery import Gallery, Identity, Match
+from .liveness import ATTACK, REAL, TOO_CLOSE, Liveness
 from .log import error_text, log, note
 from .refusal_log import RefusalLog
-from .vision.quality import MIN_LIVE, QualityModels, face_side, too_close
+from .vision.quality import QualityModels, face_side
 
 FRAMES = 5  # quadros aprovados seguidos
 MIN_TIME = 1.0  # s entre o primeiro e o último deles
@@ -77,11 +78,12 @@ class _Visit:
 class Confirmer:
     """As sequências em andamento de uma câmera."""
 
-    def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, room: str, slug: str = '') -> None:
-        self.settings, self.gallery, self.quality, self.room = settings, gallery, quality, room
+    def __init__(self, settings: Settings, gallery: Gallery, quality: QualityModels, liveness: Liveness, room: str,
+                 slug: str = '') -> None:
+        self.settings, self.gallery, self.quality, self.liveness, self.room = settings, gallery, quality, liveness, room
         self.enabled = True  # desliga só esta câmera (`confirm_people` desliga todas)
         self.refused: Counter = Counter()  # por que os quadros não serviram (log de minuto)
-        self._refusals = RefusalLog(quality, room, slug)
+        self._refusals = RefusalLog(quality, liveness, room, slug)
         self._sequences: dict[int, _Sequence] = {}  # número da trilha -> sequência
         self._confirmed: dict[str, _Visit] = {}  # ID já confirmado nesta visita
         self.last: Confirmation | None = None  # a mais recente, mesmo depois de a pessoa sair
@@ -182,26 +184,26 @@ class Confirmer:
 
     def _still_real(self, frame, face, emb: np.ndarray, match: Match, now: float, usable: bool) -> None:
         """Já confirmada: uma prova de vida aprovada renova a confirmação; uma foto ou tela a derruba na hora."""
-        if not usable or face_side(face) < FACE_SIDE or too_close(frame, face):
+        if not usable or face_side(face) < FACE_SIDE:
             return  # a prova de vida não vale neste quadro
         try:
-            live = self.quality.live(frame, face)
+            proof = self.liveness.check(frame, face, infrared=False)  # `usable` já exclui o infravermelho
         except Exception as e:  # noqa: BLE001 - a confirmação segue até a última prova vencer
             if (text := error_text(t('pessoa confirmada {room}', room=self.room), e)) is not None:
                 log(text)
             return
         identity = match.identity
-        if identity is None or live is None:
+        if identity is None or proof.result not in (REAL, ATTACK):
             return
         visit = self._confirmed[identity.id]
-        if live >= MIN_LIVE:
+        if proof.result == REAL:
             if not np.array_equal(emb, visit.emb):
                 visit.proved, visit.emb = now, emb
         else:
             del self._confirmed[identity.id]
             self.refused['prova_de_vida'] += 1
             note(f'[{self.room}] {self.gallery.display_name(identity)} não está mais confirmado(a): foto ou tela')
-            self._refusals.write(frame, face, 'prova_de_vida', match.sim, now, live)
+            self._refusals.write(frame, face, 'prova_de_vida', match.sim, now, proof.score)
 
     def _refusal(self, frame, face, match: Match, reliable: bool, synced: bool,
                  infrared: bool) -> tuple[str, float]:
@@ -221,17 +223,17 @@ class Confirmer:
             return 'rosto_pequeno', 0.0
         if not reliable:
             return 'rosto_ruim', 0.0
-        if too_close(frame, face):
+        if self.liveness.obstacle(frame, face, infrared) == TOO_CLOSE:
             return 'perto_demais', 0.0
         pitch, yaw = self.quality.angles(frame, face)
         if abs(yaw) > MAX_YAW or abs(pitch) > MAX_PITCH:
             return 'ângulo', 0.0
         if not self.quality.learn_check(frame, face, s.learn_min_quality)[0]:
             return 'qualidade', 0.0
-        live = self.quality.live(frame, face)
-        if live is None:
+        proof = self.liveness.check(frame, face, infrared)
+        if proof.score is None:
             return 'sem_prova_de_vida', 0.0
-        return ('' if live >= MIN_LIVE else 'prova_de_vida'), live
+        return ('' if proof.result == REAL else 'prova_de_vida'), proof.score
 
     def _confirm(self, sequence: _Sequence, identity: Identity, now: float, child: bool) -> None:
         name = self.gallery.display_name(identity)

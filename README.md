@@ -101,6 +101,7 @@ ha-app/reconhecimento_facial/
     detail_watch.py        with two streams, when to open the main one and when its reader is stuck
     presence.py            who is in the room
     confirm.py             confirmed person, with stricter rules
+    liveness.py            liveness check: a real face, or a photo or screen
     second_opinion.py      second model, for doubtful faces
     enrollment.py          new person, enrollment offer and visitors
     guided.py, photo_swap.py   Collect samples and Change photo

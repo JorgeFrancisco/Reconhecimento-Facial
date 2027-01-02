@@ -21,7 +21,7 @@ from adapters.homeassistant.people import Refused
 from facerec import room as room_module
 from facerec.database import Database
 from facerec.gallery import Gallery
-from tests.helpers import FakeDetector, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import FakeDetector, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 from tests.test_robustness import FakeCamera, TempDataTest
 
 PASSWORD, OTHER = 'uma senha longa', 'outra senha longa'  # só dos testes
@@ -141,7 +141,7 @@ class StandaloneAppTest(TempDataTest):
         mock.patch.object(mode, 'STANDALONE', True).start()
         mock.patch.object(access_module, 'log', self.logged.append).start()
         for name, value in (('limit_cpu', lambda n: None), ('load_detector', lambda *a, **k: self.detector), ('load_recognizer', FakeRecognizer),
-                            ('QualityModels', FakeQuality), ('video_card_report', lambda: [])):
+                            ('QualityModels', FakeQuality), ('Liveness', FakeLiveness), ('video_card_report', lambda: [])):
             mock.patch.object(app_module, name, value).start()
         mock.patch.object(room_module, 'Camera', FakeCamera).start()
         self.start()

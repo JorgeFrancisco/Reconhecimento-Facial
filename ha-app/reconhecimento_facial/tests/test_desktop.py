@@ -29,7 +29,7 @@ from facerec.hub import Hub
 from facerec.render import square_crop
 from facerec.vision.quality import COVERED, QualityModels
 
-from tests.helpers import FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of
+from tests.helpers import FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of
 
 NET = 'rtsp://cam/principal'
 SUB = 'rtsp://cam/secundario'
@@ -122,7 +122,7 @@ class DesktopTest(unittest.TestCase):
         gallery.enroll([sample_of(self.ana) for _ in range(8)], 'Ana')
         cache = {}
         detector, refiner = desktop.load_detectors(settings, source, cache)
-        hub = Hub(settings, gallery, detector, self.recognizer, FakeQuality(), refiner=refiner)
+        hub = Hub(settings, gallery, detector, self.recognizer, FakeQuality(), FakeLiveness(), refiner=refiner)
         return desktop.DesktopApp(args, settings, hub, cache, source)
 
     def type(self, app, *keys, views=()):
@@ -186,7 +186,7 @@ class MainTest(DesktopTest):
         with mock.patch.object(sys, 'argv', ['app.py', '--data', str(self.data), *argv]), redirect_stdout(out), \
                 mock.patch.object(desktop, 'limit_cpu'), \
                 mock.patch.object(desktop, 'load_recognizer', lambda: self.recognizer), \
-                mock.patch.object(desktop, 'QualityModels', FakeQuality):
+                mock.patch.object(desktop, 'QualityModels', FakeQuality), mock.patch.object(desktop, 'Liveness', FakeLiveness):
             desktop.main()
         return out.getvalue()
 

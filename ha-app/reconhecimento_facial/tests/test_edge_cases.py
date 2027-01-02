@@ -22,7 +22,7 @@ from facerec.vision import camera as camera_module
 
 from tests.helpers import (
     open_gallery,
-    FakeDetector, FakeFace, FakeQuality, FakeRecognizer, random_person, sample_of, unit, with_similarity,
+    FakeDetector, FakeFace, FakeLiveness, FakeQuality, FakeRecognizer, random_person, sample_of, unit, with_similarity,
 )
 
 FRAME = np.full((480, 640, 3), (90, 140, 200), np.uint8)
@@ -45,7 +45,7 @@ class HubTest(unittest.TestCase):
         self.engine = self.hub.engines[0]
 
     def new_hub(self) -> Hub:
-        return Hub(Settings(), self.gallery, self.detector, self.recognizer, FakeQuality())
+        return Hub(Settings(), self.gallery, self.detector, self.recognizer, FakeQuality(), FakeLiveness())
 
     def visitor(self, name=None):
         """Oferta aberta de um visitante já guardado, ou de uma pessoa nova."""

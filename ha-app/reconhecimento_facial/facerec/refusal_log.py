@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from .i18n import t
+from .liveness import Liveness
 from .log import error_text, log, record
 from .records import REFUSALS
 from .vision.light import face_brightness
@@ -20,8 +21,8 @@ MAX_LINES = 30  # por câmera a cada WINDOW: as medidas extras custam, e o resto
 class RefusalLog:
     """Uma linha por quadro recusado, com o que se mede do rosto naquele quadro."""
 
-    def __init__(self, quality: QualityModels, room: str, slug: str = '') -> None:
-        self.quality, self.room, self.slug = quality, room, slug or room
+    def __init__(self, quality: QualityModels, liveness: Liveness, room: str, slug: str = '') -> None:
+        self.quality, self.liveness, self.room, self.slug = quality, liveness, room, slug or room
         self._start, self._lines = float('-inf'), 0
 
     def write(self, frame: np.ndarray, face, reason: str, sim: float, now: float, live: float | None = None) -> None:
@@ -36,7 +37,7 @@ class RefusalLog:
             x1, y1, x2, y2 = (float(v) for v in face.bbox[:4])
             pitch, yaw = self.quality.angles(frame, face)
             if live is None:
-                live = self.quality.live(frame, face)
+                live = self.liveness.score(frame, face)
             x, y, bright = (x1 + x2) / 2 / width, (y1 + y2) / 2 / height, face_brightness(frame, face)
             line = (f'[{self.room}] Não confirmou: {reason} | semelhança {sim:.2f}, rosto de verdade {"-" if live is None else f"{live:.0%}"}, '
                     f'rosto {face_side(face):.0f} px em {x:.0%} x {y:.0%}, ângulo lateral {yaw:.0f}° vertical {pitch:.0f}°, brilho {bright:.0f}')
