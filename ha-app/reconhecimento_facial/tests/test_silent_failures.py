@@ -43,7 +43,6 @@ class MainStreamTest(SilentTest):
         self.play(60)
         self.assertEqual(self.published('estado')[-1:], ['Sem câmera'])
         self.assertNotIn('Ninguém', self.published('estado'))
-        self.assertFalse(self.last('atributos')['camera_conectada'])
         self.main_works = True  # chegou a primeira imagem: volta sozinho
         self.detector.faces = []
         self.play(1)

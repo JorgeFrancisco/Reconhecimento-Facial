@@ -191,6 +191,8 @@ class Room:
         announce(cli, 'sensor', s, '_confirmada', self.device, f'sensor.pessoa_confirmada_no_ambiente_{s}', {
             'name': f'Pessoa confirmada no ambiente {c.room}', 'state_topic': f'{b}/confirmada',
             'value_template': '{{ value_json.texto }}', 'json_attributes_topic': f'{b}/confirmada',
+            # sem o texto, que já é o estado
+            'json_attributes_template': "{{ {'confianca': value_json.confianca, 'pessoas': value_json.pessoas, 'ultima': value_json.ultima} | tojson }}",
             'icon': 'mdi:account-check',
         })
         announce(cli, 'binary_sensor', s, '_regiao_invalida', self.device, f'binary_sensor.regiao_de_exclusao_invalida_{s}', {

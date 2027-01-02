@@ -591,11 +591,8 @@ class HomeAssistantApp:
         entities.state(
             'Desligado' if off else presence.text,
             {
-                'reconhecimento_ligado': not off,
                 'pessoas': presence.known,
                 'nao_identificado': presence.unidentified,
-                'desconhecidos': [n[len('Desconhecido (') : -1] for n in presence.unknown],
-                'camera_conectada': connected,
                 'erro': error or None,
             },
         )

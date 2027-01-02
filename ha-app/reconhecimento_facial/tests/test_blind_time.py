@@ -67,7 +67,6 @@ class OneStreamTest(BlindTest):
         back = self.drop(self.sala.video)
         self.play(30)
         self.assertEqual(self.states(), ['Ana', 'Sem câmera'])
-        self.assertFalse(self.last('atributos')['camera_conectada'])
         self.assertEqual(self.sala.entities.countdown, '—')
         back()
         self.play(2)

@@ -96,6 +96,10 @@ class SuffixListTest(unittest.TestCase):
             self.assertIn((f'{m.PREFIX}/{topic}', ''), published)
         used = {json.loads(p)[k] for t, p in published if t.endswith('/config') and p for k in ('state_topic', 'json_attributes_topic') if k in json.loads(p)}
         self.assertFalse(used & {t for t, p in published if p == ''})  # nenhum tópico em uso é apagado
+        confirmed = next(json.loads(p) for t, p in published if t.endswith('_sala_confirmada/config'))
+        self.assertNotIn('texto', confirmed['json_attributes_template'])  # já é o estado
+        for name in ('confianca', 'pessoas', 'ultima'):
+            self.assertIn(f"'{name}': value_json.{name}", confirmed['json_attributes_template'])
 
 
 class AcceptedCamerasTest(unittest.TestCase):

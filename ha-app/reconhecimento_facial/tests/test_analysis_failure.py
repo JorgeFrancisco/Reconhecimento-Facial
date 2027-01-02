@@ -92,8 +92,8 @@ class AnalysisFailureTest(base.AppTest):
         attributes = self.last('atributos')
         self.assertIn('RuntimeError', attributes.get('erro') or '')
         self.assertNotIn('segredo', attributes.get('erro'))
-        self.assertEqual((attributes['pessoas'], attributes['desconhecidos']), ([], []))
-        self.assertTrue(attributes['camera_conectada'] and attributes['reconhecimento_ligado'])
+        self.assertEqual(attributes['pessoas'], [])
+        self.assertEqual(set(attributes), {'pessoas', 'nao_identificado', 'erro'})  # nada que repita o estado
 
     def test_the_other_entities_agree_with_the_error(self):
         self.sala.entities.marks_on = True

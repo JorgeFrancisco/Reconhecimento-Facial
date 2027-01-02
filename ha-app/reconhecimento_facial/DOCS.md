@@ -121,7 +121,7 @@ efeito. Na opção **Câmeras**, coloque uma linha por ambiente:
 O sensor **Quem está no ambiente Sala** também avisa quando o App não consegue ver o ambiente, para uma
 automação não confundir isso com ambiente vazio:
 
-- **Sem câmera**: o vídeo caiu (o atributo `camera_conectada` fica `false`). Com dois streams, também
+- **Sem câmera**: o vídeo caiu. Com dois streams, também
   quando o principal ainda não mandou nenhuma imagem ou está aberto há 15 s sem mandar.
   O tempo sem imagem não conta como ausência: quando ela volta, quem estava no ambiente reaparece e só
   sai depois do tempo de presença que faltava, se não for visto.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.5
+
+- **Atributos repetidos retirados dos sensores do Home Assistant.** Se uma automação sua usa algum, troque antes de atualizar:
+  - Em **Quem está no ambiente**: `reconhecimento_ligado` (use o estado "Desligado" ou o interruptor), `camera_conectada` (use o estado
+    "Sem câmera") e `desconhecidos` (os visitantes já aparecem no estado).
+  - Em **Pessoa confirmada no ambiente**: `texto` (é o próprio estado).
+- Continuam: `pessoas`, `nao_identificado` e `erro` no primeiro, e `confianca`, `pessoas` e `ultima` no segundo.
+
 ## 1.12.4
 
 - **Comparação mais rápida:** a partir do terceiro quadro de um rosto, o App convertia as amostras de todas as pessoas a cada comparação. Com 20 mil
