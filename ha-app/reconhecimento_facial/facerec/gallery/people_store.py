@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -90,6 +91,7 @@ class PeopleStore:
     def __init__(self, path: Path, legacy_path: Path | None = None, initial_paths: tuple[Path, ...] = (),
                  model: EmbeddingModel | None = None, database: Database | None = None) -> None:
         """`path`: onde ficava o arquivo único; os bancos e a pasta das pessoas ficam ao lado."""
+        self._first_copy: threading.Thread | None = None
         self.path, self.model = path, model
         self.folder = path.with_name(FOLDER)
         self.database = database or Database(path.with_name(DATABASE))
@@ -309,7 +311,21 @@ class PeopleStore:
         self.held.samples, self.held.released, self.held.different = decided
 
     def tick(self, now: bool = False) -> None:
-        """Atualiza as cópias de segurança dos dois bancos, se algo mudou."""
+        """Atualiza as cópias de segurança dos dois bancos, se algo mudou.
+
+        A primeira depois de abrir confere a cópia inteira, ou a cria: com muita gente leva segundos, e o reconhecimento não espera por ela.
+        """
+        if self._first_copy is None and not now:
+            self._first_copy = threading.Thread(target=self._copy, name='primeira cópia', daemon=True)
+            self._first_copy.start()
+            return
+        if self._first_copy is not None and self._first_copy.is_alive():
+            if not now:
+                return
+            self._first_copy.join()
+        self._copy(now)
+
+    def _copy(self, now: bool = False) -> None:
         self.database.tick(now)
         if self.ready:
             self.samples.tick(now)

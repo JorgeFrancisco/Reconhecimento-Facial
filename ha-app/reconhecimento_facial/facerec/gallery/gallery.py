@@ -242,6 +242,7 @@ class Index(NamedTuple):
     compared: list[Identity]  # quem tem amostras
     by_id: dict[str, Identity]
     by_name: dict[str, list[Identity]]  # nome exibido
+    names: dict[str, str]  # ID -> nome exibido
 
 
 class Gallery:
@@ -249,7 +250,7 @@ class Gallery:
         self.store, self.photos = store, photos
         self.fixed_names = fixed_names or {}  # opção "Renomear IDs": ID -> nome
         data, self._dirty = store.load()
-        self._lookup: tuple[int, Index] = -1, Index(-1, [], {}, {})  # (a última mudança vista, o índice): trocados juntos
+        self._lookup: tuple[int, Index] = -1, Index(-1, [], {}, {}, {})  # (a última mudança vista, o índice): trocados juntos
         self.identities = [Identity.from_dict(d) for d in data]
         # quem está gravado, e o número da última mudança já gravada: só quem mudou depois dela é gravado
         self._stored = set() if self._dirty else {i.id for i, d in zip(self.identities, data, strict=True) if _as_stored(i, d)}
@@ -295,7 +296,8 @@ class Gallery:
                 for i in people:
                     by_id.setdefault(i.id, i)
                     by_name.setdefault(self.display_name(i), []).append(i)
-                index = Index(stamp, [i for i in people if i.prototypes or i.night_prototypes], by_id, by_name)
+                index = Index(stamp, [i for i in people if i.prototypes or i.night_prototypes], by_id, by_name,
+                              {i.id: self.display_name(i) for i in people})
             self._lookup = now, index
         return index
 

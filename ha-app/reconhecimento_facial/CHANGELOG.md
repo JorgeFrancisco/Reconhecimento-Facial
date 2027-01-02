@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.12.4
+
+- **Comparação mais rápida:** a partir do terceiro quadro de um rosto, o App convertia as amostras de todas as pessoas a cada comparação. Com 20 mil
+  pessoas, isso levava 0,56 s, e agora leva 0,02 s. As regras de reconhecimento são as mesmas.
+- **Laço mais leve em cadastros grandes:** os nomes só são reunidos de novo quando o cadastro muda, e não a cada volta e em cada câmera.
+- **Primeira cópia de segurança depois de abrir:** é feita em segundo plano, sem parar o reconhecimento.
+- **Sensor Quem está no ambiente:** o atributo `pessoas_na_galeria`, com o nome de todos os cadastrados, foi retirado. Com muita gente, cada mudança
+  enviava a lista inteira ao Home Assistant. A lista continua na aba Pessoas.
+
 ## 1.12.3
 
 - **Partida mais rápida em cadastros grandes:** as fotos não passam mais pelo detector de rostos a cada partida. A nota de cada uma já

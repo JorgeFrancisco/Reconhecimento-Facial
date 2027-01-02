@@ -243,7 +243,7 @@ class Engine:
         self.photos_version += 1
 
     def _identity_by_name(self, name: str) -> Identity | None:
-        return next((i for i in self.gallery.identities if self.gallery.display_name(i) == name), None)
+        return next(iter(self.gallery.index.by_name.get(name, ())), None)
 
     def _try_photo(self, identity, frame, face, name: str) -> None:
         if self.photo_swap is not None and not self.photo_swap.allows(identity, self.camera.room):
@@ -615,7 +615,7 @@ class Engine:
         return self._follow(face, track, identity, now)
 
     def _identity_by_id(self, identity_id: str | None) -> Identity | None:
-        return next((i for i in self.gallery.identities if i.id == identity_id), None)
+        return self.gallery.index.by_id.get(identity_id or '')
 
     def _reliable(self, face) -> bool:
         """Rosto bom (grande, nítido e de frente): serve para aprender, cadastrar e separar trilhas."""

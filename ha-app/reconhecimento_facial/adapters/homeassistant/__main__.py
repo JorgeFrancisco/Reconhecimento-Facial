@@ -232,7 +232,7 @@ class HomeAssistantApp:
         self.guarded('exportar a galeria', self.exported.start, s.export_gallery)
         self.video = GuidedVideo(s.video_folder)  # vídeo do último Juntar amostras de cada pessoa, apagado depois de 1 h
         self.filmed: tuple | None = None  # (Juntar amostras, ambiente) do vídeo sendo gravado
-        self.history = History(storage.HISTORY, s.history_days, self.names_by_id())
+        self.history = History(storage.HISTORY, s.history_days, self.gallery.index.names)
         self.record_start(opened)
         self.hub = Hub(s, self.gallery, detector, recognizer, quality, self.history.light_days(), refiner,
                        open_second(s, self.gallery, devices))
@@ -270,12 +270,9 @@ class HomeAssistantApp:
         self.draw_mesh: Any = None  # FaceMesh só é carregado quando alguma malha é ligada
         self.mesh_retry_at = 0.0
 
-    def names_by_id(self) -> dict[str, str]:
-        return {i.id: self.gallery.display_name(i) for i in self.gallery.identities}
-
     def keep_people(self, now: bool = False) -> None:
         """O espelho do cadastro e, a cada minuto, o que mudou com os reconhecimentos."""
-        self.history.sync_people(self.names_by_id())
+        self.history.sync_people(self.gallery.index.names)
         if now or not 0 <= time.monotonic() - self.activity_at < SAVE_ACTIVITY_EVERY:
             self.activity_at = time.monotonic()
             activity = self.gallery.activity()
@@ -570,7 +567,7 @@ class HomeAssistantApp:
         isolada, fica o que já estava publicado; se ela continua, o sensor passa a mostrar o erro.
 
         Devolve o que a lista deve mostrar (None: ela também fica como está)."""
-        gallery, engine, entities, error = self.gallery, room.engine, room.entities, room.error
+        engine, entities, error = room.engine, room.entities, room.error
         if room.on and room.connected and room.health.pending:
             return None
         if error:
@@ -598,7 +595,6 @@ class HomeAssistantApp:
                 'pessoas': presence.known,
                 'nao_identificado': presence.unidentified,
                 'desconhecidos': [n[len('Desconhecido (') : -1] for n in presence.unknown],
-                'pessoas_na_galeria': sorted({gallery.display_name(i) for i in gallery.identities}),
                 'camera_conectada': connected,
                 'erro': error or None,
             },

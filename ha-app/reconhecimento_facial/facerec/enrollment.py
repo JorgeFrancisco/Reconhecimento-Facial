@@ -314,7 +314,7 @@ class Enrollment:
         if len(samples) < PIECE_MIN or not self.pieces or track.in_calm:
             return []
         mean = _mean(samples)
-        if any(self.gallery.similarity(i, mean) >= SIM_KNOWN_CANCEL for i in self.gallery.identities):
+        if self.gallery.similarities(mean)[1].max(initial=-1.0) >= SIM_KNOWN_CANCEL:
             return []
         return [p for p in self.pieces if p.presence is presence and float(_mean(p.samples) @ mean) >= SIM_SAME_PIECE]
 
@@ -381,8 +381,8 @@ class Enrollment:
         c = self.candidate
         if c is None or c.identity is not None or not c.samples:
             return None
-        mean = _mean(c.samples)
-        named = [(i, self.gallery.similarity(i, mean)) for i in self.gallery.identities if i.name]
+        people, sims = self.gallery.similarities(_mean(c.samples))
+        named = [(i, sim) for i, sim in zip(people, sims.tolist(), strict=True) if i.name]
         best = max(named, key=lambda x: x[1], default=None)
         return best if best is not None and best[1] >= SIM_HINT else None
 

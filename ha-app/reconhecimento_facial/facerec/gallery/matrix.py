@@ -42,6 +42,7 @@ class Parts:
 
     def sims(self, embs: np.ndarray) -> np.ndarray:
         """A semelhança com cada amostra, na ordem. `embs`: um rosto, ou um por linha."""
+        embs = np.asarray(embs, np.float32)  # com um rosto em float64, a conta converteria as amostras de todos, e levaria 30 vezes mais
         sims = np.empty((*embs.shape[:-1], self.size), np.float32)
         for matrix, rows, at in self.parts:
             sims[..., at] = (embs @ matrix.T)[..., rows]

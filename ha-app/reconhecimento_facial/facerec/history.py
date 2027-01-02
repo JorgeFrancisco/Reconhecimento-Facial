@@ -196,7 +196,7 @@ class History:
 
     def sync_people(self, people: dict[str, str]) -> None:
         """Deixa a tabela de pessoas igual ao cadastro (ID -> nome). Quem foi apagado sai, e os registros ficam só com o nome."""
-        if people == self._synced:
+        if people is self._synced or people == self._synced:  # o índice do cadastro devolve o mesmo enquanto nada muda
             return
 
         def sync(db: sqlite3.Connection) -> None:
@@ -204,7 +204,7 @@ class History:
                 db.execute('DELETE FROM people WHERE id = ?', (ident,))
             db.executemany('INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT DO UPDATE SET name = excluded.name', people.items())
         if self._write('as pessoas', sync):
-            self._synced = dict(people)
+            self._synced = people
 
     def activity(self) -> dict[str, dict] | None:
         """O que muda a cada reconhecimento (ver gallery.people_store.ACTIVITY), por ID; None sem banco."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -21,6 +22,7 @@ from facerec.gallery.tracked import latest
 from facerec.suspect_watch import SuspectWatch
 from tests import in_background
 from tests import suspects_reference as reference
+from tests.helpers import open_gallery, random_person, sample_of
 
 MODEL = EmbeddingModel('modelo', 32)
 
@@ -453,6 +455,57 @@ class SameAsTheWholeCheckTest(unittest.TestCase):
                 self.assertEqual(watch._last is None, fails)
                 if not fails:
                     self.assertEqual(watch.checked_samples, len(reference.snapshot(self.gallery)))
+
+
+
+class LoopCostTest(unittest.TestCase):
+    """O que se repete a cada volta do laço não pode crescer com o cadastro."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.gallery = open_gallery(Path(folder.name))
+        self.people = [random_person() for _ in range(6)]
+        for n, person in enumerate(self.people):
+            self.gallery.enroll([sample_of(person) for _ in range(8)], f'P{n}' if n else None)
+
+    def test_a_float64_face_is_compared_in_float32(self):
+        face = sample_of(self.people[3])
+        people, sims = self.gallery.similarities(np.asarray(face, np.float64))
+        self.assertEqual(sims.dtype, np.float32)
+        np.testing.assert_allclose(sims, [self.gallery.similarity(i, face) for i in people], atol=1e-5)
+        used = []
+
+        class Watched(np.ndarray):
+            def __rmatmul__(self, other):
+                used.append(other.dtype)
+                return np.asarray(other) @ np.asarray(self)
+        parts = self.gallery._matrix._base.samples if self.gallery._matrix._base.size else self.gallery._matrix._extra.samples
+        parts.parts = [(m.view(Watched), rows, at) for m, rows, at in parts.parts]
+        self.gallery.similarities(np.asarray(face, np.float64))
+        self.assertEqual(set(used), {np.dtype(np.float32)})
+
+    def test_the_names_are_only_made_again_when_something_changes(self):
+        names = self.gallery.index.names
+        self.assertEqual(names, {i.id: self.gallery.display_name(i) for i in self.gallery.identities})
+        self.gallery.evaluate(sample_of(self.people[1]))
+        self.assertIs(self.gallery.index.names, names)
+        self.gallery.identities[1].name = 'Outro'
+        self.assertEqual(self.gallery.index.names[self.gallery.identities[1].id], 'Outro')
+        self.assertNotEqual(names, self.gallery.index.names)  # o de antes não muda por baixo de quem o guardou
+        self.gallery.delete([self.gallery.identities[1].id])
+        self.assertEqual(len(self.gallery.index.names), 5)
+
+    def test_the_first_copy_does_not_hold_the_loop(self):
+        store, go, done = self.gallery.store, threading.Event(), []
+        self.gallery.save(force=True)
+        with mock.patch.object(store.samples, 'tick', lambda now: (go.wait(10), done.append(now))):
+            store.tick()
+            store.tick()  # ainda copiando: o laço segue
+            self.assertEqual(done, [])
+            go.set()
+            store.tick(now=True)  # alguém apagado, ou o App parando: espera a que está em andamento e faz outra
+            self.assertEqual(done, [False, True])
 
 
 if __name__ == '__main__':

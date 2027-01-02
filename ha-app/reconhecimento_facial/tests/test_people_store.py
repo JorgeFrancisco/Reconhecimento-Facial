@@ -682,7 +682,7 @@ class CopyTest(PeopleTest):
         for content in (b'x' * 9000, None):
             path = self.dir / 'samples.db.bak'
             path.unlink() if content is None else path.write_bytes(content)
-            self.open().store.tick()
+            self.open().store.tick(now=True)
             self.assertEqual(self.content('samples.db.bak'), self.content('samples.db'))
 
     def test_it_waits_between_copies_and_a_failure_is_tried_again(self):
@@ -731,7 +731,7 @@ class DeletionTest(PeopleTest):
         gallery.rename(gallery.get(self.ids[0]), 'Nome Muito Raro')
         self.to_old(gallery)
         gallery = self.open()
-        gallery.store.tick()
+        gallery.store.tick(now=True)
         ana = gallery.get(self.ids[0])
         numbers = json.dumps(ana.to_dict()['prototypes'][0]['v'][:3])[1:-1]
         blob = to_blob(ana.prototypes[0])
